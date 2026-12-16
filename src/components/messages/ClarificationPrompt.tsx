@@ -99,20 +99,8 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
   const panel =
     open && step && answer
       ? createPortal(
-          <div
-            className={styles.overlay}
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget) {
-                dismiss()
-              }
-            }}
-          >
-            <section
-              className={styles.dialog}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={titleId}
-            >
+          <div className={styles.overlay}>
+            <section className={styles.dialog} role="dialog" aria-labelledby={titleId}>
               <header className={styles.header}>
                 <div className={styles.heading}>
                   <p className={styles.eyebrow}>AI 需要你的确认</p>
@@ -212,7 +200,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
               </footer>
             </section>
           </div>,
-          document.body
+          document.querySelector('main') ?? document.body
         )
       : null
 
