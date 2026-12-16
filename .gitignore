@@ -28,6 +28,10 @@ pnpm-debug.log*
 !.env.example
 !.env.*.example
 
+# 本地测试
+tests/
+tests/*
+
 # Python 缓存与虚拟环境
 __pycache__/
 *.py[cod]
