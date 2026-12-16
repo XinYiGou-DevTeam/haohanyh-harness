@@ -1,0 +1,52 @@
+# 依赖与包管理器缓存
+node_modules/
+.pnpm-store/
+
+# 构建产物
+build/
+dist/
+*.tsbuildinfo
+
+# 测试与覆盖率产物
+/coverage/
+/.nyc_output/
+/playwright-report/
+/test-results/
+/blob-report/
+
+# 本地运行数据、临时文件与日志
+/tmp/
+/.cache/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# 本地环境变量与密钥
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# 操作系统与编辑器本地文件
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.idea/
+
+# 应用导出的模型配置与个人备份
+haohanyh-models*.json
+*.magpie-backup
+cc-switch*.sql

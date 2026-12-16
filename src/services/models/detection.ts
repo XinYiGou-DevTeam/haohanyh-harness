@@ -1,0 +1,220 @@
+import type {
+  ModelCapabilityOverride as Caps,
+  ThinkingLevel,
+  ChatProtocol,
+  Connection,
+  ModelProtocol,
+} from '../settings.js'
+export type ModelInfo = {
+  id: string
+  name?: string
+  ownedBy?: string
+  kind?: 'image' | 'chat'
+  protocols?: ModelProtocol[]
+  capabilities?: Caps
+}
+export const thinkFormats = [
+  'none',
+  'deepseek-toggle',
+  'deepseek-effort',
+  'openai-effort',
+  'qwen-toggle',
+  'anthropic-budget',
+  'anthropic-adaptive',
+  'gemini-budget',
+  'automatic',
+] as const
+export type ThinkingFormat = (typeof thinkFormats)[number]
+export const formats: Record<ChatProtocol, ThinkingFormat[]> = {
+  openai: ['deepseek-toggle', 'openai-effort', 'deepseek-effort', 'qwen-toggle'],
+  responses: ['openai-effort', 'deepseek-effort'],
+  anthropic: ['anthropic-adaptive', 'anthropic-budget', 'deepseek-toggle'],
+  gemini: ['gemini-budget'],
+}
+const record = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
+export const positive = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) > 0
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
+
+// Only explicit endpoint names are evidence. A family name or an image input modality is not.
+function declaredProtocols(...fields: unknown[]) {
+  const result = new Set<ModelProtocol>()
+  for (const value of fields.flat()) {
+    if (typeof value !== 'string') {
+      continue
+    }
+    const name = value
+      .trim()
+      .toLowerCase()
+      .replace(/^\/?(v1\/)?/, '')
+      .replace(/[\s_/-]+/g, '-')
+    if (/^(openai|(?:openai-)?(?:chat|chat-completions))$/.test(name)) {
+      result.add('openai')
+    } else if (/^(openai-)?responses?$/.test(name)) {
+      result.add('responses')
+    } else if (/^(anthropic|claude)(-messages)?$|^messages$/.test(name)) {
+      result.add('anthropic')
+    } else if (/^(openai-)?images?(-generations?)?$/.test(name)) {
+      result.add('images')
+    }
+  }
+  return result.size ? [...result] : undefined
+}
+
+export function chatProtocolsFor(c: Connection, id: string): ChatProtocol[] {
+  if (c.protocol === 'gemini') {
+    return ['gemini']
+  }
+  const tested = c.checks?.find(
+    (m) => m.id === id && (m.status === 'ok' || m.previouslyPassed) && m.protocol !== 'images'
+  )
+  const declared = c.catalog?.find((m) => m.id === id)?.protocols
+  const candidates: ChatProtocol[] = ['openai', 'responses', 'anthropic']
+  // Prefer a working route, then the declared endpoints. Never guess from the model name.
+  const priority = (p: ChatProtocol) =>
+    (tested?.protocol === p ? 4 : 0) + (declared?.includes(p) ? 2 : 0) + (c.protocol === p ? 1 : 0)
+  return candidates.sort((a, b) => priority(b) - priority(a))
+}
+
+export function chatProtocolFor(c: Connection, id: string): ChatProtocol {
+  return chatProtocolsFor(c, id)[0]
+}
+
+export function testedKind(c: Connection, id: string) {
+  const protocol = c.checks?.find(
+    (m) => m.id === id && (m.status === 'ok' || m.previouslyPassed)
+  )?.protocol
+  return protocol && (protocol === 'images' ? 'image' : 'chat')
+}
+
+export function parseListing(body: Record<string, unknown>, protocol: ChatProtocol): ModelInfo[] {
+  const items = Array.isArray(body.data)
+    ? body.data
+    : Array.isArray(body.models)
+      ? body.models
+      : Object.entries(record(body.models)).map(([id, v]) => ({ ...record(v), id }))
+  return items.flatMap((item): ModelInfo[] => {
+    const r = record(item),
+      c = record(r.capabilities),
+      limits = record(r.limit),
+      top = record(r.top_provider)
+    const id = str(item) ?? str(r.id) ?? (protocol === 'gemini' ? str(r.name) : undefined)
+    if (!id) {
+      return []
+    }
+    const cap: Caps = {}
+    const context = [
+      r.contextWindow,
+      r.context_window,
+      r.context_length,
+      c.contextWindow,
+      c.context_window,
+      limits.context,
+      top.context_length,
+    ].filter(positive)
+    const output = [
+      r.max_output_tokens,
+      r.maxOutputTokens,
+      r.max_tokens,
+      r.maxTokens,
+      c.maxOutputTokens,
+      c.max_output_tokens,
+      limits.output,
+      top.max_completion_tokens,
+      r.outputTokenLimit,
+    ].filter(positive)
+    if (context.length) {
+      cap.contextWindow = Math.min(...context)
+    }
+    if (output.length) {
+      cap.maxOutputTokens = Math.min(...output)
+    }
+    const input = [
+      r.maxInputTokens,
+      r.max_input_tokens,
+      r.inputTokenLimit,
+      c.maxInputTokens,
+      c.max_input_tokens,
+      limits.input,
+    ].filter(positive)
+    if (input.length) {
+      cap.maxInputTokens = Math.min(...input)
+    }
+    for (const [field, key] of [
+      ['supportsVision', 'vision'],
+      ['supportsTools', 'tools'],
+      ['supportsStreaming', 'streaming'],
+      ['supportsThinking', 'thinking'],
+      ['supportsTemperature', 'temperature'],
+      ['supportsTopP', 'top_p'],
+    ] as const) {
+      const value = [
+        c[field],
+        r[field],
+        c[key],
+        c['supports_' + key],
+        r['supports_' + key],
+        record(c[key]).supported,
+      ].find((v) => typeof v === 'boolean')
+      if (typeof value === 'boolean') {
+        cap[field] = value
+      }
+    }
+    const modalities = r.input_modalities ?? record(r.architecture).input_modalities
+    if (Array.isArray(modalities)) {
+      cap.supportsVision ??= modalities.includes('image')
+    }
+    const field = c.outputTokenField ?? c.max_tokens_field
+    if (field === 'max_tokens' || field === 'max_completion_tokens') {
+      cap.outputTokenField = field
+    }
+    const fmt = c.thinkingProtocol ?? c.thinking_protocol
+    if (thinkFormats.some((k) => k === fmt)) {
+      cap.thinkingProtocol = fmt as ThinkingFormat
+    }
+    const levels =
+      c.reasoningEffortValues ?? r.reasoning_efforts ?? c.reasoning_efforts ?? c.thinkingLevels
+    if (Array.isArray(levels)) {
+      const allowed = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+      cap.reasoningEffortValues = levels.flatMap((v): ThinkingLevel[] =>
+        allowed.includes(v) ? [v === 'xhigh' ? 'ultra' : v] : []
+      )
+      cap.reasoningEffortMap = { ultra: 'xhigh', max: 'max' }
+    }
+    const protocols = declaredProtocols(
+      r.protocol,
+      r.protocols,
+      r.supported_protocols,
+      r.api_format,
+      r.endpoint_types,
+      r.supported_endpoint_types,
+      r.supported_endpoints,
+      r.endpoints,
+      c.protocol,
+      c.protocols,
+      c.supported_endpoints
+    )
+    const outputs = r.output_modalities ?? record(r.architecture).output_modalities
+    const kind = c.kind ?? r.kind ?? r.type
+    const imageOnly =
+      (Array.isArray(outputs) && outputs.includes('image') && !outputs.includes('text')) ||
+      (protocols?.length === 1 && protocols[0] === 'images')
+    return [
+      {
+        id,
+        name: str(r.display_name) ?? str(r.displayName) ?? str(r.name),
+        ownedBy: str(r.owned_by),
+        kind:
+          kind === 'image' || kind === 'image_generation' || imageOnly
+            ? 'image'
+            : kind === 'chat' ||
+                kind === 'text' ||
+                (protocols?.length && !protocols.includes('images'))
+              ? 'chat'
+              : undefined,
+        protocols,
+        capabilities: cap,
+      },
+    ]
+  })
+}

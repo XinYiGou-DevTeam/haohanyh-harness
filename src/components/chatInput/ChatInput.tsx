@@ -1,0 +1,349 @@
+import clsx from 'clsx'
+import { memo, useCallback, useMemo, useRef } from 'react'
+import {
+  IconGlobeLanguageOutline14,
+  IconPaperclipOutline16,
+  IconSendOutline16,
+  IconStopFill16,
+} from '../base/icons.js'
+import {
+  getChatModelContext,
+  setMode,
+  setSearch,
+  useSettings,
+  type AppMode,
+} from '../../services/settings.js'
+import { useIsMobile } from '../../app/viewport.js'
+import {
+  getSessionSettings,
+  sendMessage,
+  stopReply,
+  useChatStore,
+} from '../../services/chat/store.js'
+import { settingsForModels } from '../../services/chat/sessionModels.js'
+import {
+  addDraftFiles,
+  EMPTY_DRAFT,
+  getDraft,
+  prepareDraftMessage,
+  removeDraftAttachment,
+  retryDraftAttachment,
+  setDraftText,
+  setDraftMaterial,
+  useDrafts,
+} from '../../services/chat/drafts.js'
+import { IconButton } from '../base/IconButton.js'
+import { Tooltip } from '../base/Tooltip.js'
+import { ensureApiKey } from '../settings/settingsDialogState.js'
+import { DragMask, useFileDrop } from './DragMask.js'
+import { showToast } from '../base/toastState.js'
+import { ACCEPT, useUploads } from '../../services/attachments.js'
+import { DraftAttachments } from './DraftAttachments.js'
+import { useTranslate } from '../../i18n/index.js'
+import styles from './ChatInput.module.css'
+import { useImageStore } from '../../services/images/store.js'
+import { ImageParameters } from './ImageParameters.js'
+import { ModelPicker } from './ModelPicker.js'
+
+type ChatInputProps = { sessionId: string | null; lockedMode?: AppMode }
+
+/** 输入框：自适应高度的文本框、模式切换、附件、能力开关和发送 / 停止 */
+export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
+  // 切换目标时保留文字与附件草稿。
+  return <Input key={props.sessionId === null ? 'new' : `session:${props.sessionId}`} {...props} />
+})
+
+const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
+  const t = useTranslate()
+  const draft = useDrafts((state) => state.drafts.get(sessionId) ?? EMPTY_DRAFT)
+  const { text, attachments } = draft
+  const setText = (value: string) => setDraftText(sessionId, value)
+  const draftReady = useUploads((state) => prepareDraftMessage(draft, state.tasks) !== null)
+  const streaming = useChatStore(
+    (state) => sessionId !== null && Object.hasOwn(state.streaming, sessionId)
+  )
+  const material = useImageStore((state) =>
+    draft.materialId ? state.assets.find((a) => a.id === draft.materialId) : undefined
+  )
+  const imageBusy = useImageStore((state) => state.busy)
+  const defaults = useSettings()
+  const models = useChatStore((state) =>
+    sessionId === null ? undefined : state.sessionCache[sessionId]?.models
+  )
+  const settings = useMemo(() => settingsForModels(models, defaults), [models, defaults])
+  const { mode: newChatMode, chatProtocol, search } = settings
+  const mode = lockedMode ?? newChatMode
+  const importingHistory = useChatStore((state) => state.importingHistory)
+  const isMobile = useIsMobile()
+  const { cap: capability, levels } = getChatModelContext(settings)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const acceptFiles = (files: File[]) => {
+    if (
+      files.length === 0 ||
+      useChatStore.getState().importingHistory ||
+      !ensureApiKey(mode, sessionId)
+    ) {
+      return
+    }
+    if (
+      mode === 'image' &&
+      (files.length + attachments.length > 1 || !/^image\/(png|jpeg|webp)$/.test(files[0].type))
+    ) {
+      showToast('请使用一张 PNG、JPEG 或 WebP 参考图')
+      return
+    }
+    if (
+      mode !== 'image' &&
+      chatProtocol !== 'anthropic' &&
+      (!capability.supportsVision || files.some((f) => !f.type.startsWith('image/')))
+    ) {
+      showToast('请切换到支持视觉输入的对话模型，并选择图片')
+      return
+    }
+    const error = addDraftFiles(sessionId, files, mode, settings)
+    if (error) {
+      showToast(error)
+    }
+  }
+  const retryFile = useCallback(
+    (id: string) => {
+      if (!useChatStore.getState().importingHistory && ensureApiKey(mode, sessionId)) {
+        retryDraftAttachment(sessionId, id, getSessionSettings(sessionId))
+      }
+    },
+    [sessionId, mode]
+  )
+  const removeFile = useCallback(
+    (id: string) => {
+      if (!useChatStore.getState().importingHistory) {
+        removeDraftAttachment(sessionId, id)
+      }
+    },
+    [sessionId]
+  )
+  const dragging = useFileDrop(acceptFiles)
+
+  // 排队、上传中或上传失败的附件都留在输入框，全部上传成功后才能发送
+  const canSend =
+    !importingHistory &&
+    !streaming &&
+    !(mode !== 'chat' && imageBusy) &&
+    draftReady &&
+    (mode !== 'image' || !!text.trim())
+
+  const send = () => {
+    if (
+      !canSend ||
+      useChatStore.getState().importingHistory ||
+      (mode !== 'chat' && useImageStore.getState().busy) ||
+      !prepareDraftMessage(getDraft(sessionId), useUploads.getState().tasks)
+    ) {
+      return
+    }
+    // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
+    if (!ensureApiKey(mode, sessionId)) {
+      return
+    }
+    if (mode === 'image' && (attachments.length > 1 || attachments.some((item) => !item.isImage))) {
+      showToast('生图只支持一张参考图')
+      return
+    }
+    if (!sendMessage(sessionId)) {
+      return
+    }
+    if (isMobile) {
+      textareaRef.current?.blur()
+    } else {
+      textareaRef.current?.focus()
+    }
+  }
+
+  return (
+    <div
+      className={clsx(styles.wrapper, sessionId === null ? styles.home : styles.session)}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          textareaRef.current?.focus({ preventScroll: true })
+        }
+      }}
+    >
+      <div className={styles.inputExtras}>
+        {mode !== 'chat' ? <ImageParameters /> : null}
+        {mode === 'advanced' && sessionId && draft.materialId ? (
+          <div className={styles.modelRow}>
+            {material ? (
+              <>
+                <img src={material.dataUrl} width="36" height="36" alt="本轮参考图" />
+                <small
+                  title={
+                    capability.supportsVision &&
+                    chatProtocol !== 'anthropic' &&
+                    material.dataUrl.startsWith('data:image/')
+                      ? '对话和生图模型都会收到这张图片'
+                      : '对话模型仅参考提示词，生图模型会收到原图'
+                  }
+                >
+                  每轮生图 · 按张计费
+                  {attachments.some((file) => file.isImage) && (
+                    <span> · 新图由对话模型提取细节，生图模型只接收底图和文字</span>
+                  )}
+                </small>
+              </>
+            ) : (
+              <small>参考图已不可用，请重新选择</small>
+            )}
+            <button
+              type="button"
+              className={styles.exitMaterial}
+              onClick={() => setDraftMaterial(sessionId)}
+            >
+              退出连续生图
+            </button>
+          </div>
+        ) : null}
+        <DraftAttachments items={attachments} onRetry={retryFile} onRemove={removeFile} />
+      </div>
+      <div className={styles.textareaWrapper}>
+        <textarea
+          id="chat-input"
+          ref={textareaRef}
+          className={styles.textarea}
+          placeholder={
+            mode === 'chat'
+              ? '给 AI 发送消息…'
+              : mode === 'image'
+                ? attachments.length
+                  ? '描述你想修改的地方…'
+                  : '描述想生成的画面，或添加一张参考图…'
+                : material
+                  ? '接着聊，AI 会根据这张图继续画…'
+                  : '聊一聊，或请 AI 为你画图…'
+          }
+          rows={2}
+          // 移动端不自动聚焦，避免一打开就弹出键盘
+          autoFocus={!isMobile}
+          disabled={importingHistory}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onMouseDown={(event) => {
+            // 首次点击时手动聚焦，避免 Safari 把整个页面滚到输入框位置。
+            if (isMobile && event.button === 0 && document.activeElement !== event.currentTarget) {
+              event.preventDefault()
+              event.currentTarget.focus({ preventScroll: true })
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              send()
+            }
+          }}
+          onPaste={(event) => {
+            const files = Array.from(event.clipboardData.files)
+            if (files.length > 0) {
+              event.preventDefault()
+              acceptFiles(files)
+            }
+          }}
+        />
+        <div className={styles.mirror} aria-hidden>
+          {`${text}\n`}
+        </div>
+      </div>
+      <div className={styles.functionRow}>
+        {lockedMode === undefined ? <ModeSwitch mode={mode} /> : null}
+        {mode !== 'image' &&
+        chatProtocol === 'anthropic' &&
+        capability.supportsSearch &&
+        capability.supportsDeepseekExtensions ? (
+          <Tooltip content={t('search')}>
+            <button
+              type="button"
+              className={clsx(styles.toggle, search && styles.selected)}
+              aria-label={t('search')}
+              aria-pressed={search}
+              onClick={() => setSearch(!search)}
+            >
+              <IconGlobeLanguageOutline14 />
+            </button>
+          </Tooltip>
+        ) : null}
+        <div className={styles.right}>
+          <IconButton
+            size="m"
+            tone="primary"
+            icon={<IconPaperclipOutline16 />}
+            tooltip={t('uploadFile')}
+            disabled={importingHistory}
+            onClick={() => ensureApiKey(mode, sessionId) && fileInputRef.current?.click()}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple={mode !== 'image'}
+            hidden
+            accept={
+              mode === 'image' || chatProtocol !== 'anthropic'
+                ? 'image/png,image/jpeg,image/webp'
+                : ACCEPT
+            }
+            onChange={(event) => {
+              acceptFiles(Array.from(event.target.files ?? []))
+              event.target.value = ''
+            }}
+          />
+          {mode !== 'image' && (
+            <ModelPicker kind="chat" sessionId={sessionId} settings={settings} levels={levels} />
+          )}
+          {mode !== 'chat' && (
+            <ModelPicker kind="image" sessionId={sessionId} settings={settings} />
+          )}
+          {streaming && sessionId ? (
+            <button
+              type="button"
+              className={styles.sendButton}
+              aria-label={t('chatInputStopButtonTooltip')}
+              onClick={() => {
+                stopReply(sessionId)
+              }}
+            >
+              <IconStopFill16 />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={clsx(styles.sendButton, !canSend && styles.disabled)}
+              aria-label={t('send')}
+              aria-disabled={!canSend}
+              onClick={send}
+            >
+              <IconSendOutline16 />
+            </button>
+          )}
+        </div>
+      </div>
+      {dragging ? <DragMask /> : null}
+    </div>
+  )
+}
+
+const ModeSwitch = ({ mode }: { mode: AppMode }) => {
+  const t = useTranslate()
+  return (
+    <div className={styles.modeSwitch} role="tablist" aria-label={t('workMode')}>
+      {(['chat', 'image', 'advanced'] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          role="tab"
+          aria-selected={mode === value}
+          className={clsx(styles.modeButton, mode === value && styles.modeSelected)}
+          onClick={() => setMode(value)}
+        >
+          {t(value)}
+        </button>
+      ))}
+    </div>
+  )
+}

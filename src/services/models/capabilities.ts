@@ -1,0 +1,215 @@
+import type {
+  Connection,
+  ModelCapabilityOverride as Caps,
+  ModelParameters,
+  ThinkingLevel,
+} from '../settings.js'
+import { chatProtocolFor, formats, positive, testedKind } from './detection.js'
+import { identify, lookup, suggestedReasoning } from './registry.js'
+const minimum = (...values: unknown[]) => {
+  const limits = values.filter(positive)
+  return limits.length ? Math.min(...limits) : undefined
+}
+export const inputRoom = (cap: Caps, output: number) =>
+  Math.min(
+    cap.maxInputTokens ?? Infinity,
+    cap.contextWindow
+      ? Math.max(1, cap.contextWindow - output - Math.ceil(cap.contextWindow * 0.05))
+      : Infinity
+  )
+export function modelIdentity(c: Connection, id: string, manual?: Caps) {
+  const info = c.catalog?.find((m) => m.id === id)
+  const identity = identify(id, info?.name)
+  const family =
+    identity.family === 'Compatible' ? identify(id, info?.name, info?.ownedBy ?? c.name) : identity
+  const kind = manual?.kind ?? info?.kind ?? testedKind(c, id)
+  const image = kind ? kind === 'image' : identity.image
+  return { info, family, image, ambiguous: !kind && !c.managed && identity.family === 'Compatible' }
+}
+
+export function resolveModel(
+  c: Connection,
+  id: string,
+  manual: Caps = {},
+  params: Partial<ModelParameters> = {},
+  protocol = chatProtocolFor(c, id)
+) {
+  const { info, family, image } = modelIdentity(c, id, manual)
+  const { entry, cap: native, direct } = lookup(id, c.baseUrl, protocol)
+  const gateway: Caps = {
+    ...(c.managed && protocol === 'openai' && c.visionModels?.includes(id)
+      ? { supportsVision: true }
+      : {}),
+    ...info?.capabilities,
+  }
+  if (
+    gateway.reasoningEffortValues?.length &&
+    (protocol === 'openai' || protocol === 'responses')
+  ) {
+    gateway.thinkingProtocol ??= 'openai-effort'
+  }
+  // 网关声明（包括空档位列表）及用户手动配置优先，不能被推荐值扩展。
+  const suggested =
+    !image &&
+    !native.thinkingProtocol &&
+    ![gateway, manual].some(
+      (source) =>
+        source.thinkingProtocol ||
+        source.supportsThinking === false ||
+        source.reasoningEffortValues ||
+        source.thinkingLevels
+    )
+      ? suggestedReasoning(id, c.baseUrl, protocol)
+      : undefined
+  const verified = !!c.checks?.some(
+    (m) =>
+      m.id === id &&
+      m.status === 'ok' &&
+      (m.protocol ?? c.protocol) === (image ? 'images' : protocol)
+  )
+  const cap: Caps = {
+    ...suggested,
+    ...native,
+    ...gateway,
+    ...manual,
+    contextWindow: minimum(entry?.context, gateway.contextWindow, manual.contextWindow),
+    maxOutputTokens: minimum(entry?.output, gateway.maxOutputTokens, manual.maxOutputTokens),
+    maxInputTokens: minimum(entry?.input, gateway.maxInputTokens, manual.maxInputTokens),
+  }
+  if (verified && !image && manual.supportsStreaming !== false) {
+    cap.supportsStreaming = true
+  }
+  for (const k of [
+    'supportsVision',
+    'supportsTools',
+    'supportsStreaming',
+    'supportsThinking',
+  ] as const) {
+    if (gateway[k] === false || native[k] === false) {
+      cap[k] = false
+    }
+  }
+  if (gateway.outputTokenField || native.outputTokenField) {
+    cap.outputTokenField = gateway.outputTokenField ?? native.outputTokenField
+  }
+  const fixed = gateway.thinkingProtocol ?? native.thinkingProtocol
+  if (fixed && manual.thinkingProtocol !== 'none') {
+    cap.thinkingProtocol = fixed
+  }
+  const format = cap.thinkingProtocol
+  const allowed =
+    format && formats[protocol].includes(format) && cap.supportsThinking !== false && !image
+  let levels: ThinkingLevel[] = []
+  if (allowed) {
+    cap.supportsThinking = true
+    cap.supportsThinkingBudget = format === 'anthropic-budget' || format === 'gemini-budget'
+    const ceiling = gateway.reasoningEffortValues ?? native.reasoningEffortValues
+    const candidates = cap.reasoningEffortValues ?? cap.thinkingLevels
+    const efforts = [...new Set(Array.isArray(candidates) ? candidates : [])].filter(
+      (l) =>
+        (!ceiling || ceiling.includes(l)) &&
+        (!native.reasoningEffortValues || native.reasoningEffortValues.includes(l)) &&
+        ['none', 'minimal', 'low', 'medium', 'high', 'ultra', 'max'].includes(l)
+    )
+    cap.reasoningEffortValues = efforts
+    if (ceiling) {
+      cap.reasoningEffortMap = gateway.reasoningEffortMap ?? native.reasoningEffortMap
+    }
+    levels = [
+      'auto',
+      ...(format.endsWith('-toggle') || cap.supportsThinkingBudget
+        ? (['none', 'on'] as ThinkingLevel[])
+        : efforts),
+    ]
+  } else if (format && format !== 'automatic') {
+    cap.supportsThinking = false
+    cap.thinkingProtocol = 'none'
+  }
+  const maxOutputTokens = Math.max(
+    1,
+    Math.min(
+      positive(params.maxOutputTokens)
+        ? params.maxOutputTokens
+        : Math.min(
+            family.output || 4096,
+            cap.contextWindow ? Math.floor(cap.contextWindow / 3) : Infinity
+          ),
+      cap.maxOutputTokens ?? Infinity,
+      cap.contextWindow ? Math.floor(cap.contextWindow * 0.9) : Infinity
+    )
+  )
+  const contextBudget = Math.min(
+    positive(params.contextBudget) ? params.contextBudget : family.input || 32768,
+    inputRoom(cap, maxOutputTokens)
+  )
+  const thinkingLevel =
+    params.thinkingLevel && levels.includes(params.thinkingLevel) ? params.thinkingLevel : 'auto'
+  const thinkingBudget = Math.max(
+    format === 'anthropic-budget' ? 1024 : 1,
+    Math.min(
+      positive(params.thinkingBudget)
+        ? params.thinkingBudget
+        : Math.min(8192, Math.floor(maxOutputTokens / 3)),
+      maxOutputTokens - 1,
+      format === 'gemini-budget' ? 24576 : Infinity
+    )
+  )
+  const thinking = thinkingLevel !== 'auto' && thinkingLevel !== 'none'
+  const source: 'tested' | 'manual' | 'gateway' | 'official' | 'unknown' | 'recommended' =
+    Object.keys(manual).length || Object.keys(params).length
+      ? 'manual'
+      : verified
+        ? 'tested'
+        : Object.keys(gateway).length
+          ? 'gateway'
+          : suggested
+            ? 'recommended'
+            : entry
+              ? 'official'
+              : family.family === 'Compatible'
+                ? 'unknown'
+                : 'recommended'
+  const origin = (field: keyof Caps) => {
+    if (gateway[field] === false || native[field] === false) {
+      return gateway[field] === false ? 'gateway' : 'official'
+    }
+    if (manual[field] !== undefined) {
+      return 'manual'
+    }
+    if (verified && field === 'supportsStreaming') {
+      return 'tested'
+    }
+    if (gateway[field] !== undefined) {
+      return 'gateway'
+    }
+    if (native[field] !== undefined) {
+      return direct ? 'official' : 'tested'
+    }
+    if (suggested && (field === 'supportsThinking' || suggested[field] !== undefined)) {
+      return 'recommended'
+    }
+    return 'unknown'
+  }
+  cap.source = source
+  return {
+    protocol,
+    cap,
+    entry,
+    direct,
+    info,
+    gateway,
+    verified,
+    source,
+    family: family.family,
+    image,
+    levels,
+    thinking,
+    origin,
+    parameters: {
+      maxOutputTokens,
+      contextBudget,
+      thinkingLevel,
+      thinkingBudget,
+    } satisfies ModelParameters,
+  }
+}

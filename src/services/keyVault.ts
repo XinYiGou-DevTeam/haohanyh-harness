@@ -1,0 +1,416 @@
+/**
+ * Local API-key vault.
+ *
+ * WebAuthn credentials are not exportable secrets. When the browser supports
+ * the WebAuthn PRF extension, the authenticator derives a stable secret for
+ * this vault. That secret wraps a random vault key. API keys are encrypted by
+ * the vault key and can therefore be decrypted in memory for an explicit
+ * export to another application.
+ */
+
+const storageKey = 'haohanyh:key-vault-v2'
+const vaultVersion = 2
+const keyInfo = new TextEncoder().encode('haohanyh-api-key-vault-v2')
+
+type Ciphertext = {
+  iv: string
+  data: string
+}
+
+type CredentialRecord = {
+  id: string
+  wrapped: Ciphertext
+}
+
+type Vault = {
+  version: number
+  rpId: string
+  salt: string
+  credentials: CredentialRecord[]
+  records: Record<string, Ciphertext>
+}
+
+type ClientExtensionResults = {
+  prf?: {
+    enabled?: boolean
+    results?: { first?: ArrayBuffer }
+  }
+}
+
+let unlockedVaultKey: CryptoKey | undefined
+let recordWriteQueue: Promise<void> = Promise.resolve()
+
+const textEncoder = new TextEncoder()
+const textDecoder = new TextDecoder()
+const bufferSource = (bytes: Uint8Array) => bytes.slice().buffer as ArrayBuffer
+
+function encodeBase64(bytes: Uint8Array) {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 32768) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 32768))
+  }
+  return btoa(binary)
+}
+
+function decodeBase64(value: string) {
+  const binary = atob(value)
+  const result = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    result[i] = binary.charCodeAt(i)
+  }
+  return result
+}
+
+function encodeBase64Url(bytes: Uint8Array) {
+  return encodeBase64(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+
+function decodeBase64Url(value: string) {
+  const padded = value.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (value.length % 4)) % 4)
+  return decodeBase64(padded)
+}
+
+function currentRpId() {
+  if (typeof location === 'undefined' || location.protocol === 'file:') {
+    throw new Error('passkey-secure-context')
+  }
+  const hostname = location.hostname
+  if (!hostname) {
+    throw new Error('passkey-secure-context')
+  }
+  if (
+    typeof isSecureContext !== 'undefined' &&
+    !isSecureContext &&
+    hostname !== 'localhost' &&
+    hostname !== '127.0.0.1' &&
+    hostname !== '[::1]'
+  ) {
+    throw new Error('passkey-secure-context')
+  }
+  return hostname
+}
+
+function assertWebAuthn() {
+  currentRpId()
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.credentials ||
+    typeof navigator.credentials.get !== 'function' ||
+    typeof navigator.credentials.create !== 'function' ||
+    typeof crypto === 'undefined' ||
+    !crypto.subtle
+  ) {
+    throw new Error('passkey-unsupported')
+  }
+}
+
+function readVault(): Vault | null {
+  try {
+    const value = localStorage.getItem(storageKey)
+    if (!value) {
+      return null
+    }
+    const parsed = JSON.parse(value) as Partial<Vault>
+    if (
+      parsed.version !== vaultVersion ||
+      typeof parsed.rpId !== 'string' ||
+      typeof parsed.salt !== 'string' ||
+      !Array.isArray(parsed.credentials) ||
+      !parsed.records ||
+      typeof parsed.records !== 'object'
+    ) {
+      return null
+    }
+    return parsed as Vault
+  } catch {
+    return null
+  }
+}
+
+function writeVault(vault: Vault) {
+  localStorage.setItem(storageKey, JSON.stringify(vault))
+}
+
+async function deriveWrappingKey(prf: ArrayBuffer, salt: Uint8Array) {
+  const material = await crypto.subtle.importKey('raw', prf, 'HKDF', false, ['deriveKey'])
+  return crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: bufferSource(salt), info: bufferSource(keyInfo) },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  )
+}
+
+async function importVaultKey(raw: Uint8Array) {
+  return crypto.subtle.importKey(
+    'raw',
+    bufferSource(raw),
+    { name: 'AES-GCM' },
+    false,
+    ['encrypt', 'decrypt']
+  )
+}
+
+async function seal(value: Uint8Array, key: CryptoKey, context: string): Promise<Ciphertext> {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const data = await crypto.subtle.encrypt(
+    {
+      name: 'AES-GCM',
+      iv: bufferSource(iv),
+      additionalData: bufferSource(textEncoder.encode(context)),
+    },
+    key,
+    bufferSource(value)
+  )
+  return { iv: encodeBase64(iv), data: encodeBase64(new Uint8Array(data)) }
+}
+
+async function open(value: Ciphertext, key: CryptoKey, context: string) {
+  try {
+    const data = await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: bufferSource(decodeBase64(value.iv)),
+        additionalData: bufferSource(textEncoder.encode(context)),
+      },
+      key,
+      bufferSource(decodeBase64(value.data))
+    )
+    return new Uint8Array(data)
+  } catch {
+    return null
+  }
+}
+
+async function requestPrf(credentialId: string, salt: Uint8Array): Promise<ArrayBuffer> {
+  assertWebAuthn()
+  const options = {
+    publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rpId: currentRpId(),
+      allowCredentials: [{ id: decodeBase64Url(credentialId), type: 'public-key' }],
+      userVerification: 'required',
+      extensions: { prf: { eval: { first: bufferSource(salt) } } },
+    },
+  } as unknown as CredentialRequestOptions
+  const credential = (await navigator.credentials.get(options)) as PublicKeyCredential | null
+  if (!credential) {
+    throw new Error('passkey-cancelled')
+  }
+  const results = credential.getClientExtensionResults() as ClientExtensionResults
+  const first = results.prf?.results?.first
+  if (!first || first.byteLength < 16) {
+    throw new Error('passkey-prf-unsupported')
+  }
+  return first
+}
+
+async function registerPasskey(salt: Uint8Array) {
+  assertWebAuthn()
+  const options = {
+    publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { id: currentRpId(), name: 'Haohanyh AI' },
+      user: {
+        id: crypto.getRandomValues(new Uint8Array(16)),
+        name: 'local-api-key-vault',
+        displayName: 'Haohanyh AI API key vault',
+      },
+      pubKeyCredParams: [
+        { type: 'public-key', alg: -7 },
+        { type: 'public-key', alg: -257 },
+      ],
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+      timeout: 120000,
+      extensions: { prf: { eval: { first: bufferSource(salt) } } },
+    },
+  } as unknown as CredentialCreationOptions
+  const credential = (await navigator.credentials.create(options)) as PublicKeyCredential | null
+  if (!credential) {
+    throw new Error('passkey-cancelled')
+  }
+  return encodeBase64Url(new Uint8Array(credential.rawId))
+}
+
+async function makeCredentialRecord(credentialId: string, salt: Uint8Array, vaultKey: Uint8Array) {
+  const prf = await requestPrf(credentialId, salt)
+  const wrappingKey = await deriveWrappingKey(prf, salt)
+  return {
+    id: credentialId,
+    wrapped: await seal(vaultKey, wrappingKey, `credential:${credentialId}:${currentRpId()}`),
+  }
+}
+
+function assertUnlocked(): CryptoKey {
+  if (!unlockedVaultKey) {
+    throw new Error('passkey-locked')
+  }
+  return unlockedVaultKey
+}
+
+export function hasKeyVault() {
+  return readVault() !== null
+}
+
+export function isKeyVaultUnlocked() {
+  return unlockedVaultKey !== undefined
+}
+
+export function isPasskeyVaultAvailable() {
+  try {
+    assertWebAuthn()
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function lockKeyVault() {
+  unlockedVaultKey = undefined
+}
+
+export async function enableKeyVault(keys: Record<string, string>) {
+  if (hasKeyVault()) {
+    await unlockKeyVault()
+    await saveKeyVaultRecords(keys)
+    return
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(32))
+  const vaultKey = crypto.getRandomValues(new Uint8Array(32))
+  const credentialId = await registerPasskey(salt)
+  const credential = await makeCredentialRecord(credentialId, salt, vaultKey)
+  unlockedVaultKey = await importVaultKey(vaultKey)
+  vaultKey.fill(0)
+  const vault: Vault = {
+    version: vaultVersion,
+    rpId: currentRpId(),
+    salt: encodeBase64(salt),
+    credentials: [credential],
+    records: {},
+  }
+  writeVault(vault)
+  await saveKeyVaultRecords(keys)
+}
+
+export async function unlockKeyVault() {
+  const vault = readVault()
+  if (!vault) {
+    throw new Error('passkey-vault-missing')
+  }
+  if (vault.rpId !== currentRpId()) {
+    throw new Error('passkey-origin-changed')
+  }
+  const salt = decodeBase64(vault.salt)
+  let lastFailure: unknown
+  for (const credential of vault.credentials) {
+    try {
+      const prf = await requestPrf(credential.id, salt)
+      const wrappingKey = await deriveWrappingKey(prf, salt)
+      const raw = await open(
+        credential.wrapped,
+        wrappingKey,
+        `credential:${credential.id}:${vault.rpId}`
+      )
+      if (raw && raw.length === 32) {
+        unlockedVaultKey = await importVaultKey(raw)
+        raw.fill(0)
+        return
+      }
+    } catch (error) {
+      // Try another registered credential when one is available.
+      lastFailure =
+        error instanceof Error && error.message === 'passkey-prf-unsupported'
+          ? error
+          : error && typeof error === 'object' && 'name' in error && error.name === 'NotAllowedError'
+            ? new Error('passkey-cancelled')
+            : error
+    }
+  }
+  if (
+    lastFailure instanceof Error &&
+    ['passkey-prf-unsupported', 'passkey-cancelled'].includes(lastFailure.message)
+  ) {
+    throw lastFailure
+  }
+  throw new Error('passkey-unlock-failed')
+}
+
+async function writeKeyVaultRecords(keys: Record<string, string>) {
+  const vault = readVault()
+  if (!vault) {
+    throw new Error('passkey-vault-missing')
+  }
+  const vaultKey = assertUnlocked()
+  const records: Record<string, Ciphertext> = {}
+  for (const [id, value] of Object.entries(keys)) {
+    if (value) {
+      records[id] = await seal(textEncoder.encode(value), vaultKey, `connection:${id}`)
+    }
+  }
+  writeVault({ ...vault, records })
+}
+
+export function saveKeyVaultRecords(keys: Record<string, string>) {
+  const write = recordWriteQueue.then(() => writeKeyVaultRecords(keys))
+  recordWriteQueue = write.catch(() => {})
+  return write
+}
+
+export async function readKeyVaultRecords() {
+  const vault = readVault()
+  if (!vault) {
+    return {}
+  }
+  const vaultKey = assertUnlocked()
+  const records: Record<string, string> = {}
+  for (const [id, value] of Object.entries(vault.records)) {
+    const plain = await open(value, vaultKey, `connection:${id}`)
+    if (plain) {
+      records[id] = textDecoder.decode(plain)
+    }
+  }
+  return records
+}
+
+export function removeKeyVault() {
+  lockKeyVault()
+  try {
+    localStorage.removeItem(storageKey)
+  } catch {
+    // Storage may be unavailable. The in-memory vault is still locked.
+  }
+}
+
+export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US') {
+  const code = error instanceof Error ? error.message : ''
+  if (language === 'zh-CN') {
+    return code === 'passkey-secure-context'
+      ? 'Passkey 需要 HTTPS 或 localhost 页面。当前页面无法启用浏览器密钥保存。'
+      : code === 'passkey-origin-changed'
+        ? '此 Passkey 保险库属于其他网站地址，无法在当前地址解锁。'
+      : code === 'passkey-unsupported'
+        ? '此浏览器不支持 Passkey 密钥库。请使用支持 WebAuthn 和 PRF 的浏览器。'
+      : code === 'passkey-prf-unsupported'
+        ? '当前浏览器或 Passkey 不支持安全密钥派生，请改用支持 PRF 的浏览器。'
+        : code === 'passkey-cancelled'
+          ? 'Passkey 操作已取消。'
+          : code === 'passkey-locked'
+            ? '请先使用 Passkey 解锁浏览器密钥库。'
+            : 'Passkey 解锁失败，请重试或改用当前标签页临时保存。'
+  }
+  return code === 'passkey-secure-context'
+    ? 'Passkeys require HTTPS or localhost. Browser key storage cannot be enabled on this page.'
+    : code === 'passkey-origin-changed'
+      ? 'This passkey vault belongs to a different site address and cannot be unlocked here.'
+    : code === 'passkey-unsupported'
+      ? 'This browser cannot create passkey vaults. Use a browser that supports WebAuthn and PRF.'
+    : code === 'passkey-prf-unsupported'
+      ? 'This browser or passkey does not support secure PRF derivation. Use a browser with PRF support.'
+      : code === 'passkey-cancelled'
+        ? 'The passkey operation was cancelled.'
+        : code === 'passkey-locked'
+          ? 'Unlock the browser key vault with your passkey first.'
+          : 'Passkey unlock failed. Retry or keep keys temporary in this tab.'
+}
+

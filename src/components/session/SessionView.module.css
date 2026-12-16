@@ -1,0 +1,82 @@
+.view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 60px;
+  padding: 12px 18px 0;
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-base);
+}
+
+.titleRow {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 12px;
+}
+
+.title {
+  margin: 0;
+  max-width: 480px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--dsw-font-s-strong-14);
+  color: var(--dsw-alias-label-primary);
+}
+
+.mode {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font: 12px/22px var(--dsw-font-family);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.withCollapsedSider {
+  padding-left: 131px;
+}
+
+.inputContainer {
+  /* 用输入框的实际内容撑高吸底区域，避免嵌套的列布局压缩新增的参考图。 */
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  width: calc(var(--message-list-max-width) - 64px);
+  max-width: calc(100% - 32px);
+  margin: auto auto 0;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 30%,
+    var(--dsw-alias-bg-base) 30%,
+    var(--dsw-alias-bg-base) 100%
+  );
+}
+
+@media not all and (min-width: 768px) {
+  .titleRow {
+    gap: 10px;
+  }
+
+  .inputContainer {
+    position: relative;
+    bottom: auto;
+    margin: 0 auto;
+  }
+}

@@ -1,0 +1,203 @@
+.modelPicker,
+.menu {
+  /* 中文 Windows 的 system-ui 会把英文模型名也排成微软雅黑。 */
+  font:
+    400 13px/20px -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'Helvetica Neue',
+    Helvetica,
+    Arial,
+    sans-serif;
+}
+
+.modelPicker {
+  display: flex;
+  align-items: center;
+  /* 进阶模式有两个入口，超长别名也要给另一个模型留出文字空间。 */
+  min-width: min(86px, 28cqw);
+  max-width: 360px;
+  height: 28px;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  outline: none;
+  cursor: pointer;
+}
+.modelPicker[aria-expanded='false']:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+}
+.modelPicker span,
+.value,
+.provider {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.effort {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+}
+.modelPicker:has(+ .modelPicker) .effort {
+  flex-shrink: 1000;
+}
+.cell > svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.modelPicker > svg {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 120ms ease;
+}
+.modelPicker[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.menu {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: min(240px, calc(100vw - 24px));
+  max-width: min(420px, calc(100vw - 24px));
+  max-height: 360px;
+  overflow: hidden;
+  padding: 4px;
+  border-radius: 16px;
+  color: var(--dsw-alias-label-primary);
+  --stroke: var(--dsw-alias-border-l1);
+  background: rgba(252, 253, 254, 0.7);
+  backdrop-filter: blur(40px) saturate(150%);
+  box-shadow:
+    0 0 0 0.5px var(--stroke),
+    0 3px 8px rgba(0, 0, 0, 0.04),
+    0 0 20px rgba(0, 0, 0, 0.05);
+  [data-ds-dark-theme] & {
+    --stroke: var(--dsw-alias-border-l3);
+    background: rgba(48, 49, 54, 0.64);
+  }
+}
+.root {
+  width: min(240px, calc(100vw - 24px));
+}
+.list {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cell,
+.option {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  width: 100%;
+  height: 34px;
+  gap: 6px;
+  padding: 0 8px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  text-align: left;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  outline: none;
+}
+.value,
+.cell > svg {
+  color: var(--dsw-alias-label-tertiary);
+}
+.value {
+  flex: auto;
+  text-align: right;
+}
+.option {
+  justify-content: space-between;
+  padding: 5px 7px;
+  line-height: 18px;
+}
+.option > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 2px 0 3px;
+  padding: 0 7px;
+  color: var(--dsw-alias-label-caption);
+}
+.search input {
+  min-width: 0;
+  flex: 1;
+  width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+.search input::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+.search button {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  width: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+}
+.provider,
+.empty {
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.cell:focus-visible,
+.option:focus-visible,
+.active,
+.search button:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+@media (hover: hover) {
+  .modelPicker:hover,
+  .cell:hover,
+  .option:not(.searchable):hover,
+  .search button:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+@media (pointer: coarse) {
+  .search input {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modelPicker > svg {
+    transition: none;
+  }
+}

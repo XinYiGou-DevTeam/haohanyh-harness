@@ -1,0 +1,171 @@
+import Alibaba from '@lobehub/icons/es/Alibaba/components/Color'
+import Ai21 from '@lobehub/icons/es/Ai21/components/BrandColor'
+import AionLabs from '@lobehub/icons/es/AionLabs/components/Color'
+import Aws from '@lobehub/icons/es/Aws/components/Color'
+import Baidu from '@lobehub/icons/es/Baidu/components/Color'
+import Baichuan from '@lobehub/icons/es/Baichuan/components/Color'
+import ByteDance from '@lobehub/icons/es/ByteDance/components/Color'
+import Claude from '@lobehub/icons/es/Claude/components/Color'
+import Cohere from '@lobehub/icons/es/Cohere/components/Color'
+import Dalle from '@lobehub/icons/es/Dalle/components/Color'
+import DeepSeek from '@lobehub/icons/es/DeepSeek/components/Color'
+import Doubao from '@lobehub/icons/es/Doubao/components/Color'
+import Flux from '@lobehub/icons/es/Flux/components/Mono'
+import Fireworks from '@lobehub/icons/es/Fireworks/components/Color'
+import Gemini from '@lobehub/icons/es/Gemini/components/Mono'
+import Gemma from '@lobehub/icons/es/Gemma/components/Color'
+import Hunyuan from '@lobehub/icons/es/Hunyuan/components/Color'
+import HuggingFace from '@lobehub/icons/es/HuggingFace/components/Color'
+import Ideogram from '@lobehub/icons/es/Ideogram/components/Mono'
+import Kling from '@lobehub/icons/es/Kling/components/Color'
+import Kimi from '@lobehub/icons/es/Kimi/components/Color'
+import InternLM from '@lobehub/icons/es/InternLM/components/Color'
+import Liquid from '@lobehub/icons/es/Liquid/components/Mono'
+import Midjourney from '@lobehub/icons/es/Midjourney/components/Mono'
+import Mistral from '@lobehub/icons/es/Mistral/components/Color'
+import Meta from '@lobehub/icons/es/Meta/components/Color'
+import Minimax from '@lobehub/icons/es/Minimax/components/Mono'
+import Nvidia from '@lobehub/icons/es/Nvidia/components/Color'
+import OpenAI from '@lobehub/icons/es/OpenAI/components/Mono'
+import OpenRouter from '@lobehub/icons/es/OpenRouter/components/Mono'
+import Perplexity from '@lobehub/icons/es/Perplexity/components/Color'
+import Microsoft from '@lobehub/icons/es/Microsoft/components/Color'
+import SambaNova from '@lobehub/icons/es/SambaNova/components/Color'
+import TII from '@lobehub/icons/es/TII/components/Color'
+import Together from '@lobehub/icons/es/Together/components/Color'
+import Upstage from '@lobehub/icons/es/Upstage/components/Color'
+import Qwen from '@lobehub/icons/es/Qwen/components/Mono'
+import Stability from '@lobehub/icons/es/Stability/components/Mono'
+import Spark from '@lobehub/icons/es/Spark/components/Color'
+import Suno from '@lobehub/icons/es/Suno/components/Mono'
+import Tencent from '@lobehub/icons/es/Tencent/components/Color'
+import Udio from '@lobehub/icons/es/Udio/components/Color'
+import Volcengine from '@lobehub/icons/es/Volcengine/components/Color'
+import Yi from '@lobehub/icons/es/Yi/components/Color'
+import Zhipu from '@lobehub/icons/es/Zhipu/components/Color'
+import { memo } from 'react'
+import { identify, isNovelAI } from '../../services/models/registry.js'
+import { familyIconFor, modelIconFor } from '../../services/models/modelIcons.js'
+import { NovelAI } from './NovelAI.js'
+import s from './ModelLabel.module.css'
+
+// 只加载所需的 SVG。重复出现的渐变图标使用纯色版本，避免相同的 SVG 渐变 ID。
+const icons: Record<string, typeof OpenAI> = {
+  Baidu,
+  Baichuan,
+  Alibaba,
+  AI21: Ai21,
+  AionLabs,
+  Amazon: Aws,
+  Claude,
+  Cohere,
+  GPT: OpenAI,
+  'OpenAI o': OpenAI,
+  Router: OpenRouter,
+  'GPT Image': OpenAI,
+  DALL·E: Dalle,
+  DeepSeek,
+  Fireworks,
+  HuggingFace,
+  InternLM,
+  LiquidAI: Liquid,
+  Microsoft,
+  Meta,
+  Kimi,
+  GLM: Zhipu,
+  MiniMax: Minimax,
+  Qwen,
+  Gemini,
+  Gemma,
+  Hunyuan,
+  Ideogram,
+  Kling,
+  Mistral,
+  NVIDIA: Nvidia,
+  Perplexity,
+  SambaNova,
+  TII,
+  Together,
+  Upstage,
+  Midjourney,
+  Spark,
+  Suno,
+  Tencent,
+  Udio,
+  Volcengine,
+  Yi,
+  Seed: ByteDance,
+  Seedream: ByteDance,
+  Doubao,
+  'Z-Image': Alibaba,
+  NovelAI,
+  FLUX: Flux,
+  'Stable Diffusion': Stability,
+}
+
+const colors: Record<string, string> = {
+  Qwen: '#7367ee',
+  MiniMax: '#f23f5d',
+  Gemini: '#4285f4',
+  'Stable Diffusion': '#a380ff',
+}
+
+function modelBrand(id: string, name = '', provider = '') {
+  if (isNovelAI(id)) {
+    return 'NovelAI'
+  }
+  const { family } = identify(id, name, provider)
+  return family === 'Images' && /qwen/i.test(id) ? 'Qwen' : family
+}
+
+const GenericModelIcon = () => (
+  <svg width="1.25em" height="1.25em" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path
+      d="M10 1.6 12.1 7.9 18.4 10l-6.3 2.1L10 18.4l-2.1-6.3L1.6 10l6.3-2.1L10 1.6Z"
+      fill="currentColor"
+    />
+    <circle cx="10" cy="10" r="2.2" fill="white" fillOpacity=".82" />
+  </svg>
+)
+
+export type ModelLabelProps = {
+  id: string
+  title?: string
+  name?: string
+  provider?: string
+}
+
+export const ModelLabel = memo(function ModelLabel({
+  id,
+  title,
+  name,
+  provider,
+}: ModelLabelProps) {
+  const brand = modelBrand(id, name, provider)
+  const Icon = icons[brand]
+  const exactIcon = modelIconFor(id, name ?? '', provider ?? '')
+  const familyIcon = familyIconFor(brand)
+  const hint =
+    brand === 'NovelAI' && !/novel[ _-]?ai/i.test(title ?? id)
+      ? (title ?? id) + ' · NovelAI'
+      : title
+  return (
+    <span className={s.label} title={hint}>
+      {exactIcon || familyIcon ? (
+        <img
+          className={s.image}
+          src={exactIcon || familyIcon}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+        />
+      ) : Icon ? (
+        <Icon size="1.25em" color={colors[brand]} aria-hidden="true" />
+      ) : (
+        <GenericModelIcon />
+      )}
+      <span className={s.name}>{id}</span>
+    </span>
+  )
+})
+

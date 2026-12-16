@@ -1,0 +1,56 @@
+.container {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: var(--scroll-color) transparent;
+}
+
+.scroll {
+  display: contents;
+}
+
+@media not all and (min-width: 768px) {
+  .container {
+    overflow: hidden;
+    scrollbar-gutter: auto;
+  }
+
+  .scroll {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-color: var(--scroll-color) transparent;
+  }
+}
+
+.column {
+  --chat-font-size: 16px;
+  --chat-font-family: var(--user-chat-font-family, var(--dsw-font-family));
+  --code-font-family: var(--user-code-font-family, var(--ds-font-family-code));
+  --terminal-font-family: var(--user-terminal-font-family, var(--ds-font-family-code));
+  --dsw-font-markdown-h1: 700 calc(var(--chat-font-size) * 1.5) / calc(var(--chat-font-size) * 2.125) var(--chat-font-family);
+  --dsw-font-markdown-h2: 700 calc(var(--chat-font-size) * 1.375) / calc(var(--chat-font-size) * 2) var(--chat-font-family);
+  --dsw-font-markdown-h3: 700 calc(var(--chat-font-size) * 1.25) / calc(var(--chat-font-size) * 1.875) var(--chat-font-family);
+  --dsw-font-markdown-h4: 600 var(--chat-font-size) / calc(var(--chat-font-size) * 1.75) var(--chat-font-family);
+  --dsw-font-markdown-base: var(--chat-font-size) / calc(var(--chat-font-size) * 1.75) var(--chat-font-family);
+  --dsw-font-markdown-base-strong: 600 var(--chat-font-size) / calc(var(--chat-font-size) * 1.75) var(--chat-font-family);
+  --dsw-font-markdown-table: calc(var(--chat-font-size) * 0.9375) / calc(var(--chat-font-size) * 1.5625) var(--chat-font-family);
+  --dsw-font-markdown-table-head: 500 calc(var(--chat-font-size) * 0.9375) / calc(var(--chat-font-size) * 1.5625) var(--chat-font-family);
+  --dsw-font-markdown-small: calc(var(--chat-font-size) * 0.875) / calc(var(--chat-font-size) * 1.5) var(--chat-font-family);
+  --dsw-font-markdown-small-strong: 600 calc(var(--chat-font-size) * 0.875) / calc(var(--chat-font-size) * 1.5) var(--chat-font-family);
+  --dsw-font-markdown-code: var(--code-font-size, calc(var(--chat-font-size) * 0.875)) / calc(var(--chat-font-size) * 1.375) var(--code-font-family);
+  --dsw-font-markdown-code-block: var(--code-font-size, calc(var(--chat-font-size) * 0.8125)) / calc(var(--chat-font-size) * 1.375) var(--code-font-family);
+  --dsw-font-s-strong-14: 500 calc(var(--chat-font-size) * 0.875) / calc(var(--chat-font-size) * 1.375) var(--chat-font-family);
+  --dsw-font-xs-13: calc(var(--chat-font-size) * 0.8125) / calc(var(--chat-font-size) * 1.25) var(--chat-font-family);
+  font-family: var(--chat-font-family);
+  width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
+  max-width: calc(100% - 40px);
+  margin: 0 auto;
+  padding-bottom: 24px;
+}
