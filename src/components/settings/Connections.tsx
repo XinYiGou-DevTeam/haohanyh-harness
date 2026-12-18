@@ -285,16 +285,17 @@ export function Connections() {
     setDetail({ id, model })
   }
   const selected = connections.find((c) => c.id === detail?.id)
+  const vaultActions = locked && (
+    <div className={settings.actionGroup}>
+      <small>{tr('浏览器密钥库已锁定', 'Browser key vault locked')}</small>
+      <Button variant="outlined" size="m" onClick={openKeyDialog}>
+        {tr('使用 Passkey 解锁', 'Unlock with passkey')}
+      </Button>
+    </div>
+  )
   return (
     <section ref={root} className={s.root}>
-      {locked && (
-        <div className={settings.actionGroup}>
-          <small>{tr('浏览器密钥库已锁定', 'Browser key vault locked')}</small>
-          <Button variant="outlined" size="m" onClick={openKeyDialog}>
-            {tr('使用 Passkey 解锁', 'Unlock with passkey')}
-          </Button>
-        </div>
-      )}
+      {(edit || selected) && vaultActions}
       {storageError && (
         <small role="alert">
           {storageError === 'local'
@@ -325,7 +326,10 @@ export function Connections() {
         />
       ) : (
         <div className={s.stack}>
-          <h3>{tr('模型提供商', 'Model providers')}</h3>
+          <div className={s.head}>
+            <h3>{tr('模型提供商', 'Model providers')}</h3>
+            {vaultActions}
+          </div>
           {connections.map((c) => (
             <Provider
               key={c.id}
