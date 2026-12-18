@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { useRef, useState, type ReactNode } from 'react'
-import { keyVaultErrorMessage } from '../../services/keyVault.js'
-import { unlockWithNotice } from './BrowserKeyDialog.js'
+import { keyVaultErrorMessage, vaultMinutes, type VaultPolicy } from '../../services/keyVault.js'
+import { DisableBrowserKeysPrompt, unlockWithNotice } from './BrowserKeyDialog.js'
 import {
   IconChevronDownOutline14,
   IconLinkOutline16,
@@ -43,6 +43,7 @@ import {
   setTranscriptView,
   setCollapseTiming,
   setFoldedReplies,
+  setVaultPolicy,
   useSettings,
   type ThemePreference,
 } from '../../services/settings.js'
@@ -188,10 +189,12 @@ const BrowserKeyStorageSetting = () => {
   const tr = useCopy()
   const locale = useSettings((state) => state.locale)
   const enabled = useSettings((state) => state.saveKeysInBrowser)
+  const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const locked = useSettings((state) => !!state.lockedKeyIds)
   const change = async (next: boolean) => {
+    setConfirming(false)
     setBusy(true)
     setError('')
     try {
@@ -203,55 +206,145 @@ const BrowserKeyStorageSetting = () => {
     }
   }
   return (
-    <SettingCell
-      label={tr('浏览器密钥保存', 'Save keys in this browser')}
-      description={
-        error ||
+    <>
+      <SettingCell
+        label={tr('浏览器密钥保存', 'Save keys in this browser')}
+        description={
+          error ||
+          tr(
+            enabled
+              ? 'API Key 加密保存在此浏览器，导出时需再次验证。请妥善保管 Passkey，丢失后将无法解锁。关闭此开关会删除已保存的密钥。'
+              : '关闭时只在当前标签页使用 API Key。打开后会使用 Passkey 加密保存，浏览器不会保存明文密钥。',
+            enabled
+              ? 'API keys are encrypted in this browser. Export requires another verification. Keep your passkey to retain access. Turning this off deletes the saved keys.'
+              : 'When disabled, API keys stay in the current tab. When enabled, a passkey protects encrypted browser storage and plaintext keys are not saved.'
+          )
+        }
+        status={null}
+        action={
+          <div className={styles.actionGroup}>
+            {locked ? (
+              <Button
+                variant="outlined"
+                size="m"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true)
+                  setError('')
+                  void unlockWithNotice()
+                    .catch((reason) => setError(keyVaultErrorMessage(reason, locale)))
+                    .finally(() => setBusy(false))
+                }}
+              >
+                {busy
+                  ? tr('验证中…', 'Verifying…')
+                  : tr('使用 Passkey 解锁', 'Unlock with passkey')}
+              </Button>
+            ) : null}
+            <label className={styles.switch}>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label={tr('是否密钥保存在浏览器内', 'Save keys in this browser')}
+                checked={enabled}
+                disabled={busy}
+                onChange={(event) => {
+                  if (event.target.checked) {
+                    void change(true)
+                  } else {
+                    setConfirming(true)
+                  }
+                }}
+              />
+              <span aria-hidden="true" />
+              <span className={styles.switchText}>
+                {enabled ? tr('已开启', 'On') : tr('已关闭', 'Off')}
+              </span>
+            </label>
+          </div>
+        }
+      />
+      {enabled && <VaultPolicySettings />}
+      {enabled && confirming && (
+        <DisableBrowserKeysPrompt
+          cancel={() => setConfirming(false)}
+          confirm={() => void change(false)}
+        />
+      )}
+    </>
+  )
+}
+
+const VaultPolicySettings = () => {
+  const tr = useCopy()
+  const { minutes, scope } = useSettings((state) => state.vaultPolicy)
+  const durationLabel = tr('Passkey 解锁时长', 'Passkey unlock duration')
+  const scopeLabel = tr('重新解锁 Passkey 的条件', 'Require passkey again after')
+  const change = (patch: Partial<VaultPolicy>) => {
+    if (!setVaultPolicy(patch)) {
+      showToast(
         tr(
-          enabled
-            ? 'API Key 加密保存在此浏览器。使用 Passkey 解锁后，同一地址的标签页可一起使用。导出时需再次验证。请妥善保管 Passkey，丢失后将无法解锁。关闭此开关会删除已保存的密钥。'
-            : '关闭时只在当前标签页使用 API Key。打开后会使用 Passkey 加密保存，浏览器不会保存明文密钥。',
-          enabled
-            ? 'API keys are encrypted in this browser. Unlock once with your passkey to use them in tabs on this site. Export requires another verification. Keep your passkey to retain access. Turning this off deletes the saved keys.'
-            : 'When disabled, API keys stay in the current tab. When enabled, a passkey protects encrypted browser storage and plaintext keys are not saved.'
+          '浏览器存储不可用，设置未保存。',
+          'Browser storage unavailable. Settings were not saved.'
         )
-      }
-      status={null}
-      action={
-        <div className={styles.actionGroup}>
-          {locked ? (
-            <Button
-              variant="outlined"
-              size="m"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true)
-                setError('')
-                void unlockWithNotice()
-                  .catch((reason) => setError(keyVaultErrorMessage(reason, locale)))
-                  .finally(() => setBusy(false))
-              }}
-            >
-              {busy ? tr('验证中…', 'Verifying…') : tr('使用 Passkey 解锁', 'Unlock with passkey')}
-            </Button>
-          ) : null}
-          <label className={styles.switch}>
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label={tr('是否密钥保存在浏览器内', 'Save keys in this browser')}
-              checked={enabled}
-              disabled={busy}
-              onChange={(event) => void change(event.target.checked)}
-            />
-            <span aria-hidden="true" />
-            <span className={styles.switchText}>
-              {enabled ? tr('已开启', 'On') : tr('已关闭', 'Off')}
-            </span>
-          </label>
-        </div>
-      }
-    />
+      )
+    }
+  }
+  return (
+    <>
+      <SettingCell
+        label={durationLabel}
+        description={tr(
+          '从上次验证成功时开始计时，到期自动锁定。更改立即生效，无需验证。',
+          'Locks automatically after this time from the last verification. Changes take effect immediately without verification.'
+        )}
+        status={null}
+        action={
+          <Select
+            ariaLabel={durationLabel}
+            className={styles.vaultSelect}
+            value={minutes}
+            options={vaultMinutes.map((value) => ({
+              value,
+              label:
+                value === '0'
+                  ? tr('不限时', 'No time limit')
+                  : Number(value) < 60
+                    ? value + tr(' 分钟', ' minutes')
+                    : Number(value) / 60 + tr(' 小时', value === '60' ? ' hour' : ' hours'),
+            }))}
+            onChange={(minutes) => change({ minutes })}
+          />
+        }
+      />
+      <SettingCell
+        label={scopeLabel}
+        description={
+          scope === 'page'
+            ? tr(
+                '各标签页独立解锁。刷新或重新打开此页面时需再次验证。',
+                'Each tab unlocks separately. Reloading or reopening this page requires verification.'
+              )
+            : tr(
+                '同一浏览器的本站标签页共享解锁。关闭最后一个本站标签页后也会锁定。',
+                'Tabs on this site share access in this browser. Closing the last tab for this site also locks the vault.'
+              )
+        }
+        status={null}
+        action={
+          <Select<VaultPolicy['scope']>
+            ariaLabel={scopeLabel}
+            className={styles.vaultSelect}
+            value={scope}
+            options={[
+              { value: 'browser', label: tr('关闭浏览器或关机', 'Browser exit or shutdown') },
+              { value: 'page', label: tr('关闭当前页面', 'Closing this page') },
+            ]}
+            onChange={(scope) => change({ scope })}
+          />
+        }
+      />
+    </>
   )
 }
 

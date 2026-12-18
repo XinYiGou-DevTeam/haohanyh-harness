@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { portableBase, unlockBrowserKeys } from '../../services/connections.js'
-import { hasKeyVault, keyVaultErrorMessage } from '../../services/keyVault.js'
+import { hasKeyVault, isKeyVaultUnlocked, keyVaultErrorMessage } from '../../services/keyVault.js'
 import type { Preview } from '../../services/modelAssets/index.js'
 import type { Asset, AssetFormat } from '../../services/modelAssets/schema.js'
 import { protocols } from '../../services/models/registry.js'
@@ -22,6 +22,7 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
   const exporting = !!snapshot
   const [file, setFile] = useState<File>()
   const connections = useSettings((state) => state.connections)
+  const vaultLocked = useSettings((state) => !!state.lockedKeyIds)
   const locale = useSettings((state) => state.locale)
   const formats = {
     native: tr('本站备份 · JSON', 'Native backup · JSON'),
@@ -56,6 +57,12 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
     setIncludeKeys(false)
     setFormat('native')
   }
+  // Drop the export snapshot, including its decrypted keys, as soon as the vault locks.
+  useLayoutEffect(() => {
+    if (vaultLocked && exporting) {
+      close()
+    }
+  }, [vaultLocked, exporting])
   async function inspect(source: File) {
     setFile(source)
     setBusy(true)
@@ -108,12 +115,16 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
         await unlockBrowserKeys()
       }
       if (exporting) {
+        const protectedExport = hasKeys && includeKeys && useSettings.getState().saveKeysInBrowser
         const { name, blob } = await exportAssets(
           format,
           snapshot.filter((_, i) => selected.includes(i)),
           hasKeys && includeKeys,
           pass
         )
+        if (protectedExport && !isKeyVaultUnlocked()) {
+          throw new Error('passkey-locked')
+        }
         const link = document.createElement('a')
         const url = URL.createObjectURL(blob)
         link.href = url

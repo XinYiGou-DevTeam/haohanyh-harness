@@ -8,11 +8,14 @@ import {
   enableKeyVault,
   isKeyVaultUnlocked,
   keyVaultInfo,
+  keyVaultTimeLeft,
   lockKeyVault,
+  readVaultPolicy,
   removeKeyVault,
   saveKeyVaultRecords,
   shareKeyVault,
   unlockKeyVault,
+  vaultPolicyKey,
   vaultStorageKey,
 } from './keyVault.js'
 import {
@@ -379,6 +382,10 @@ function resolveSelection(connections: Connection[], change: Partial<Selection> 
 }
 
 export function updateConnections(connections: Connection[], change: Partial<Selection> = {}) {
+  // A pending provider edit must not restore plaintext after an automatic lock.
+  if (useSettings.getState().lockedKeyIds && connections.some((c) => !c.managed && c.key)) {
+    return false
+  }
   const { chatId, imageId, chatModel, imageModel } = resolveSelection(connections, change)
   const saved = persistConnections(connections, { chatId, imageId, chatModel, imageModel })
   applyConnections(connections, chatId, imageId, chatModel, imageModel)
@@ -567,26 +574,56 @@ export async function unlockBrowserKeys() {
 export function bindBrowserKeySession() {
   let salt: string | undefined
   let close: (() => void) | undefined
-  const forgetKeys = () => {
+  let timer: number | undefined
+  const forgetKeys = (lockedKeyIds?: ReadonlySet<string>) => {
     lockKeyVault()
     const state = useSettings.getState()
-    const connections = state.connections.map((c): Connection =>
-      c.managed
-        ? c
-        : { ...c, key: '', status: 'unconfigured', error: undefined, unlockProbe: undefined }
+    const connections = state.connections.map(
+      (c): Connection =>
+        c.managed
+          ? c
+          : { ...c, key: '', status: 'unconfigured', error: undefined, unlockProbe: undefined }
     )
-    useSettings.setState(
-      connectionSettings(connections, state.chatId, state.imageId, state.chatModel, state.imageModel)
-    )
+    useSettings.setState({
+      ...connectionSettings(
+        connections,
+        state.chatId,
+        state.imageId,
+        state.chatModel,
+        state.imageModel
+      ),
+      lockedKeyIds,
+    })
+  }
+  // Background tabs may suspend timers. Always check elapsed wall time on resume.
+  const scheduleLock = () => {
+    window.clearTimeout(timer)
+    const remaining = keyVaultTimeLeft()
+    if (remaining === 0) {
+      forgetKeys(keyVaultInfo()?.ids)
+    } else if (remaining !== undefined && Number.isFinite(remaining)) {
+      timer = window.setTimeout(scheduleLock, remaining)
+    }
+  }
+  const connectPeers = () => {
+    close?.()
+    close = salt ? shareKeyVault(salt, hydrateBrowserKeys) : undefined
   }
   const sync = () => {
     const enabled = browserKeyStorageEnabled()
     const vault = enabled ? keyVaultInfo() : null
+    const vaultPolicy = readVaultPolicy()
     const state = useSettings.getState()
+    if (
+      state.vaultPolicy.minutes !== vaultPolicy.minutes ||
+      state.vaultPolicy.scope !== vaultPolicy.scope
+    ) {
+      useSettings.setState({ vaultPolicy })
+    }
     if (salt === vault?.salt && enabled === state.saveKeysInBrowser) {
+      scheduleLock()
       return
     }
-    close?.()
     // When a peer deletes or replaces a vault, drop its keys from runtime too.
     if (salt && state.saveKeysInBrowser && salt !== vault?.salt) {
       forgetKeys()
@@ -596,39 +633,58 @@ export function bindBrowserKeySession() {
       saveKeysInBrowser: enabled,
       lockedKeyIds: isKeyVaultUnlocked() ? undefined : vault?.ids,
     })
-    close = salt ? shareKeyVault(salt, hydrateBrowserKeys) : undefined
+    connectPeers()
+    scheduleLock()
   }
   const onStorage = (event: StorageEvent) => {
-    if (!event.key || event.key === vaultStorageKey || event.key === browserKeyPreference) {
+    if (
+      !event.key ||
+      event.key === vaultStorageKey ||
+      event.key === browserKeyPreference ||
+      event.key === vaultPolicyKey
+    ) {
       sync()
     }
   }
   // A page kept in the back/forward cache should rejoin on pageshow, not keep
   // the vault unlocked after the last active tab has gone away.
-  const onPageHide = (event: PageTransitionEvent) => {
-    if (event.persisted && salt) {
+  const onPageHide = () => {
+    if (salt) {
+      window.clearTimeout(timer)
       close?.()
       close = undefined
       salt = undefined
       forgetKeys()
-      useSettings.setState({ lockedKeyIds: undefined })
     }
   }
   sync()
   const unsubscribe = useSettings.subscribe((state, previous) => {
     if (state.saveKeysInBrowser !== previous.saveKeysInBrowser) {
       sync()
+    } else if (
+      state.vaultPolicy !== previous.vaultPolicy ||
+      (previous.lockedKeyIds && !state.lockedKeyIds)
+    ) {
+      scheduleLock()
+      if (state.vaultPolicy.scope !== previous.vaultPolicy.scope) {
+        connectPeers()
+      }
     }
   })
   window.addEventListener('storage', onStorage)
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', sync)
+  window.addEventListener('focus', scheduleLock)
+  window.addEventListener('visibilitychange', scheduleLock)
   return () => {
     unsubscribe()
+    window.clearTimeout(timer)
     close?.()
     window.removeEventListener('storage', onStorage)
     window.removeEventListener('pagehide', onPageHide)
     window.removeEventListener('pageshow', sync)
+    window.removeEventListener('focus', scheduleLock)
+    window.removeEventListener('visibilitychange', scheduleLock)
   }
 }
 

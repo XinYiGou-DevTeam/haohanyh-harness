@@ -9,6 +9,26 @@
  */
 
 export const vaultStorageKey = 'haohanyh:key-vault-v2'
+export const vaultPolicyKey = 'haohanyh:key-vault-policy'
+export const vaultMinutes = ['5', '15', '30', '60', '240', '720', '0'] as const
+export type VaultPolicy = {
+  minutes: (typeof vaultMinutes)[number]
+  scope: 'page' | 'browser'
+}
+
+// Preferences never contain a session, key material or an unlock timestamp.
+export function readVaultPolicy(): VaultPolicy {
+  try {
+    const value = JSON.parse(localStorage.getItem(vaultPolicyKey) ?? '{}')
+    return {
+      minutes: vaultMinutes.find((minutes) => minutes === value.minutes) ?? '0',
+      scope: value.scope === 'page' ? 'page' : 'browser',
+    }
+  } catch {
+    return { minutes: '0', scope: 'browser' }
+  }
+}
+
 const vaultVersion = 2
 const keyInfo = new TextEncoder().encode('haohanyh-api-key-vault-v2')
 
@@ -39,7 +59,7 @@ type ClientExtensionResults = {
   }
 }
 
-let session: { salt: string; key: CryptoKey } | undefined
+let session: { salt: string; key: CryptoKey; unlockedAt: number } | undefined
 let lockVersion = 0
 let channel: BroadcastChannel | undefined
 let recordWriteQueue: Promise<void> = Promise.resolve()
@@ -260,8 +280,23 @@ export function hasKeyVault() {
   return readVault() !== null
 }
 
+function remainingTime(unlockedAt: number, { minutes }: VaultPolicy) {
+  if (!Number.isSafeInteger(unlockedAt)) {
+    return 0
+  }
+  const elapsed = Date.now() - unlockedAt
+  if (elapsed < 0) {
+    return 0
+  }
+  return minutes === '0' ? Infinity : Math.max(0, Number(minutes) * 60_000 - elapsed)
+}
+
+export function keyVaultTimeLeft() {
+  return session ? remainingTime(session.unlockedAt, readVaultPolicy()) : undefined
+}
+
 export function isKeyVaultUnlocked() {
-  if (!session) {
+  if (!session || keyVaultTimeLeft() === 0) {
     return false
   }
   const vault = readVault()
@@ -285,7 +320,7 @@ export function lockKeyVault() {
 // Structured cloning preserves the non-extractable CryptoKey. Never put the PRF,
 // raw key bytes or decrypted connection records on the channel or in storage.
 function sendSession() {
-  if (session && isKeyVaultUnlocked()) {
+  if (session && readVaultPolicy().scope === 'browser' && isKeyVaultUnlocked()) {
     try {
       channel?.postMessage(session)
     } catch {
@@ -296,6 +331,7 @@ function sendSession() {
 
 export function shareKeyVault(salt: string, hydrate: (records: Record<string, string>) => void) {
   if (
+    readVaultPolicy().scope !== 'browser' ||
     typeof window === 'undefined' ||
     window.top !== window ||
     !window.isSecureContext ||
@@ -320,9 +356,16 @@ export function shareKeyVault(salt: string, hydrate: (records: Record<string, st
       return
     }
     const key = data?.key
+    // A new tab inherits the original verification time, never a fresh lifetime.
+    const unlockedAt = data?.unlockedAt
+    const canReceive = () => {
+      const policy = readVaultPolicy()
+      return policy.scope === 'browser' && remainingTime(unlockedAt, policy) > 0
+    }
     if (
       session ||
       data?.salt !== salt ||
+      !canReceive() ||
       !(key instanceof CryptoKey) ||
       key.extractable ||
       key.algorithm.name !== 'AES-GCM' ||
@@ -344,15 +387,18 @@ export function shareKeyVault(salt: string, hydrate: (records: Record<string, st
     try {
       const records = await decryptRecords(vault, key)
       assertCurrent(vault, version)
-      if (channel === peer && !session) {
-        session = { salt, key }
+      if (channel === peer && !session && canReceive()) {
+        session = { salt, key, unlockedAt }
         hydrate(records)
       }
     } catch {
       // Ignore stale or unauthenticated replies. Leave the manual prompt available.
     }
   }
-  if (!session) {
+  // Tabs can rejoin in either order when switching back to shared access.
+  if (session) {
+    sendSession()
+  } else {
     peer.postMessage('request')
   }
   return () => {
@@ -386,7 +432,7 @@ export async function enableKeyVault(keys: Record<string, string>) {
     throw new Error('passkey-locked')
   }
   writeVault(vault)
-  session = { salt: vault.salt, key }
+  session = { salt: vault.salt, key, unlockedAt: Date.now() }
 }
 
 export async function unlockKeyVault() {
@@ -414,11 +460,8 @@ export async function unlockKeyVault() {
         raw.fill(0)
         const records = await decryptRecords(vault, key)
         assertCurrent(vault, version)
-        const wasLocked = !session
-        session = { salt: vault.salt, key }
-        if (wasLocked) {
-          sendSession()
-        }
+        session = { salt: vault.salt, key, unlockedAt: Date.now() }
+        sendSession()
         return records
       }
     } catch (error) {
@@ -456,7 +499,13 @@ async function encryptRecords(keys: Record<string, string>, key: CryptoKey) {
 
 async function writeKeyVaultRecords(keys: Record<string, string>, version: number) {
   const vault = readVault()
-  if (!vault || !session || session.salt !== vault.salt || version !== lockVersion) {
+  if (
+    !vault ||
+    !session ||
+    session.salt !== vault.salt ||
+    version !== lockVersion ||
+    keyVaultTimeLeft() === 0
+  ) {
     throw new Error('passkey-locked')
   }
   const encrypted = await encryptRecords(keys, session.key)
@@ -492,10 +541,16 @@ export async function readKeyVaultRecords() {
   if (!vault) {
     return {}
   }
-  if (!session || session.salt !== vault.salt) {
+  if (!session || !isKeyVaultUnlocked()) {
     throw new Error('passkey-locked')
   }
-  return decryptRecords(vault, session.key)
+  const version = lockVersion
+  const records = await decryptRecords(vault, session.key)
+  assertCurrent(vault, version)
+  if (keyVaultTimeLeft() === 0) {
+    throw new Error('passkey-locked')
+  }
+  return records
 }
 
 export function removeKeyVault() {

@@ -204,7 +204,7 @@ function AddProvider() {
   const tr = useCopy()
   const locked = useSettings((state) => !!state.lockedKeyIds)
   const [draft, setDraft] = useState<Connection>()
-  if (draft) {
+  if (draft && !locked) {
     return <ProviderEditor item={draft} close={() => setDraft(undefined)} />
   }
   return (
@@ -268,19 +268,19 @@ export function Connections() {
     connections = useSettings((st) => st.connections),
     locked = useSettings((st) => st.lockedKeyIds),
     storageError = useSettings((st) => st.connectionStorageError)
-  const [edit, setEdit] = useState<Connection>(),
+  const [editId, setEditId] = useState<string>(),
     [detail, setDetail] = useState<{ id: string; model: string }>(),
     [expandedId, setExpandedId] = useState<string>()
   const root = useRef<HTMLElement>(null)
   useEffect(() => {
     root.current?.parentElement?.scrollTo(0, 0)
-  }, [edit, detail])
+  }, [editId, detail])
   const inspect = (id: string, model: string) => {
     setExpandedId(undefined)
     setDetail({ id, model })
   }
   const isLocked = (c: Connection) => !c.managed && locked?.has(c.id)
-  const editing = edit && !isLocked(edit)
+  const edit = connections.find((c) => c.id === editId && (!locked || c.managed))
   const selected = connections.find((c) => c.id === detail?.id && !isLocked(c))
   const vaultActions = locked && (
     <div className={settings.actionGroup}>
@@ -292,7 +292,7 @@ export function Connections() {
   )
   return (
     <section ref={root} className={s.root}>
-      {(editing || selected) && vaultActions}
+      {(edit || selected) && vaultActions}
       {storageError && (
         <small role="alert">
           {storageError === 'local'
@@ -311,8 +311,8 @@ export function Connections() {
                 )}
         </small>
       )}
-      {editing ? (
-        <ProviderEditor item={edit} close={() => setEdit(undefined)} />
+      {edit ? (
+        <ProviderEditor item={edit} close={() => setEditId(undefined)} />
       ) : selected && detail ? (
         <ModelDetails
           c={selected}
@@ -342,7 +342,7 @@ export function Connections() {
                 inspect={inspect}
                 edit={() => {
                   setExpandedId(undefined)
-                  setEdit(c)
+                  setEditId(c.id)
                 }}
                 expanded={expandedId === c.id}
                 onExpandedChange={(expanded) =>

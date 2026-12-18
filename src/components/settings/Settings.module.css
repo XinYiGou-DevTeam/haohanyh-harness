@@ -659,18 +659,44 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.vaultTitle {
+.data .actions .vaultSelect {
+  min-width: 160px;
+  padding-right: 40px;
+}
+
+.vaultTitle,
+.vaultWarning {
   display: flex;
   gap: 8px;
   align-items: center;
+}
 
-  svg {
-    color: var(--dsw-alias-brand-primary);
+.vaultTitle svg {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.vaultWarning svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.deleteActions .vaultConfirm {
+  min-width: 140px;
+  font-variant-numeric: tabular-nums;
+
+  &:focus-visible {
+    box-shadow: 0 0 0 2px var(--dsw-alias-state-error-primary);
   }
 }
 
+.vaultRisk,
 .vaultError {
   margin-top: 8px;
+}
+
+.vaultError {
   color: var(--dsw-alias-state-error-primary);
 }
 

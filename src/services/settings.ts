@@ -1,6 +1,13 @@
 import { resolveModel } from './models/capabilities.js'
 import { chatProtocolFor, type ModelInfo, type ThinkingFormat } from './models/detection.js'
 import { create } from 'zustand'
+import {
+  hasKeyVault,
+  readVaultPolicy,
+  vaultPolicyKey,
+  vaultStorageKey,
+  type VaultPolicy,
+} from './keyVault.js'
 import { normalizeLocation, type UserLocation } from './location.js'
 import {
   COLLAPSE_TIMINGS,
@@ -82,6 +89,7 @@ export type ManagedProfile = Pick<Connection, 'id' | 'name' | 'revision' | 'visi
 export type Settings = {
   connectionStorageError?: 'local' | 'session' | 'vault'
   saveKeysInBrowser: boolean
+  vaultPolicy: VaultPolicy
   /** Present while the browser vault is locked. Only connection IDs, never secrets. */
   lockedKeyIds?: ReadonlySet<string>
   customProxy: boolean
@@ -203,6 +211,7 @@ const KEYS = {
   search: 'chat-demo:search',
   siderCollapsed: 'chat-demo:sider-collapsed',
   saveKeysInBrowser: 'chat-demo:save-keys-in-browser',
+  vaultPolicy: vaultPolicyKey,
 } as const
 
 export const DEFAULT_BASE_URL = ''
@@ -283,7 +292,7 @@ const initialProtocol = (): ChatProtocol => {
   return p === 'anthropic' || p === 'gemini' || p === 'responses' ? p : 'openai'
 }
 
-export const browserKeyStorageEnabled = () => read(KEYS.saveKeysInBrowser) === 'true'
+export const browserKeyStorageEnabled = () => read(KEYS.saveKeysInBrowser) === 'true' && hasKeyVault()
 export const browserKeyPreference = KEYS.saveKeysInBrowser
 
 const initialImageQuality = (): ImageQuality => {
@@ -301,6 +310,7 @@ write(KEYS.apiKey, null)
 export const useSettings = create<Settings>(() => ({
   customProxy: typeof __LOCAL_GATEWAY__ !== 'undefined' && __LOCAL_GATEWAY__,
   saveKeysInBrowser: browserKeyStorageEnabled(),
+  vaultPolicy: readVaultPolicy(),
   connections: [],
   removedManaged: [],
   chatId: '',
@@ -671,11 +681,20 @@ export const setSaveKeysInBrowser = (saveKeysInBrowser: boolean) => {
   useSettings.setState({ saveKeysInBrowser })
 }
 
+export const setVaultPolicy = (change: Partial<VaultPolicy>) => {
+  const vaultPolicy = { ...readVaultPolicy(), ...change }
+  if (!write(KEYS.vaultPolicy, JSON.stringify(vaultPolicy))) {
+    return false
+  }
+  useSettings.setState({ vaultPolicy })
+  return true
+}
+
 /** Remove only this application's settings from the current origin. */
 export const clearLocalSettings = () => {
   write('haohanyh:profiles-v2', null)
   write('haohanyh:connections', null)
-  write('haohanyh:key-vault-v2', null)
+  write(vaultStorageKey, null)
   try {
     sessionStorage.removeItem('haohanyh:connection-keys')
   } catch {
