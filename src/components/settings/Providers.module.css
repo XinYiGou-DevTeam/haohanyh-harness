@@ -18,6 +18,14 @@
   overflow-wrap: anywhere;
   container-type: inline-size;
 }
+.stack > .card {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.stack > :last-child {
+  scroll-snap-align: end;
+  scroll-snap-stop: always;
+}
 .root h3 {
   margin: 0 auto 0 0;
   font-weight: 500;

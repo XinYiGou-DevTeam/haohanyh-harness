@@ -80,6 +80,11 @@
   }
 }
 
+.models {
+  scroll-padding-block: 8px;
+  scroll-snap-type: y mandatory;
+}
+
 .cell,
 .theme,
 .fontSettings {
