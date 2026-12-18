@@ -147,7 +147,7 @@
 .card > .head {
   flex-wrap: wrap;
 }
-.card .identity {
+.card > .head > .identity {
   flex-basis: 180px;
 }
 .panel {
@@ -863,7 +863,7 @@
     flex-wrap: wrap;
     gap: 6px;
   }
-  .card .identity {
+  .card > .head > .identity {
     flex-basis: 100%;
   }
   .head input {
