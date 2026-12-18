@@ -34,6 +34,8 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
   const chat = kind === 'chat'
   const selected = chat ? chatModel : imageModel
   const selectedId = chat ? settings.chatId : settings.imageId
+  const connection = settings.connections.find((item) => item.id === selectedId)
+  const metadata = connection?.catalog?.find((item) => item.id === selected)
   const model = (chat ? settings.apiKey : settings.imageKey) ? selected : ''
   const effort = chat && model && levels.length > 1 ? effortName(thinkingLevel) : undefined
   const label = chat ? tr('对话模型', 'Chat model') : tr('生图模型', 'Image model')
@@ -188,7 +190,16 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
         onClick={() => setPane(open ? null : model ? 'root' : 'model')}
         onKeyDown={onKeyDown}
       >
-        <span>{model || placeholder}</span>
+        {model ? (
+          <ModelLabel
+            id={model}
+            title={model}
+            name={metadata?.name}
+            provider={metadata?.ownedBy ?? connection?.name}
+          />
+        ) : (
+          <span>{placeholder}</span>
+        )}
         {effort && <span className={s.effort}>{effort}</span>}
         <IconChevronDownOutline14 />
       </button>

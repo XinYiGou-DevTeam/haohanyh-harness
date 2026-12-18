@@ -157,7 +157,6 @@ export const ModelLabel = memo(function ModelLabel({
           src={exactIcon || familyIcon}
           alt=""
           aria-hidden="true"
-          loading="lazy"
         />
       ) : Icon ? (
         <Icon size="1.25em" color={colors[brand]} aria-hidden="true" />
