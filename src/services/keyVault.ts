@@ -216,8 +216,8 @@ async function registerPasskey(salt: Uint8Array) {
       rp: { id: currentRpId(), name: 'Haohanyh AI' },
       user: {
         id: crypto.getRandomValues(new Uint8Array(16)),
-        name: 'local-api-key-vault',
-        displayName: 'Haohanyh AI API key vault',
+        name: 'haohanyh-harness-api-key-vault',
+        displayName: 'Haohanyh Harness API key vault',
       },
       pubKeyCredParams: [
         { type: 'public-key', alg: -7 },
