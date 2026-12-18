@@ -36,7 +36,8 @@ function Provider({
     saveKeysInBrowser = useSettings((state) => state.saveKeysInBrowser),
     lockedKeyIds = useSettings((state) => state.lockedKeyIds),
     locked = !c.managed && lockedKeyIds?.has(c.id),
-    [busy, setBusy] = useState(false),
+    [refreshing, setRefreshing] = useState(false),
+    busy = refreshing || !!c.unlockProbe,
     [picking, setPicking] = useState<Connection>(),
     [remove, setRemove] = useState(false),
     [alias, setAlias] = useState('')
@@ -45,31 +46,29 @@ function Provider({
   const change = (next: Connection) =>
     updateConnections(useSettings.getState().connections.map((item) => (item === c ? next : item)))
   const refresh = async (pick = false) => {
-    setBusy(true)
+    setRefreshing(true)
     const next = await discover(c)
     if (pick && next.status === 'ok') {
       setPicking(next)
     } else {
       change(next)
     }
-    setBusy(false)
+    setRefreshing(false)
   }
   return (
     <div className={s.card}>
       <div className={s.head}>
         <div className={s.identity}>
           <b>{c.name}</b>
-          <small>
-            {c.managed
-              ? tr('来自本机 .env', 'From local .env')
-              : locked
-                ? tr('密钥已锁定', 'Key locked')
-                : saveKeysInBrowser && c.key
-                  ? tr('密钥保存在此浏览器', 'Key saved in this browser')
-                  : c.key
-                    ? tr('密钥仅此标签页', 'Key in this tab')
-                    : tr('需补填密钥', 'Key required')}
-          </small>
+          {c.managed ? (
+            <small>{tr('来自本机 .env', 'From local .env')}</small>
+          ) : locked ? (
+            <small>{tr('密钥已锁定', 'Key locked')}</small>
+          ) : !c.key ? (
+            <small>{tr('需补填密钥', 'Key required')}</small>
+          ) : !saveKeysInBrowser ? (
+            <small>{tr('密钥仅此标签页', 'Key in this tab')}</small>
+          ) : null}
           {!locked && (
             <small role="status" className={c.status === 'ok' ? s.ok : s.state}>
               {busy

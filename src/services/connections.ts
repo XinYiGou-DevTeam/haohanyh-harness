@@ -513,13 +513,39 @@ function persistConnections(
   return !connectionStorageError
 }
 
+async function checkUnlockedConnection(original: Connection) {
+  const { status, error } = await discover(original)
+  const { connections } = useSettings.getState()
+  const active = connections.find((c) => c.unlockProbe === original.unlockProbe)
+  if (!active || active.key !== original.key || scopedKey(active, '') !== scopedKey(original, '')) {
+    return
+  }
+  // A connectivity check must not refresh the user's catalog, replace newer
+  // protocol results, or write a stale tab's snapshot back to storage.
+  useSettings.setState({
+    connections: connections.map((c) =>
+      c === active ? { ...c, unlockProbe: undefined, status, error } : c
+    ),
+  })
+}
+
 function hydrateBrowserKeys(records: Record<string, string>) {
   const state = useSettings.getState()
-  const connections = state.connections.map((c) =>
-    c.managed || !Object.hasOwn(records, c.id) || c.key === records[c.id]
-      ? c
-      : { ...c, key: records[c.id], status: undefined, error: undefined }
-  )
+  const restored: Connection[] = []
+  const connections = state.connections.map((c) => {
+    if (c.managed || !Object.hasOwn(records, c.id) || !records[c.id] || c.key === records[c.id]) {
+      return c
+    }
+    const next = {
+      ...c,
+      key: records[c.id],
+      status: undefined,
+      error: undefined,
+      unlockProbe: Symbol(),
+    }
+    restored.push(next)
+    return next
+  })
   const { chatId, imageId, chatModel, imageModel } = resolveSelection(connections)
   applyConnections(connections, chatId, imageId, chatModel, imageModel)
   useSettings.setState({
@@ -527,6 +553,9 @@ function hydrateBrowserKeys(records: Record<string, string>) {
     connectionStorageError:
       state.connectionStorageError === 'vault' ? undefined : state.connectionStorageError,
   })
+  for (const c of restored) {
+    void checkUnlockedConnection(c)
+  }
 }
 
 /** Always verify explicitly, including exports from an already unlocked tab. */
@@ -542,7 +571,9 @@ export function bindBrowserKeySession() {
     lockKeyVault()
     const state = useSettings.getState()
     const connections = state.connections.map((c): Connection =>
-      c.managed ? c : { ...c, key: '', status: 'unconfigured', error: undefined }
+      c.managed
+        ? c
+        : { ...c, key: '', status: 'unconfigured', error: undefined, unlockProbe: undefined }
     )
     useSettings.setState(
       connectionSettings(connections, state.chatId, state.imageId, state.chatModel, state.imageModel)
@@ -685,10 +716,8 @@ export async function initConnections() {
   }
   for (const c of custom) {
     if (!c.key) {
+      // A locked or temporarily unavailable key doesn't invalidate the saved protocol tests.
       c.key = ''
-      if (!vault?.ids.has(c.id)) {
-        c.checks = undefined
-      }
       c.status = 'unconfigured'
       c.error = undefined
     } else if (c.status === 'unconfigured') {

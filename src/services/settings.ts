@@ -59,6 +59,8 @@ export type Connection = {
   aliases?: string[]
   defaults?: { chat?: string; image?: string }
   status?: ConnectionStatus
+  /** Runtime-only token for a connectivity check after a vault unlock. */
+  unlockProbe?: symbol
   checks?: ModelCheck[]
 
   id: string

@@ -87,6 +87,7 @@ export async function listModels(
         : headers(apiKey, false, revision)
   const response = await fetchProvider(apiBase(baseUrl), '/models', {
     headers: auth,
+    cache: 'no-store',
     signal,
   })
   return parseListing(await json(response, apiKey), protocol)

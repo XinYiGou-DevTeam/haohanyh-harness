@@ -40,7 +40,8 @@ export function ModelDetails({
   const [params, setParams] = useState<Partial<ModelParameters>>(
     () => useSettings.getState().modelParameters[key] ?? {}
   )
-  const [busy, setBusy] = useState(false),
+  const [refreshing, setRefreshing] = useState(false),
+    busy = refreshing || !!c.unlockProbe,
     [message, setMessage] = useState('')
   const current = resolveModel(c, model, manual, params),
     auto = resolveModel(c, model)
@@ -64,11 +65,11 @@ export function ModelDetails({
   const update = (next: Connection) =>
     updateConnections(useSettings.getState().connections.map((x) => (x === c ? next : x)))
   async function refresh() {
-    setBusy(true)
+    setRefreshing(true)
     const next = await discover(c)
     update(next)
     setMessage(tr(...statuses[next.status ?? 'network']) + ' ' + (next.error ?? ''))
-    setBusy(false)
+    setRefreshing(false)
   }
   function save(reset = false) {
     if (reset) {
