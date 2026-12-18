@@ -15,7 +15,7 @@ import {
 } from '../base/icons.js'
 import { ModelLabel } from '../base/ModelLabel.js'
 import { efforts, useCopy } from '../settings/providerCopy.js'
-import { openSettings } from '../settings/settingsDialogState.js'
+import { openKeyDialog, openSettings } from '../settings/settingsDialogState.js'
 import s from './ModelPicker.module.css'
 
 type Pane = 'root' | 'model' | 'effort'
@@ -33,14 +33,19 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
   const { chatModel, imageModel, thinkingLevel } = settings
   const chat = kind === 'chat'
   const selected = chat ? chatModel : imageModel
+  const selectedId = chat ? settings.chatId : settings.imageId
   const model = (chat ? settings.apiKey : settings.imageKey) ? selected : ''
   const effort = chat && model && levels.length > 1 ? effortName(thinkingLevel) : undefined
   const label = chat ? tr('对话模型', 'Chat model') : tr('生图模型', 'Image model')
-  const placeholder = selected
-    ? tr('模型不可用，请重选', 'Model unavailable, choose again') + ' · ' + selected
-    : chat
-      ? tr('请选择模型', 'Select model')
-      : tr('选择生图模型', 'Select image model')
+  const locked = settings.lockedKeyIds
+  const needsKey = locked?.size && (!selectedId || locked.has(selectedId))
+  const placeholder = needsKey
+    ? tr('解锁密钥', 'Unlock keys') + (selected ? ' · ' + selected : '')
+    : selected
+      ? tr('模型不可用，请重选', 'Model unavailable, choose again') + ' · ' + selected
+      : chat
+        ? tr('请选择模型', 'Select model')
+        : tr('选择生图模型', 'Select image model')
   const effortLabel = tr('推理等级', 'Effort')
   const menuId = useId()
   const [pane, setPane] = useState<Pane | null>(null)
@@ -303,7 +308,24 @@ function ModelList({
     close()
   }
   const search = tr('搜索模型…', 'Search models…')
+  const unlock = settings.lockedKeyIds?.size ? (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className={s.option}
+      onClick={() => {
+        close()
+        openKeyDialog()
+      }}
+    >
+      {tr('使用 Passkey 解锁', 'Unlock with passkey')}
+    </button>
+  ) : null
   if (!models.length) {
+    if (unlock) {
+      return unlock
+    }
     return (
       <button
         type="button"
@@ -371,6 +393,7 @@ function ModelList({
         </div>
       )}
       <div className={s.list} id={listId}>
+        {unlock}
         {!visible.length && (
           <div className={s.empty} role="status">
             {tr('没有匹配的模型。', 'No matching models.')}

@@ -1,10 +1,7 @@
 import clsx from 'clsx'
 import { useRef, useState, type ReactNode } from 'react'
-import {
-  hasKeyVault,
-  isKeyVaultUnlocked,
-  keyVaultErrorMessage,
-} from '../../services/keyVault.js'
+import { keyVaultErrorMessage } from '../../services/keyVault.js'
+import { unlockWithNotice } from './BrowserKeyDialog.js'
 import {
   IconChevronDownOutline14,
   IconLinkOutline16,
@@ -49,7 +46,7 @@ import {
   useSettings,
   type ThemePreference,
 } from '../../services/settings.js'
-import { setBrowserKeyStorage, unlockBrowserKeys } from '../../services/connections.js'
+import { setBrowserKeyStorage } from '../../services/connections.js'
 import {
   exportImageAssets,
   importImageAssets,
@@ -193,7 +190,7 @@ const BrowserKeyStorageSetting = () => {
   const enabled = useSettings((state) => state.saveKeysInBrowser)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const locked = enabled && hasKeyVault() && !isKeyVaultUnlocked()
+  const locked = useSettings((state) => !!state.lockedKeyIds)
   const change = async (next: boolean) => {
     setBusy(true)
     setError('')
@@ -212,10 +209,10 @@ const BrowserKeyStorageSetting = () => {
         error ||
         tr(
           enabled
-            ? 'API Key 使用 Passkey 解锁后，以加密形式保存在此浏览器。导出到其他工具前会再次验证 Passkey。请确保能使用此 Passkey，否则无法解锁浏览器中保存的密钥。关闭此开关会删除浏览器里保存的密钥。'
+            ? 'API Key 加密保存在此浏览器。使用 Passkey 解锁后，同一地址的标签页可一起使用。导出时需再次验证。请妥善保管 Passkey，丢失后将无法解锁。关闭此开关会删除已保存的密钥。'
             : '关闭时只在当前标签页使用 API Key。打开后会使用 Passkey 加密保存，浏览器不会保存明文密钥。',
           enabled
-            ? 'API keys are encrypted in this browser and unlocked with a passkey. Exporting to another tool requires passkey verification. Keep access to this passkey or the browser cannot unlock its saved keys. Turning this off deletes the saved browser keys.'
+            ? 'API keys are encrypted in this browser. Unlock once with your passkey to use them in tabs on this site. Export requires another verification. Keep your passkey to retain access. Turning this off deletes the saved keys.'
             : 'When disabled, API keys stay in the current tab. When enabled, a passkey protects encrypted browser storage and plaintext keys are not saved.'
         )
       }
@@ -230,7 +227,7 @@ const BrowserKeyStorageSetting = () => {
               onClick={() => {
                 setBusy(true)
                 setError('')
-                void unlockBrowserKeys()
+                void unlockWithNotice()
                   .catch((reason) => setError(keyVaultErrorMessage(reason, locale)))
                   .finally(() => setBusy(false))
               }}

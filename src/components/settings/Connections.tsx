@@ -15,6 +15,7 @@ import { ProviderEditor } from './ProviderEditor.js'
 import { ModelDetails } from './ModelDetails.js'
 import { ModelSelection } from './ModelSelection.js'
 import { statuses, useCopy } from './providerCopy.js'
+import { openKeyDialog } from './settingsDialogState.js'
 import s from './Providers.module.css'
 import settings from './Settings.module.css'
 
@@ -29,6 +30,8 @@ function Provider({
 }) {
   const tr = useCopy(),
     saveKeysInBrowser = useSettings((state) => state.saveKeysInBrowser),
+    lockedKeyIds = useSettings((state) => state.lockedKeyIds),
+    locked = !c.managed && lockedKeyIds?.has(c.id),
     [busy, setBusy] = useState(false),
     [picking, setPicking] = useState<Connection>(),
     [remove, setRemove] = useState(false),
@@ -56,19 +59,23 @@ function Provider({
           <small>
             {c.managed
               ? tr('来自本机 .env', 'From local .env')
-              : saveKeysInBrowser && c.key
-                ? tr('密钥保存在此浏览器', 'Key saved in this browser')
-                : c.key
-                  ? tr('密钥仅此标签页', 'Key in this tab')
-                  : tr('需补填密钥', 'Key required')}
+              : locked
+                ? tr('密钥已锁定', 'Key locked')
+                : saveKeysInBrowser && c.key
+                  ? tr('密钥保存在此浏览器', 'Key saved in this browser')
+                  : c.key
+                    ? tr('密钥仅此标签页', 'Key in this tab')
+                    : tr('需补填密钥', 'Key required')}
           </small>
-          <small role="status" className={c.status === 'ok' ? s.ok : s.state}>
-            {busy
-              ? tr('检测中…', 'Checking…')
-              : c.status
-                ? tr(...statuses[c.status])
-                : tr('待检测', 'Unchecked')}
-          </small>
+          {!locked && (
+            <small role="status" className={c.status === 'ok' ? s.ok : s.state}>
+              {busy
+                ? tr('检测中…', 'Checking…')
+                : c.status
+                  ? tr(...statuses[c.status])
+                  : tr('待检测', 'Unchecked')}
+            </small>
+          )}
         </div>
         <div className={settings.actionGroup} role="group" aria-label={c.name}>
           <Button
@@ -89,20 +96,25 @@ function Provider({
               ? tr('选择模型', 'Select models')
               : tr('获取可用模型', 'Fetch available models')}
           </Button>
-          <Button variant="outlined" size="m" disabled={busy || detecting} onClick={edit}>
+          <Button
+            variant="outlined"
+            size="m"
+            disabled={busy || detecting}
+            onClick={lockedKeyIds && !c.managed ? openKeyDialog : edit}
+          >
             {tr('编辑', 'Edit')}
           </Button>
           <Button
             variant="dangerOutlined"
             size="m"
             disabled={busy || detecting}
-            onClick={() => setRemove(true)}
+            onClick={() => (locked ? openKeyDialog() : setRemove(true))}
           >
             {tr('删除', 'Delete')}
           </Button>
         </div>
       </div>
-      {!c.key && (
+      {!locked && !c.key && (
         <small>
           {tr(
             '请点击「编辑」补填 API Key 后使用。',
@@ -189,6 +201,7 @@ function Provider({
 }
 function AddProvider() {
   const tr = useCopy()
+  const locked = useSettings((state) => !!state.lockedKeyIds)
   const [draft, setDraft] = useState<Connection>()
   if (draft) {
     return <ProviderEditor item={draft} close={() => setDraft(undefined)} />
@@ -197,7 +210,11 @@ function AddProvider() {
     <Button
       className={s.addProvider}
       variant="outlined"
-      onClick={() =>
+      onClick={() => {
+        if (locked) {
+          openKeyDialog()
+          return
+        }
         setDraft({
           id: crypto.randomUUID(),
           baseUrl: '',
@@ -206,7 +223,7 @@ function AddProvider() {
           models: [],
           protocol: 'openai',
         })
-      }
+      }}
     >
       {tr('＋ 添加提供商', '＋ Add provider')}
     </Button>
@@ -248,6 +265,7 @@ function RemovedProviders() {
 export function Connections() {
   const tr = useCopy(),
     connections = useSettings((st) => st.connections),
+    locked = useSettings((st) => !!st.lockedKeyIds),
     storageError = useSettings((st) => st.connectionStorageError)
   const [edit, setEdit] = useState<Connection>(),
     [detail, setDetail] = useState<{ id: string; model: string }>()
@@ -259,6 +277,14 @@ export function Connections() {
   const selected = connections.find((c) => c.id === detail?.id)
   return (
     <section ref={root} className={s.root}>
+      {locked && (
+        <div className={settings.actionGroup}>
+          <small>{tr('浏览器密钥库已锁定', 'Browser key vault locked')}</small>
+          <Button variant="outlined" size="m" onClick={openKeyDialog}>
+            {tr('使用 Passkey 解锁', 'Unlock with passkey')}
+          </Button>
+        </div>
+      )}
       {storageError && (
         <small role="alert">
           {storageError === 'local'
@@ -268,12 +294,12 @@ export function Connections() {
               )
             : storageError === 'session'
               ? tr(
-                '标签页存储不可用，刷新后需要重新填写临时密钥。',
-                'Tab storage is unavailable. Enter temporary keys again after refreshing.'
-              )
+                  '标签页存储不可用，刷新后需要重新填写临时密钥。',
+                  'Tab storage is unavailable. Enter temporary keys again after refreshing.'
+                )
               : tr(
-                  '浏览器密钥库尚未解锁，使用数据管理中的 Passkey 解锁后才能保存密钥。',
-                  'The browser key vault is locked. Unlock it with the passkey in Data settings before saving keys.'
+                  '密钥未能保存到浏览器。请检查密钥库和站点存储后重试。',
+                  'Keys could not be saved. Check the vault and site storage, then retry.'
                 )}
         </small>
       )}

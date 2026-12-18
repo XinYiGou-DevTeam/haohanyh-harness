@@ -80,6 +80,8 @@ export type ManagedProfile = Pick<Connection, 'id' | 'name' | 'revision' | 'visi
 export type Settings = {
   connectionStorageError?: 'local' | 'session' | 'vault'
   saveKeysInBrowser: boolean
+  /** Present while the browser vault is locked. Only connection IDs, never secrets. */
+  lockedKeyIds?: ReadonlySet<string>
   customProxy: boolean
   connections: Connection[]
   removedManaged: ManagedProfile[]
@@ -279,6 +281,9 @@ const initialProtocol = (): ChatProtocol => {
   return p === 'anthropic' || p === 'gemini' || p === 'responses' ? p : 'openai'
 }
 
+export const browserKeyStorageEnabled = () => read(KEYS.saveKeysInBrowser) === 'true'
+export const browserKeyPreference = KEYS.saveKeysInBrowser
+
 const initialImageQuality = (): ImageQuality => {
   const saved = read(KEYS.imageQuality)
   return IMAGE_QUALITIES.find((quality) => quality === saved) ?? 'medium'
@@ -293,7 +298,7 @@ write(KEYS.apiKey, null)
 // Local builds must never send keys directly, even before /profiles responds or if it fails.
 export const useSettings = create<Settings>(() => ({
   customProxy: typeof __LOCAL_GATEWAY__ !== 'undefined' && __LOCAL_GATEWAY__,
-  saveKeysInBrowser: read(KEYS.saveKeysInBrowser) === 'true',
+  saveKeysInBrowser: browserKeyStorageEnabled(),
   connections: [],
   removedManaged: [],
   chatId: '',

@@ -36,6 +36,7 @@ export const zh = {
   workDetailsSearch: '搜索网页',
   workDetailsBrowse: '浏览网页',
   modelsAndApi: '模型与 API',
+  passkeyUnlocked: '恭喜您，Passkey 解锁成功，您可以继续使用！',
   appName: 'Haohanyh AI',
   deleteSessionModalContentTitle: '永久删除对话',
   deleteSessionWithFilesDescription: '删除后，该对话及其中上传的文件将不可恢复。确认删除吗？',

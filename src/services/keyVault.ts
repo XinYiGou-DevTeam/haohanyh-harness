@@ -8,7 +8,7 @@
  * export to another application.
  */
 
-const storageKey = 'haohanyh:key-vault-v2'
+export const vaultStorageKey = 'haohanyh:key-vault-v2'
 const vaultVersion = 2
 const keyInfo = new TextEncoder().encode('haohanyh-api-key-vault-v2')
 
@@ -28,6 +28,8 @@ type Vault = {
   salt: string
   credentials: CredentialRecord[]
   records: Record<string, Ciphertext>
+  // An empty vault has no API key ciphertext to authenticate a peer key against.
+  emptyCheck?: Ciphertext
 }
 
 type ClientExtensionResults = {
@@ -37,7 +39,9 @@ type ClientExtensionResults = {
   }
 }
 
-let unlockedVaultKey: CryptoKey | undefined
+let session: { salt: string; key: CryptoKey } | undefined
+let lockVersion = 0
+let channel: BroadcastChannel | undefined
 let recordWriteQueue: Promise<void> = Promise.resolve()
 
 const textEncoder = new TextEncoder()
@@ -66,7 +70,8 @@ function encodeBase64Url(bytes: Uint8Array) {
 }
 
 function decodeBase64Url(value: string) {
-  const padded = value.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (value.length % 4)) % 4)
+  const padded =
+    value.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (value.length % 4)) % 4)
   return decodeBase64(padded)
 }
 
@@ -106,7 +111,7 @@ function assertWebAuthn() {
 
 function readVault(): Vault | null {
   try {
-    const value = localStorage.getItem(storageKey)
+    const value = localStorage.getItem(vaultStorageKey)
     if (!value) {
       return null
     }
@@ -128,7 +133,7 @@ function readVault(): Vault | null {
 }
 
 function writeVault(vault: Vault) {
-  localStorage.setItem(storageKey, JSON.stringify(vault))
+  localStorage.setItem(vaultStorageKey, JSON.stringify(vault))
 }
 
 async function deriveWrappingKey(prf: ArrayBuffer, salt: Uint8Array) {
@@ -143,13 +148,10 @@ async function deriveWrappingKey(prf: ArrayBuffer, salt: Uint8Array) {
 }
 
 async function importVaultKey(raw: Uint8Array) {
-  return crypto.subtle.importKey(
-    'raw',
-    bufferSource(raw),
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt', 'decrypt']
-  )
+  return crypto.subtle.importKey('raw', bufferSource(raw), { name: 'AES-GCM' }, false, [
+    'encrypt',
+    'decrypt',
+  ])
 }
 
 async function seal(value: Uint8Array, key: CryptoKey, context: string): Promise<Ciphertext> {
@@ -242,11 +244,16 @@ async function makeCredentialRecord(credentialId: string, salt: Uint8Array, vaul
   }
 }
 
-function assertUnlocked(): CryptoKey {
-  if (!unlockedVaultKey) {
+function assertCurrent(vault: Vault, version: number) {
+  const current = readVault()
+  if (version !== lockVersion || current?.salt !== vault.salt || current.rpId !== vault.rpId) {
     throw new Error('passkey-locked')
   }
-  return unlockedVaultKey
+}
+
+export function keyVaultInfo() {
+  const vault = readVault()
+  return vault && { salt: vault.salt, ids: new Set(Object.keys(vault.records)) }
 }
 
 export function hasKeyVault() {
@@ -254,7 +261,11 @@ export function hasKeyVault() {
 }
 
 export function isKeyVaultUnlocked() {
-  return unlockedVaultKey !== undefined
+  if (!session) {
+    return false
+  }
+  const vault = readVault()
+  return vault?.salt === session.salt && vault.rpId === location.hostname
 }
 
 export function isPasskeyVaultAvailable() {
@@ -267,7 +278,89 @@ export function isPasskeyVaultAvailable() {
 }
 
 export function lockKeyVault() {
-  unlockedVaultKey = undefined
+  lockVersion++
+  session = undefined
+}
+
+// Structured cloning preserves the non-extractable CryptoKey. Never put the PRF,
+// raw key bytes or decrypted connection records on the channel or in storage.
+function sendSession() {
+  if (session && isKeyVaultUnlocked()) {
+    try {
+      channel?.postMessage(session)
+    } catch {
+      // Some browsers cannot clone CryptoKeys. Each tab can still use WebAuthn.
+    }
+  }
+}
+
+export function shareKeyVault(salt: string, hydrate: (records: Record<string, string>) => void) {
+  if (
+    typeof window === 'undefined' ||
+    window.top !== window ||
+    !window.isSecureContext ||
+    typeof BroadcastChannel === 'undefined' ||
+    typeof CryptoKey === 'undefined'
+  ) {
+    return
+  }
+  let peer: BroadcastChannel
+  try {
+    peer = new BroadcastChannel('haohanyh:vault-session:' + salt)
+  } catch {
+    return
+  }
+  channel = peer
+  peer.onmessage = async ({ data }) => {
+    if (channel !== peer) {
+      return
+    }
+    if (data === 'request') {
+      sendSession()
+      return
+    }
+    const key = data?.key
+    if (
+      session ||
+      data?.salt !== salt ||
+      !(key instanceof CryptoKey) ||
+      key.extractable ||
+      key.algorithm.name !== 'AES-GCM' ||
+      !key.usages.includes('decrypt') ||
+      !key.usages.includes('encrypt')
+    ) {
+      return
+    }
+    const vault = readVault()
+    if (
+      !vault ||
+      vault.salt !== salt ||
+      vault.rpId !== location.hostname ||
+      (!vault.emptyCheck && !Object.keys(vault.records).length)
+    ) {
+      return
+    }
+    const version = lockVersion
+    try {
+      const records = await decryptRecords(vault, key)
+      assertCurrent(vault, version)
+      if (channel === peer && !session) {
+        session = { salt, key }
+        hydrate(records)
+      }
+    } catch {
+      // Ignore stale or unauthenticated replies. Leave the manual prompt available.
+    }
+  }
+  if (!session) {
+    peer.postMessage('request')
+  }
+  return () => {
+    peer.close()
+    if (channel === peer) {
+      channel = undefined
+    }
+  }
 }
 
 export async function enableKeyVault(keys: Record<string, string>) {
@@ -280,21 +373,25 @@ export async function enableKeyVault(keys: Record<string, string>) {
   const vaultKey = crypto.getRandomValues(new Uint8Array(32))
   const credentialId = await registerPasskey(salt)
   const credential = await makeCredentialRecord(credentialId, salt, vaultKey)
-  unlockedVaultKey = await importVaultKey(vaultKey)
+  const key = await importVaultKey(vaultKey)
   vaultKey.fill(0)
   const vault: Vault = {
     version: vaultVersion,
     rpId: currentRpId(),
     salt: encodeBase64(salt),
     credentials: [credential],
-    records: {},
+    ...(await encryptRecords(keys, key)),
+  }
+  if (hasKeyVault()) {
+    throw new Error('passkey-locked')
   }
   writeVault(vault)
-  await saveKeyVaultRecords(keys)
+  session = { salt: vault.salt, key }
 }
 
 export async function unlockKeyVault() {
   const vault = readVault()
+  const version = lockVersion
   if (!vault) {
     throw new Error('passkey-vault-missing')
   }
@@ -313,18 +410,26 @@ export async function unlockKeyVault() {
         `credential:${credential.id}:${vault.rpId}`
       )
       if (raw && raw.length === 32) {
-        unlockedVaultKey = await importVaultKey(raw)
+        const key = await importVaultKey(raw)
         raw.fill(0)
-        return
+        const records = await decryptRecords(vault, key)
+        assertCurrent(vault, version)
+        const wasLocked = !session
+        session = { salt: vault.salt, key }
+        if (wasLocked) {
+          sendSession()
+        }
+        return records
       }
     } catch (error) {
+      if (error instanceof Error && error.name === 'SecurityError') {
+        throw error
+      }
       // Try another registered credential when one is available.
       lastFailure =
-        error instanceof Error && error.message === 'passkey-prf-unsupported'
-          ? error
-          : error && typeof error === 'object' && 'name' in error && error.name === 'NotAllowedError'
-            ? new Error('passkey-cancelled')
-            : error
+        error instanceof Error && error.name === 'NotAllowedError'
+          ? new Error('passkey-cancelled')
+          : error
     }
   }
   if (
@@ -336,25 +441,50 @@ export async function unlockKeyVault() {
   throw new Error('passkey-unlock-failed')
 }
 
-async function writeKeyVaultRecords(keys: Record<string, string>) {
-  const vault = readVault()
-  if (!vault) {
-    throw new Error('passkey-vault-missing')
-  }
-  const vaultKey = assertUnlocked()
+async function encryptRecords(keys: Record<string, string>, key: CryptoKey) {
   const records: Record<string, Ciphertext> = {}
   for (const [id, value] of Object.entries(keys)) {
     if (value) {
-      records[id] = await seal(textEncoder.encode(value), vaultKey, `connection:${id}`)
+      records[id] = await seal(textEncoder.encode(value), key, `connection:${id}`)
     }
   }
-  writeVault({ ...vault, records })
+  const emptyCheck = Object.keys(records).length
+    ? undefined
+    : await seal(new Uint8Array(), key, 'empty')
+  return { records, emptyCheck }
+}
+
+async function writeKeyVaultRecords(keys: Record<string, string>, version: number) {
+  const vault = readVault()
+  if (!vault || !session || session.salt !== vault.salt || version !== lockVersion) {
+    throw new Error('passkey-locked')
+  }
+  const encrypted = await encryptRecords(keys, session.key)
+  // A different tab may have deleted or replaced this vault during encryption.
+  assertCurrent(vault, version)
+  writeVault({ ...vault, ...encrypted })
 }
 
 export function saveKeyVaultRecords(keys: Record<string, string>) {
-  const write = recordWriteQueue.then(() => writeKeyVaultRecords(keys))
+  const version = lockVersion
+  const write = recordWriteQueue.then(() => writeKeyVaultRecords(keys, version))
   recordWriteQueue = write.catch(() => {})
   return write
+}
+
+async function decryptRecords(vault: Vault, key: CryptoKey) {
+  const records: Record<string, string> = {}
+  if (vault.emptyCheck && !(await open(vault.emptyCheck, key, 'empty'))) {
+    throw new Error('passkey-unlock-failed')
+  }
+  for (const [id, value] of Object.entries(vault.records)) {
+    const plain = await open(value, key, `connection:${id}`)
+    if (!plain) {
+      throw new Error('passkey-unlock-failed')
+    }
+    records[id] = textDecoder.decode(plain)
+  }
+  return records
 }
 
 export async function readKeyVaultRecords() {
@@ -362,55 +492,59 @@ export async function readKeyVaultRecords() {
   if (!vault) {
     return {}
   }
-  const vaultKey = assertUnlocked()
-  const records: Record<string, string> = {}
-  for (const [id, value] of Object.entries(vault.records)) {
-    const plain = await open(value, vaultKey, `connection:${id}`)
-    if (plain) {
-      records[id] = textDecoder.decode(plain)
-    }
+  if (!session || session.salt !== vault.salt) {
+    throw new Error('passkey-locked')
   }
-  return records
+  return decryptRecords(vault, session.key)
 }
 
 export function removeKeyVault() {
   lockKeyVault()
   try {
-    localStorage.removeItem(storageKey)
+    localStorage.removeItem(vaultStorageKey)
   } catch {
     // Storage may be unavailable. The in-memory vault is still locked.
   }
 }
 
 export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US') {
+  if (
+    error instanceof Error &&
+    error.name === 'SecurityError' &&
+    ['127.0.0.1', '[::1]'].includes(location.hostname)
+  ) {
+    const host = location.port ? 'localhost:' + location.port : 'localhost'
+    return language === 'zh-CN'
+      ? `浏览器拒绝在此 IP 地址使用 Passkey。可在 ${host} 开启密钥保存，两个地址的本地数据相互独立。`
+      : `The browser blocked passkeys on this IP address. You can set up key storage at ${host}. Each address has separate local data.`
+  }
   const code = error instanceof Error ? error.message : ''
   if (language === 'zh-CN') {
     return code === 'passkey-secure-context'
       ? 'Passkey 需要 HTTPS 或 localhost 页面。当前页面无法启用浏览器密钥保存。'
       : code === 'passkey-origin-changed'
         ? '此 Passkey 保险库属于其他网站地址，无法在当前地址解锁。'
-      : code === 'passkey-unsupported'
-        ? '此浏览器不支持 Passkey 密钥库。请使用支持 WebAuthn 和 PRF 的浏览器。'
-      : code === 'passkey-prf-unsupported'
-        ? '当前浏览器或 Passkey 不支持安全密钥派生，请改用支持 PRF 的浏览器。'
-        : code === 'passkey-cancelled'
-          ? 'Passkey 操作已取消。'
-          : code === 'passkey-locked'
-            ? '请先使用 Passkey 解锁浏览器密钥库。'
-            : 'Passkey 解锁失败，请重试或改用当前标签页临时保存。'
+        : code === 'passkey-unsupported'
+          ? '此浏览器不支持 Passkey 密钥库。请使用支持 WebAuthn 和 PRF 的浏览器。'
+          : code === 'passkey-prf-unsupported'
+            ? '当前浏览器或 Passkey 不支持安全密钥派生，请改用支持 PRF 的浏览器。'
+            : code === 'passkey-cancelled'
+              ? 'Passkey 操作已取消。'
+              : code === 'passkey-locked'
+                ? '请先使用 Passkey 解锁浏览器密钥库。'
+                : 'Passkey 解锁失败，请重试或改用当前标签页临时保存。'
   }
   return code === 'passkey-secure-context'
     ? 'Passkeys require HTTPS or localhost. Browser key storage cannot be enabled on this page.'
     : code === 'passkey-origin-changed'
       ? 'This passkey vault belongs to a different site address and cannot be unlocked here.'
-    : code === 'passkey-unsupported'
-      ? 'This browser cannot create passkey vaults. Use a browser that supports WebAuthn and PRF.'
-    : code === 'passkey-prf-unsupported'
-      ? 'This browser or passkey does not support secure PRF derivation. Use a browser with PRF support.'
-      : code === 'passkey-cancelled'
-        ? 'The passkey operation was cancelled.'
-        : code === 'passkey-locked'
-          ? 'Unlock the browser key vault with your passkey first.'
-          : 'Passkey unlock failed. Retry or keep keys temporary in this tab.'
+      : code === 'passkey-unsupported'
+        ? 'This browser cannot create passkey vaults. Use a browser that supports WebAuthn and PRF.'
+        : code === 'passkey-prf-unsupported'
+          ? 'This browser or passkey does not support secure PRF derivation. Use a browser with PRF support.'
+          : code === 'passkey-cancelled'
+            ? 'The passkey operation was cancelled.'
+            : code === 'passkey-locked'
+              ? 'Unlock the browser key vault with your passkey first.'
+              : 'Passkey unlock failed. Retry or keep keys temporary in this tab.'
 }
-

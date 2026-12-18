@@ -659,6 +659,21 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.vaultTitle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+
+  svg {
+    color: var(--dsw-alias-brand-primary);
+  }
+}
+
+.vaultError {
+  margin-top: 8px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
 .deleteConfirm {
   max-height: calc(100dvh - 32px);
   overflow-y: auto;

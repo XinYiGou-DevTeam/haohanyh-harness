@@ -39,6 +39,7 @@ export const en = {
   workDetailsSearch: 'Web search',
   workDetailsBrowse: 'Web browsing',
   modelsAndApi: 'Models & API',
+  passkeyUnlocked: 'Passkey verified. Your saved API keys are ready to use!',
   appName: 'Haohanyh AI',
   deleteSessionModalContentTitle: 'Delete chat?',
   deleteSessionWithFilesDescription:

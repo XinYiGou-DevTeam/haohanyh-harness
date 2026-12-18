@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { useTranslate } from '../../i18n/index.js'
-import { IconToastError16 } from './icons.js'
+import { IconCheckedOutline14, IconToastError16 } from './icons.js'
 import { useToast } from './toastState.js'
 import styles from './Toast.module.css'
 
@@ -17,12 +17,16 @@ export const Toast = () => {
       </div>
     )
   }
-  const error = message.type === 'error'
+  const success = message.type === 'success'
   return (
-    <div key={id} className={clsx(styles.toast, error && styles.error)} role="status">
-      {error ? (
-        <span className={styles.icon}>
-          <IconToastError16 />
+    <div
+      key={id}
+      className={clsx(styles.toast, message.type && styles.withIcon, success && styles.success)}
+      role="status"
+    >
+      {message.type ? (
+        <span className={styles.icon} aria-hidden="true">
+          {success ? <IconCheckedOutline14 /> : <IconToastError16 />}
         </span>
       ) : null}
       <span className={styles.content}>

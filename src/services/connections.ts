@@ -6,16 +6,19 @@ import { modelIdentity, resolveModel } from './models/capabilities.js'
 import { chatProtocolFor, chatProtocolsFor } from './models/detection.js'
 import {
   enableKeyVault,
-  hasKeyVault,
   isKeyVaultUnlocked,
+  keyVaultInfo,
   lockKeyVault,
-  readKeyVaultRecords,
   removeKeyVault,
   saveKeyVaultRecords,
+  shareKeyVault,
   unlockKeyVault,
+  vaultStorageKey,
 } from './keyVault.js'
 import {
   applyConnections,
+  browserKeyPreference,
+  browserKeyStorageEnabled,
   connectionSettings,
   scopedKey,
   migrateProfiles,
@@ -345,7 +348,7 @@ export function recordOutcome(
   const connections = state.connections.map((c) => (c === active ? { ...c, checks } : c))
   updateConnections(connections)
 }
-export function updateConnections(connections: Connection[], change: Partial<Selection> = {}) {
+function resolveSelection(connections: Connection[], change: Partial<Selection> = {}) {
   const selected = { ...useSettings.getState(), ...change }
   const choose = (kind: Kind) => {
     const id = selected[kind === 'chat' ? 'chatId' : 'imageId']
@@ -372,6 +375,11 @@ export function updateConnections(connections: Connection[], change: Partial<Sel
   }
   const [chatId, chatModel] = choose('chat')
   const [imageId, imageModel] = choose('image')
+  return { chatId, imageId, chatModel, imageModel }
+}
+
+export function updateConnections(connections: Connection[], change: Partial<Selection> = {}) {
+  const { chatId, imageId, chatModel, imageModel } = resolveSelection(connections, change)
   const saved = persistConnections(connections, { chatId, imageId, chatModel, imageModel })
   applyConnections(connections, chatId, imageId, chatModel, imageModel)
   return saved
@@ -424,7 +432,7 @@ function persistConnections(
   connections: Connection[],
   { chatId, imageId, chatModel, imageModel }: Selection
 ) {
-  const { removedManaged, saveKeysInBrowser } = useSettings.getState()
+  const { removedManaged, saveKeysInBrowser, connections: previous } = useSettings.getState()
   const custom = connections
     .filter((c) => !c.managed)
     .map((c) => {
@@ -473,11 +481,17 @@ function persistConnections(
     } catch {
       // Session storage is optional when the encrypted vault is enabled.
     }
-    if (isKeyVaultUnlocked()) {
+    // Model selections and usage checks in another tab must not rewrite the vault.
+    const before = previous.filter((c) => !c.managed && c.key)
+    const changed =
+      before.length !== Object.keys(keys).length || before.some((c) => keys[c.id] !== c.key)
+    if (changed && isKeyVaultUnlocked()) {
       void saveKeyVaultRecords(keys).catch(() => {
-        useSettings.setState({ connectionStorageError: 'vault' })
+        if (useSettings.getState().saveKeysInBrowser) {
+          useSettings.setState({ connectionStorageError: 'vault' })
+        }
       })
-    } else if (Object.keys(keys).length || hasKeyVault()) {
+    } else if (changed && Object.keys(keys).length) {
       connectionStorageError = 'vault'
     }
   } else {
@@ -499,30 +513,98 @@ function persistConnections(
   return !connectionStorageError
 }
 
-/** Unlock the local vault and hydrate runtime-only connection keys. */
-export async function unlockBrowserKeys() {
-  await unlockKeyVault()
-  const records = await readKeyVaultRecords()
+function hydrateBrowserKeys(records: Record<string, string>) {
   const state = useSettings.getState()
   const connections = state.connections.map((c) =>
-    c.managed || !records[c.id] ? c : { ...c, key: records[c.id], status: undefined, error: undefined }
+    c.managed || !Object.hasOwn(records, c.id) || c.key === records[c.id]
+      ? c
+      : { ...c, key: records[c.id], status: undefined, error: undefined }
   )
-  useSettings.setState({ connections, connectionStorageError: undefined })
-  const selected = connectionSettings(
-    connections,
-    state.chatId,
-    state.imageId,
-    state.chatModel,
-    state.imageModel
-  )
-  applyConnections(connections, selected.chatId, selected.imageId, selected.chatModel, selected.imageModel)
+  const { chatId, imageId, chatModel, imageModel } = resolveSelection(connections)
+  applyConnections(connections, chatId, imageId, chatModel, imageModel)
+  useSettings.setState({
+    lockedKeyIds: undefined,
+    connectionStorageError:
+      state.connectionStorageError === 'vault' ? undefined : state.connectionStorageError,
+  })
+}
+
+/** Always verify explicitly, including exports from an already unlocked tab. */
+export async function unlockBrowserKeys() {
+  hydrateBrowserKeys(await unlockKeyVault())
+}
+
+/** Bind only after initConnections has restored the provider list. */
+export function bindBrowserKeySession() {
+  let salt: string | undefined
+  let close: (() => void) | undefined
+  const forgetKeys = () => {
+    lockKeyVault()
+    const state = useSettings.getState()
+    const connections = state.connections.map((c): Connection =>
+      c.managed ? c : { ...c, key: '', status: 'unconfigured', error: undefined }
+    )
+    useSettings.setState(
+      connectionSettings(connections, state.chatId, state.imageId, state.chatModel, state.imageModel)
+    )
+  }
+  const sync = () => {
+    const enabled = browserKeyStorageEnabled()
+    const vault = enabled ? keyVaultInfo() : null
+    const state = useSettings.getState()
+    if (salt === vault?.salt && enabled === state.saveKeysInBrowser) {
+      return
+    }
+    close?.()
+    // When a peer deletes or replaces a vault, drop its keys from runtime too.
+    if (salt && state.saveKeysInBrowser && salt !== vault?.salt) {
+      forgetKeys()
+    }
+    salt = vault?.salt
+    useSettings.setState({
+      saveKeysInBrowser: enabled,
+      lockedKeyIds: isKeyVaultUnlocked() ? undefined : vault?.ids,
+    })
+    close = salt ? shareKeyVault(salt, hydrateBrowserKeys) : undefined
+  }
+  const onStorage = (event: StorageEvent) => {
+    if (!event.key || event.key === vaultStorageKey || event.key === browserKeyPreference) {
+      sync()
+    }
+  }
+  // A page kept in the back/forward cache should rejoin on pageshow, not keep
+  // the vault unlocked after the last active tab has gone away.
+  const onPageHide = (event: PageTransitionEvent) => {
+    if (event.persisted && salt) {
+      close?.()
+      close = undefined
+      salt = undefined
+      forgetKeys()
+      useSettings.setState({ lockedKeyIds: undefined })
+    }
+  }
+  sync()
+  const unsubscribe = useSettings.subscribe((state, previous) => {
+    if (state.saveKeysInBrowser !== previous.saveKeysInBrowser) {
+      sync()
+    }
+  })
+  window.addEventListener('storage', onStorage)
+  window.addEventListener('pagehide', onPageHide)
+  window.addEventListener('pageshow', sync)
+  return () => {
+    unsubscribe()
+    close?.()
+    window.removeEventListener('storage', onStorage)
+    window.removeEventListener('pagehide', onPageHide)
+    window.removeEventListener('pageshow', sync)
+  }
 }
 
 /** Toggle encrypted browser storage and migrate currently loaded keys. */
 export async function setBrowserKeyStorage(enabled: boolean) {
-  const state = useSettings.getState()
-  let connections = state.connections
   if (enabled) {
+    const { connections } = useSettings.getState()
     const keys = Object.fromEntries(
       connections.filter((c) => !c.managed && c.key).map((c) => [c.id, c.key])
     )
@@ -535,7 +617,6 @@ export async function setBrowserKeyStorage(enabled: boolean) {
     }
   } else {
     removeKeyVault()
-    lockKeyVault()
     setSaveKeysInBrowserState(false)
   }
   updateConnections(useSettings.getState().connections)
@@ -595,19 +676,19 @@ export async function initConnections() {
   } catch {
     // Session storage is optional.
   }
+  const vault = old.saveKeysInBrowser ? keyVaultInfo() : null
   for (const c of custom) {
     const key = legacyKeys[c.id]
-    if (
-      key &&
-      (!(old.saveKeysInBrowser && hasKeyVault()) || Object.hasOwn(runtimeKeys, c.id))
-    ) {
+    if (key && (!vault || Object.hasOwn(runtimeKeys, c.id))) {
       c.key = key
     }
   }
   for (const c of custom) {
     if (!c.key) {
       c.key = ''
-      c.checks = undefined
+      if (!vault?.ids.has(c.id)) {
+        c.checks = undefined
+      }
       c.status = 'unconfigured'
       c.error = undefined
     } else if (c.status === 'unconfigured') {
