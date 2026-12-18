@@ -23,10 +23,14 @@ function Provider({
   c,
   inspect,
   edit,
+  expanded,
+  onExpandedChange,
 }: {
   c: Connection
   inspect: (id: string, model: string) => void
   edit: () => void
+  expanded: boolean
+  onExpandedChange: (expanded: boolean) => void
 }) {
   const tr = useCopy(),
     saveKeysInBrowser = useSettings((state) => state.saveKeysInBrowser),
@@ -37,7 +41,6 @@ function Provider({
     [remove, setRemove] = useState(false),
     [alias, setAlias] = useState('')
   const models = enabledModels(c)
-  const [expanded, setExpanded] = useState(false)
   const [detecting, setDetecting] = useState(false)
   const change = (next: Connection) =>
     updateConnections(useSettings.getState().connections.map((item) => (item === c ? next : item)))
@@ -161,7 +164,11 @@ function Provider({
           }}
         />
       )}
-      <details onToggle={(e) => setExpanded(e.currentTarget.open)}>
+      <details
+        name="provider-model-catalog"
+        open={expanded}
+        onToggle={(e) => onExpandedChange(e.currentTarget.open)}
+      >
         <summary>
           {tr('模型目录', 'Model catalog')} ({models.length}
           {models.length !== c.models.length && ' / ' + c.models.length})
@@ -268,12 +275,16 @@ export function Connections() {
     locked = useSettings((st) => !!st.lockedKeyIds),
     storageError = useSettings((st) => st.connectionStorageError)
   const [edit, setEdit] = useState<Connection>(),
-    [detail, setDetail] = useState<{ id: string; model: string }>()
+    [detail, setDetail] = useState<{ id: string; model: string }>(),
+    [expandedId, setExpandedId] = useState<string>()
   const root = useRef<HTMLElement>(null)
   useEffect(() => {
     root.current?.parentElement?.scrollTo(0, 0)
   }, [edit, detail])
-  const inspect = (id: string, model: string) => setDetail({ id, model })
+  const inspect = (id: string, model: string) => {
+    setExpandedId(undefined)
+    setDetail({ id, model })
+  }
   const selected = connections.find((c) => c.id === detail?.id)
   return (
     <section ref={root} className={s.root}>
@@ -317,7 +328,21 @@ export function Connections() {
         <div className={s.stack}>
           <h3>{tr('模型提供商', 'Model providers')}</h3>
           {connections.map((c) => (
-            <Provider key={c.id} c={c} inspect={inspect} edit={() => setEdit(c)} />
+            <Provider
+              key={c.id}
+              c={c}
+              inspect={inspect}
+              edit={() => {
+                setExpandedId(undefined)
+                setEdit(c)
+              }}
+              expanded={expandedId === c.id}
+              onExpandedChange={(expanded) =>
+                setExpandedId((current) =>
+                  expanded ? c.id : current === c.id ? undefined : current
+                )
+              }
+            />
           ))}
           <AddProvider />
           <RemovedProviders />
