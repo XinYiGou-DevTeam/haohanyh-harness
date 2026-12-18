@@ -49,12 +49,29 @@ export const App = () => {
     state.activeId === null ? false : Object.hasOwn(state.streaming, state.activeId)
   )
   const activeId = useChatStore((state) => state.activeId)
+  const activeTitle = useChatStore((state) => {
+    if (state.activeId === null) {
+      return null
+    }
+    return (
+      state.sessionCache[state.activeId]?.title ??
+      state.sessions.find((item) => item.id === state.activeId)?.title ??
+      ''
+    )
+  })
 
   usePreventPageScroll(isMobile)
 
   useEffect(() => {
     document.documentElement.lang = locale
   }, [locale])
+
+  useEffect(() => {
+    document.title =
+      activeId === null
+        ? 'Haohanyh - Everything Boundless'
+        : `${activeTitle || t('untitledChat')} - Haohanyh`
+  }, [activeId, activeTitle, t])
 
   // 文件数、存储空间达到上限时，附件上只显示「上传失败」，原因用 toast 说明
   useEffect(() => onUploadNotice(showToast), [])
