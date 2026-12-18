@@ -35,7 +35,6 @@ function Provider({
   const tr = useCopy(),
     saveKeysInBrowser = useSettings((state) => state.saveKeysInBrowser),
     lockedKeyIds = useSettings((state) => state.lockedKeyIds),
-    locked = !c.managed && lockedKeyIds?.has(c.id),
     [refreshing, setRefreshing] = useState(false),
     busy = refreshing || !!c.unlockProbe,
     [picking, setPicking] = useState<Connection>(),
@@ -62,22 +61,18 @@ function Provider({
           <b>{c.name}</b>
           {c.managed ? (
             <small>{tr('来自本机 .env', 'From local .env')}</small>
-          ) : locked ? (
-            <small>{tr('密钥已锁定', 'Key locked')}</small>
           ) : !c.key ? (
             <small>{tr('需补填密钥', 'Key required')}</small>
           ) : !saveKeysInBrowser ? (
             <small>{tr('密钥仅此标签页', 'Key in this tab')}</small>
           ) : null}
-          {!locked && (
-            <small role="status" className={c.status === 'ok' ? s.ok : s.state}>
-              {busy
-                ? tr('检测中…', 'Checking…')
-                : c.status
-                  ? tr(...statuses[c.status])
-                  : tr('待检测', 'Unchecked')}
-            </small>
-          )}
+          <small role="status" className={c.status === 'ok' ? s.ok : s.state}>
+            {busy
+              ? tr('检测中…', 'Checking…')
+              : c.status
+                ? tr(...statuses[c.status])
+                : tr('待检测', 'Unchecked')}
+          </small>
         </div>
         <div className={settings.actionGroup} role="group" aria-label={c.name}>
           <Button
@@ -110,13 +105,13 @@ function Provider({
             variant="dangerOutlined"
             size="m"
             disabled={busy || detecting}
-            onClick={() => (locked ? openKeyDialog() : setRemove(true))}
+            onClick={() => setRemove(true)}
           >
             {tr('删除', 'Delete')}
           </Button>
         </div>
       </div>
-      {!locked && !c.key && (
+      {!c.key && (
         <small>
           {tr(
             '请点击「编辑」补填 API Key 后使用。',
@@ -271,7 +266,7 @@ function RemovedProviders() {
 export function Connections() {
   const tr = useCopy(),
     connections = useSettings((st) => st.connections),
-    locked = useSettings((st) => !!st.lockedKeyIds),
+    locked = useSettings((st) => st.lockedKeyIds),
     storageError = useSettings((st) => st.connectionStorageError)
   const [edit, setEdit] = useState<Connection>(),
     [detail, setDetail] = useState<{ id: string; model: string }>(),
@@ -284,7 +279,9 @@ export function Connections() {
     setExpandedId(undefined)
     setDetail({ id, model })
   }
-  const selected = connections.find((c) => c.id === detail?.id)
+  const isLocked = (c: Connection) => !c.managed && locked?.has(c.id)
+  const editing = edit && !isLocked(edit)
+  const selected = connections.find((c) => c.id === detail?.id && !isLocked(c))
   const vaultActions = locked && (
     <div className={settings.actionGroup}>
       <small>{tr('浏览器密钥库已锁定', 'Browser key vault locked')}</small>
@@ -295,7 +292,7 @@ export function Connections() {
   )
   return (
     <section ref={root} className={s.root}>
-      {(edit || selected) && vaultActions}
+      {(editing || selected) && vaultActions}
       {storageError && (
         <small role="alert">
           {storageError === 'local'
@@ -314,7 +311,7 @@ export function Connections() {
                 )}
         </small>
       )}
-      {edit ? (
+      {editing ? (
         <ProviderEditor item={edit} close={() => setEdit(undefined)} />
       ) : selected && detail ? (
         <ModelDetails
@@ -330,23 +327,32 @@ export function Connections() {
             <h3>{tr('模型提供商', 'Model providers')}</h3>
             {vaultActions}
           </div>
-          {connections.map((c) => (
-            <Provider
-              key={c.id}
-              c={c}
-              inspect={inspect}
-              edit={() => {
-                setExpandedId(undefined)
-                setEdit(c)
-              }}
-              expanded={expandedId === c.id}
-              onExpandedChange={(expanded) =>
-                setExpandedId((current) =>
-                  expanded ? c.id : current === c.id ? undefined : current
-                )
-              }
-            />
-          ))}
+          {connections.map((c) =>
+            isLocked(c) ? (
+              <div className={s.card} key={c.id}>
+                <div className={s.identity}>
+                  <b>***</b>
+                  <small>{tr('密钥已锁定', 'Key locked')}</small>
+                </div>
+              </div>
+            ) : (
+              <Provider
+                key={c.id}
+                c={c}
+                inspect={inspect}
+                edit={() => {
+                  setExpandedId(undefined)
+                  setEdit(c)
+                }}
+                expanded={expandedId === c.id}
+                onExpandedChange={(expanded) =>
+                  setExpandedId((current) =>
+                    expanded ? c.id : current === c.id ? undefined : current
+                  )
+                }
+              />
+            )
+          )}
           <AddProvider />
           <RemovedProviders />
           <small>

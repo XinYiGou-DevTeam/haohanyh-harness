@@ -36,18 +36,20 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
   const selectedId = chat ? settings.chatId : settings.imageId
   const connection = settings.connections.find((item) => item.id === selectedId)
   const metadata = connection?.catalog?.find((item) => item.id === selected)
-  const model = (chat ? settings.apiKey : settings.imageKey) ? selected : ''
+  const locked = settings.lockedKeyIds
+  const needsKey = !!locked?.size && !connection?.managed && (!selectedId || locked.has(selectedId))
+  const model = !needsKey && (chat ? settings.apiKey : settings.imageKey) ? selected : ''
   const effort = chat && model && levels.length > 1 ? effortName(thinkingLevel) : undefined
   const label = chat ? tr('对话模型', 'Chat model') : tr('生图模型', 'Image model')
-  const locked = settings.lockedKeyIds
-  const needsKey = locked?.size && (!selectedId || locked.has(selectedId))
+  const mask = needsKey && selected ? '***/***' : ''
   const placeholder = needsKey
-    ? tr('解锁密钥', 'Unlock keys') + (selected ? ' · ' + selected : '')
+    ? tr('解锁密钥', 'Unlock keys') + (mask ? ' · ' + mask : '')
     : selected
       ? tr('模型不可用，请重选', 'Model unavailable, choose again') + ' · ' + selected
       : chat
         ? tr('请选择模型', 'Select model')
         : tr('选择生图模型', 'Select image model')
+  const hint = needsKey ? label + ' · ' + placeholder : placeholder
   const effortLabel = tr('推理等级', 'Effort')
   const menuId = useId()
   const [pane, setPane] = useState<Pane | null>(null)
@@ -175,7 +177,7 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
       <button
         type="button"
         ref={anchorRef}
-        className={s.modelPicker}
+        className={clsx(s.modelPicker, needsKey && s.locked)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -184,9 +186,9 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
             ? triggerLabel +
               model +
               (effort ? tr('，推理等级 ', ', reasoning effort ') + effort : '')
-            : placeholder
+            : hint
         }
-        title={effort ? model + ' · ' + effort : model || placeholder}
+        title={effort ? model + ' · ' + effort : model || hint}
         onClick={() => setPane(open ? null : model ? 'root' : 'model')}
         onKeyDown={onKeyDown}
       >
@@ -197,6 +199,11 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
             name={metadata?.name}
             provider={metadata?.ownedBy ?? connection?.name}
           />
+        ) : mask ? (
+          <>
+            <span className={s.full}>{placeholder}</span>
+            <span className={s.compact}>{tr('解锁', 'Unlock') + ' ' + mask}</span>
+          </>
         ) : (
           <span>{placeholder}</span>
         )}
@@ -273,7 +280,7 @@ function ModelList({
   close,
 }: ModelPickerProps & { label: string; close: () => void }) {
   const tr = useCopy()
-  const { connections, chatId, imageId, chatModel, imageModel } = settings
+  const { connections, chatId, imageId, chatModel, imageModel, lockedKeyIds } = settings
   const selectedId = kind === 'chat' ? chatId : imageId
   const model = kind === 'chat' ? chatModel : imageModel
   const [query, setQuery] = useState('')
@@ -283,6 +290,9 @@ function ModelList({
   const models = useMemo(
     () =>
       connections.flatMap((connection) => {
+        if (!connection.managed && lockedKeyIds?.has(connection.id)) {
+          return []
+        }
         const catalog = new Map(connection.catalog?.map((item) => [item.id, item]))
         return sortedModelIds(choices(connection, kind)).map((id) => ({
           connection,
@@ -291,7 +301,7 @@ function ModelList({
           provider: catalog.get(id)?.ownedBy ?? connection.name,
         }))
       }),
-    [connections, kind]
+    [connections, kind, lockedKeyIds]
   )
   const searchable = models.length > 4
   const matches = modelMatcher(query)

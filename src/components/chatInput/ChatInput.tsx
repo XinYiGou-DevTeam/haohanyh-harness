@@ -251,7 +251,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
           {`${text}\n`}
         </div>
       </div>
-      <div className={styles.functionRow}>
+      <div className={styles.functionRow} data-mode={mode}>
         {lockedMode === undefined ? <ModeSwitch mode={mode} /> : null}
         {mode !== 'image' &&
         chatProtocol === 'anthropic' &&

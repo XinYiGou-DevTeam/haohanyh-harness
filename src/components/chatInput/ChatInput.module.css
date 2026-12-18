@@ -363,11 +363,17 @@
 
 .right {
   display: flex;
+  /* 按控件的最小可用宽度换行，长模型名在剩余空间内省略。 */
+  flex: 1 1 180px;
   min-width: 0;
   max-width: 100%;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
-  margin-left: auto;
+}
+
+.functionRow[data-mode='advanced'] .right {
+  flex-basis: 260px;
 }
 
 .parameterPicker {
@@ -509,19 +515,7 @@
   }
 }
 
-@container (max-width: 340px) {
-  .parameters {
-    grid-template-columns: 1fr minmax(116px, 1.5fr) 0.85fr;
-    padding-inline: 10px;
-  }
-  .parameterPicker {
-    gap: 2px;
-    padding-inline: 5px;
-    font-size: 11px;
-  }
-}
-
-@media (max-width: 520px) {
+@container (max-width: 600px) {
   .functionRow {
     gap: 4px;
     padding: 8px;
@@ -539,13 +533,52 @@
   .sendButton {
     margin-left: 0;
   }
-  .remove {
-    opacity: 1;
+  .functionRow[data-mode='advanced'] .right {
+    flex-basis: 240px;
   }
 }
-@media (max-width: 380px) {
+
+@container (max-width: 510px) {
   .modeButton {
     padding: 0 5px;
+  }
+}
+
+/* 窄屏把两个模型入口放在上排，底排保留模式切换、附件和发送。 */
+@container (max-width: 470px) {
+  .home .functionRow[data-mode='advanced'] {
+    .modeSwitch {
+      margin-right: auto;
+    }
+    .right {
+      display: contents;
+    }
+    .right > button[aria-haspopup='menu'] {
+      order: -1;
+      flex: 1 1 calc(50% - 2px);
+      justify-content: center;
+    }
+  }
+}
+
+@container (max-width: 340px) {
+  .modeButton {
+    padding: 0 3px;
+  }
+  .parameters {
+    grid-template-columns: 1fr minmax(116px, 1.5fr) 0.85fr;
+    padding-inline: 10px;
+  }
+  .parameterPicker {
+    gap: 2px;
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 520px) {
+  .remove {
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {

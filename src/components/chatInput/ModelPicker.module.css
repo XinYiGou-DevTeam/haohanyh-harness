@@ -33,6 +33,22 @@
 .modelPicker[aria-expanded='false']:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
 }
+.compact {
+  display: none;
+}
+@container (max-width: 650px) {
+  .locked {
+    padding-inline: 2px;
+    gap: 2px;
+    font-size: 12px;
+  }
+  .full {
+    display: none;
+  }
+  .compact {
+    display: block;
+  }
+}
 .modelPicker span,
 .value,
 .provider {

@@ -831,7 +831,11 @@ export async function initConnections() {
       ]
     })
   }
-  useSettings.setState({ removedManaged })
+  // 在首次渲染已保存的模型之前标记锁定连接，避免短暂显示真实名称。
+  useSettings.setState({
+    removedManaged,
+    lockedKeyIds: isKeyVaultUnlocked() ? undefined : vault?.ids,
+  })
   const all = [...managed, ...custom]
   for (const c of custom) {
     if (!c.aliases) {
