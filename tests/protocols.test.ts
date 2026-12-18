@@ -1,0 +1,508 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Connection } from '../src/services/settings.ts'
+import { parseListing, chatProtocolFor } from '../src/services/models/detection.ts'
+import { resolveModel } from '../src/services/models/capabilities.ts'
+
+const storage = new Map<string, string>()
+Object.assign(globalThis, {
+  __API_ORIGIN__: 'https://example.invalid',
+  location: { protocol: 'file:' },
+  localStorage: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (k: string, v: string) => storage.set(k, v),
+    removeItem: (k: string) => storage.delete(k),
+  },
+  sessionStorage: { getItem: () => null, setItem: () => {} },
+})
+const { useSettings, saveProfile, scopedKey } = await import('../src/services/settings.ts')
+const { detectBatch, pendingDetectionPlan } =
+  await import('../src/services/models/protocolBatch.ts')
+const {
+  applyDetection,
+  choices,
+  classifyError,
+  detectProtocols,
+  initConnections,
+  recordOutcome,
+  selectModel,
+  updateConnections,
+  withDetection,
+} = await import('../src/services/connections.ts')
+const provider: Connection = {
+  id: 'route',
+  name: 'Test',
+  key: 'fixture',
+  remember: true,
+  protocol: 'openai',
+  baseUrl: 'https://example.invalid/v1',
+  models: ['a', 'b', 'c', 'Z-Image'],
+  enabledModels: ['b', 'c'],
+}
+const sse = (...items: unknown[]) =>
+  new Response(
+    items
+      .map((item) => 'data: ' + (typeof item === 'string' ? item : JSON.stringify(item)) + '\n\n')
+      .join(''),
+    { headers: { 'content-type': 'text/event-stream' } }
+  )
+const miss = () =>
+  Response.json({ error: { message: 'bad request with fixture' } }, { status: 404 })
+const signal = () => new AbortController().signal
+
+test('catalog declarations prioritize the right endpoint, but never prove a working model', () => {
+  const catalog = parseListing(
+    {
+      data: [
+        { id: 'a', supported_endpoint_types: ['openai-response', 'anthropic'] },
+        { id: 'b', endpoints: ['/v1/messages'] },
+        { id: 'c', protocols: ['/chat/completions'], input_modalities: ['image'] },
+        { id: 'opaque', supported_endpoints: ['/v1/images/generations'] },
+        { id: 'photo', architecture: { output_modalities: ['image'] } },
+        { id: 'gpt-x', owned_by: 'Anthropic', input_modalities: ['image'] },
+      ],
+    },
+    'openai'
+  )
+  const c = { ...provider, catalog, models: catalog.map((m) => m.id), enabledModels: undefined }
+  assert.deepEqual(
+    catalog.map((m) => m.protocols),
+    [['responses', 'anthropic'], ['anthropic'], ['openai'], ['images'], undefined, undefined]
+  )
+  assert.equal(chatProtocolFor(c, 'a'), 'responses')
+  assert.equal(chatProtocolFor(c, 'b'), 'anthropic')
+  assert.equal(resolveModel(c, 'b').verified, false)
+  assert.equal(resolveModel(c, 'gpt-x').image, false)
+  assert.equal(resolveModel(c, 'c').cap.supportsVision, true)
+  assert.deepEqual(choices(c, 'image'), ['opaque', 'photo'])
+})
+test('only offline catalog files retain provider length metadata', () => {
+  const fields = [
+    { max_output_tokens: 1200 },
+    { max_completion_tokens: 1200 },
+    { maxOutputTokens: 1200 },
+    { output_token_limit: 1200 },
+    { max_output_length: 1200 },
+    { maxOutputLength: 1200 },
+    { max_new_tokens: 1200 },
+    { maxNewTokens: 1200 },
+    { capabilities: { outputTokenLimit: 1200 } },
+    { capabilities: { output_token_limit: 1200 } },
+    { limit: { max_output_tokens: 1200 } },
+    { limit: { maxOutputTokens: 1200 } },
+    { limit: { max_tokens: 1200 } },
+    { limit: { maxTokens: 1200 } },
+    { limit: { outputTokenLimit: 1200 } },
+    { limit: { output_token_limit: 1200 } },
+    { top_provider: { max_completion_tokens: 1200 } },
+    { top_provider: { max_output_tokens: 1200 } },
+    { top_provider: { maxOutputTokens: 1200 } },
+  ]
+  for (const [index, metadata] of fields.entries()) {
+    const data = [
+      { modelName: 'model-' + index, contextLen: 8192, inputTokenLimit: 7000, ...metadata },
+    ]
+    assert.deepEqual(parseListing({ data }, 'openai')[0].capabilities, {}, JSON.stringify(metadata))
+    assert.deepEqual(
+      parseListing({ data }, 'openai', 'file')[0].capabilities,
+      {
+        contextWindow: 8192,
+        maxInputTokens: 7000,
+        maxOutputTokens: 1200,
+      },
+      JSON.stringify(metadata)
+    )
+  }
+})
+
+test('detect the first working protocol, keep the provider default and selected model settings across reloads', async (t) => {
+  const original = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const calls: string[] = []
+  const c = {
+    ...provider,
+    catalog: parseListing({ data: [{ id: 'a', reasoning_efforts: ['low', 'high'] }] }, 'openai'),
+  }
+  updateConnections([c])
+  saveProfile(scopedKey(c, 'a'), {}, { contextBudget: 8123, thinkingLevel: 'high' })
+  globalThis.fetch = async (url, init) => {
+    const path = String(url).slice(provider.baseUrl.length)
+    const body = JSON.parse(String(init?.body))
+    calls.push(path)
+    if (body.model === 'a' && path === '/responses') {
+      return sse(
+        { type: 'response.output_text.delta', delta: 'OK' },
+        { type: 'response.completed' }
+      )
+    }
+    if (body.model === 'b' && path === '/messages') {
+      return sse(
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'OK' } },
+        { type: 'message_stop' }
+      )
+    }
+    if (body.model === 'c') {
+      return sse({ choices: [{ delta: { content: 'OK' } }] }, '[DONE]')
+    }
+    return miss()
+  }
+  for (const id of ['a', 'b', 'c']) {
+    const results = await detectProtocols(c, id, signal())
+    assert.equal(results.at(-1)?.status, 'ok')
+    assert.ok(results.slice(0, -1).every((m) => m.httpStatus === 404))
+    applyDetection(c, results)
+  }
+  assert.equal(useSettings.getState().connections[0].status, 'ok')
+  assert.deepEqual(calls, [
+    '/chat/completions',
+    '/responses',
+    '/chat/completions',
+    '/responses',
+    '/messages',
+    '/chat/completions',
+  ])
+  selectModel('chat', c.id, 'a')
+  await initConnections()
+  const state = useSettings.getState()
+  assert.equal(state.connections[0].protocol, 'openai')
+  assert.equal(state.chatProtocol, 'responses')
+  assert.equal(state.contextBudget, 8123)
+  assert.equal(state.thinkingLevel, 'high')
+  assert.equal(state.connections[0].checks?.length, 6)
+  assert.deepEqual(state.connections[0].enabledModels, ['a', 'b', 'c'])
+  assert.equal(resolveModel(state.connections[0], 'a').verified, true)
+  assert.equal(resolveModel(state.connections[0], 'a', {}, {}, 'openai').verified, false)
+  assert.doesNotMatch(JSON.stringify(state.connections[0].checks), /fixture/)
+  selectModel('chat', c.id, 'b')
+  assert.equal(useSettings.getState().chatProtocol, 'anthropic')
+  const again = await detectProtocols(state.connections[0], 'b', signal())
+  assert.deepEqual(
+    again.map((m) => m.protocol),
+    ['anthropic']
+  )
+  recordOutcome(c, 'b', 'limited', 'anthropic', 429)
+  assert.equal(useSettings.getState().chatProtocol, 'anthropic')
+  assert.equal(resolveModel(useSettings.getState().connections[0], 'b').verified, false)
+  selectModel('chat', c.id, 'c')
+  assert.equal(useSettings.getState().chatProtocol, 'openai')
+})
+
+test('failed retests remove stale success, preserve other models and isolate credentials', async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  updateConnections([provider])
+  recordOutcome(provider, 'b', 'ok', 'responses')
+  recordOutcome(provider, 'c', 'ok', 'openai')
+  const c = useSettings.getState().connections[0]
+  globalThis.fetch = async () => sse('[DONE]')
+  const miss = await detectProtocols(c, 'b', signal())
+  assert.equal(miss.length, 3)
+  assert.ok(miss.every((m) => m.status === 'unavailable'))
+  assert.equal(withDetection({ ...c, status: 'ok' }, miss).status, 'ok')
+  assert.equal(
+    withDetection({ ...c, status: 'ok' }, [{ ...miss[0], status: 'invalid' }]).status,
+    'invalid'
+  )
+  applyDetection({ ...c, key: 'another' }, miss)
+  assert.equal(resolveModel(useSettings.getState().connections[0], 'b').verified, true)
+  applyDetection(c, miss)
+  const next = useSettings.getState().connections[0]
+  assert.equal(next.status, 'unavailable')
+  assert.equal(resolveModel(next, 'b').verified, false)
+  assert.equal(resolveModel(next, 'c').verified, true)
+  assert.deepEqual(next.enabledModels, ['c'])
+  assert.equal(useSettings.getState().chatModel, 'c')
+})
+
+test('image detection requests one generation, validates the result and does not retry errors', async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const calls: string[] = [],
+    bodies: unknown[] = []
+  globalThis.fetch = async (url, init) => {
+    calls.push(String(url))
+    bodies.push(JSON.parse(String(init?.body)))
+    return Response.json({
+      data: [calls.length === 1 ? { url: 'https://example.invalid/pic' } : { url: ' ' }],
+    })
+  }
+  const imageProvider = {
+    ...provider,
+    catalog: parseListing(
+      {
+        data: [
+          { id: 'b', kind: 'chat' },
+          { id: 'c', kind: 'chat' },
+        ],
+      },
+      'openai'
+    ),
+  }
+  const good = await detectProtocols(imageProvider, 'Z-Image', signal())
+  assert.deepEqual(
+    good.map((m) => [m.protocol, m.status]),
+    [['images', 'ok']]
+  )
+  const c = withDetection(imageProvider, good)
+  assert.deepEqual(choices(c, 'image'), ['Z-Image'])
+  assert.deepEqual(choices(c, 'chat'), ['b', 'c'])
+  assert.equal(resolveModel(c, 'Z-Image').verified, true)
+  const failed = await detectProtocols(c, 'Z-Image', signal())
+  assert.deepEqual(
+    failed.map((m) => m.status),
+    ['unavailable']
+  )
+  assert.deepEqual(choices(withDetection(c, failed), 'image'), [])
+  assert.deepEqual(calls, Array(2).fill(provider.baseUrl + '/images/generations'))
+  assert.deepEqual(bodies[0], { model: 'Z-Image', n: 1, prompt: 'A blue circle on white.' })
+  for (const [b64_json, expected] of [
+    ['invalid', 'unavailable'],
+    ['iVBORw0KGgoAAAANSUhEUgAAAAE=', 'ok'],
+  ]) {
+    globalThis.fetch = async () => Response.json({ data: [{ b64_json }] })
+    assert.equal((await detectProtocols(c, 'Z-Image', signal()))[0].status, expected)
+  }
+})
+
+test('402 blocks further protocol attempts and stores only an explicit billing reason', async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  assert.equal(classifyError({ status: 402 }), 'billing')
+  let requests = 0
+  for (const [protocol, id, code, issue] of [
+    ['openai', 'b', 'insufficient_balance', 'balance'],
+    ['responses', 'b', 'insufficient_quota', 'quota'],
+    ['anthropic', 'b', 'subscription_expired', 'subscription'],
+    ['openai', 'Z-Image', 'unknown_error', undefined],
+  ] as const) {
+    globalThis.fetch = async () => {
+      requests++
+      return Response.json({ error: { code, message: 'private fixture' } }, { status: 402 })
+    }
+    const c = { ...provider, protocol }
+    const checks = await detectProtocols(c, id, signal())
+    assert.deepEqual(
+      checks.map((m) => [m.status, m.httpStatus, m.billingIssue]),
+      [['billing', 402, issue]]
+    )
+    assert.doesNotMatch(JSON.stringify(checks), /private|fixture|unknown_error/)
+    assert.equal(withDetection(c, checks).enabledModels?.includes(id), false)
+  }
+  assert.equal(requests, 4)
+})
+
+test('cancellation is not a failed check and rate limits stop automatic retries', async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const abort = new AbortController()
+  let requests = 0
+  globalThis.fetch = async () => {
+    requests++
+    abort.abort()
+    return miss()
+  }
+  await assert.rejects(detectProtocols(provider, 'b', abort.signal), { name: 'AbortError' })
+  await assert.rejects(detectProtocols(provider, 'b', abort.signal), { name: 'AbortError' })
+  assert.equal(requests, 1)
+  globalThis.fetch = async () => {
+    requests++
+    return Response.json({}, { status: 429 })
+  }
+  const result = await detectProtocols(provider, 'b', signal())
+  assert.deepEqual(
+    result.map((m) => [m.status, m.httpStatus]),
+    [['limited', 429]]
+  )
+  assert.equal(requests, 2)
+})
+
+test('batch detection fills free slots, keeps fallback sequential and runs images separately', async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const chat = Array.from({ length: 128 }, (_, i) => 'chat-' + i)
+  const image = ['Z-Image-1', 'Z-Image-2']
+  const active = new Set<string>()
+  const calls: string[] = []
+  const finished: string[] = []
+  let peak = 0
+  let releaseFirst!: () => void
+  const slow = new Promise<void>((resolve) => {
+    releaseFirst = resolve
+  })
+  globalThis.fetch = async (url, init) => {
+    const id = JSON.parse(String(init?.body)).model
+    assert.ok(!active.has(id))
+    active.add(id)
+    calls.push(id)
+    peak = Math.max(peak, active.size)
+    try {
+      if (id === chat[0]) {
+        await slow
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      if (image.includes(id)) {
+        assert.equal(active.size, 1)
+        assert.ok(finished.length >= chat.length)
+        return Response.json({ data: [{ url: 'https://example.invalid/image' }] })
+      }
+      if (id === chat[1]) {
+        if (String(url).endsWith('/responses')) {
+          return sse(
+            { type: 'response.output_text.delta', delta: 'OK' },
+            { type: 'response.completed' }
+          )
+        }
+        return miss()
+      }
+      return sse({ choices: [{ delta: { content: 'OK' } }] }, '[DONE]')
+    } finally {
+      active.delete(id)
+    }
+  }
+  const run = detectBatch(
+    { ...provider, models: [...chat, ...image] },
+    { chat, image },
+    {
+      concurrency: 4,
+      signal: signal(),
+      onProgress: (p) => {
+        assert.ok(p.active.size <= 4)
+        assert.equal(p.completed, finished.length)
+        assert.equal(p.total, 130)
+        if (p.active.has(chat[4])) {
+          assert.ok(p.active.has(chat[0]) || finished.includes(chat[0]))
+          releaseFirst()
+        }
+      },
+      onResult: (checks) => {
+        const id = checks[0].id
+        if (id === chat[1]) {
+          assert.deepEqual(
+            checks.map((check) => check.protocol),
+            ['openai', 'responses']
+          )
+        }
+        finished.push(id)
+      },
+    }
+  )
+  assert.deepEqual(calls, chat.slice(0, 4))
+  assert.deepEqual(await run, { completed: 130, total: 130, passed: 130, blocked: undefined })
+  assert.equal(peak, 4)
+  assert.notEqual(finished[0], chat[0])
+  assert.equal(new Set(finished).size, 130)
+  assert.deepEqual(finished.slice(-2), image)
+  assert.equal(calls.length, 131)
+})
+
+test('automatic batch detection skips previously successful models and permits explicit retests', async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const c: Connection = {
+    ...provider,
+    models: ['a', 'b', 'Z-Image'],
+    checks: [
+      { id: 'a', protocol: 'responses', status: 'ok', time: 1 },
+      { id: 'Z-Image', protocol: 'images', status: 'ok', time: 1 },
+    ],
+  }
+  const calls: string[] = []
+  globalThis.fetch = async (url, init) => {
+    const id = JSON.parse(String(init?.body)).model
+    calls.push(id)
+    if (String(url).endsWith('/images/generations')) {
+      return Response.json({ data: [{ url: 'https://example.invalid/image' }] })
+    }
+    return String(url).endsWith('/responses')
+      ? sse({ type: 'response.output_text.delta', delta: 'OK' }, { type: 'response.completed' })
+      : sse({ choices: [{ delta: { content: 'OK' } }] }, '[DONE]')
+  }
+  const plan = pendingDetectionPlan(c, { chat: ['a', 'b'], image: ['Z-Image'] })
+  assert.deepEqual(plan, { chat: ['b'], image: [], skipped: 2 })
+  const automatic = await detectBatch(
+    c,
+    { chat: ['a', 'b'], image: ['Z-Image'] },
+    {
+      concurrency: 1,
+      signal: signal(),
+      onResult: () => {},
+    }
+  )
+  assert.deepEqual(automatic, { completed: 1, passed: 1, total: 1, blocked: undefined })
+  assert.deepEqual(calls, ['b'])
+
+  const manualRetest = await detectBatch(
+    c,
+    { chat: ['a'], image: [], retest: true },
+    {
+      concurrency: 1,
+      signal: signal(),
+      onResult: () => {},
+    }
+  )
+  assert.deepEqual(manualRetest, { completed: 1, passed: 1, total: 1, blocked: undefined })
+  assert.deepEqual(calls, ['b', 'a'])
+})
+
+test('manual stop, 402 and 429 cancel the batch without marking unfinished models failed', async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  for (const status of [0, 402, 429]) {
+    const controller = new AbortController()
+    const calls: string[] = []
+    const cancelled: string[] = []
+    const finished: string[] = []
+    const chat = ['a', 'b', 'c', 'd', 'e']
+    const image = ['Z-Image']
+    globalThis.fetch = async (_, init) => {
+      const id = JSON.parse(String(init?.body)).model
+      calls.push(id)
+      if (id === 'b' && status) {
+        return Response.json({}, { status })
+      }
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          cancelled.push(id)
+          reject(init.signal?.reason)
+        })
+      })
+    }
+    const run = detectBatch(
+      provider,
+      { chat, image },
+      {
+        concurrency: 3,
+        signal: controller.signal,
+        onResult: (checks) => finished.push(checks[0].id),
+      }
+    )
+    if (!status) {
+      controller.abort()
+    }
+    const result = await run
+    assert.deepEqual(calls, ['a', 'b', 'c'])
+    assert.deepEqual(cancelled.sort(), status ? ['a', 'c'] : ['a', 'b', 'c'])
+    assert.deepEqual(finished, status ? ['b'] : [])
+    assert.equal(result.completed, finished.length)
+    assert.equal(
+      result.blocked,
+      status === 402 ? 'billing' : status === 429 ? 'limited' : undefined
+    )
+  }
+})

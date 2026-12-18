@@ -5,6 +5,7 @@ import type {
   ThinkingLevel,
 } from '../settings.js'
 import { chatProtocolFor, formats, positive, testedKind } from './detection.js'
+import { modelLimits } from './modelLimits.js'
 import { identify, lookup, suggestedReasoning } from './registry.js'
 const minimum = (...values: unknown[]) => {
   const limits = values.filter(positive)
@@ -19,12 +20,19 @@ export const inputRoom = (cap: Caps, output: number) =>
   )
 export function modelIdentity(c: Connection, id: string, manual?: Caps) {
   const info = c.catalog?.find((m) => m.id === id)
-  const identity = identify(id, info?.name)
-  const family =
-    identity.family === 'Compatible' ? identify(id, info?.name, info?.ownedBy ?? c.name) : identity
+  // Display names and owners may identify a family, but never set default budgets.
+  const defaults = identify(id)
+  const identity = defaults.family === 'Compatible' && info?.name ? identify(info.name) : defaults
+  const family = identity.family === 'Compatible' ? identify(info?.ownedBy ?? c.name) : identity
   const kind = manual?.kind ?? info?.kind ?? testedKind(c, id)
   const image = kind ? kind === 'image' : identity.image
-  return { info, family, image, ambiguous: !kind && !c.managed && identity.family === 'Compatible' }
+  return {
+    info,
+    family,
+    defaults,
+    image,
+    ambiguous: !kind && !c.managed && identity.family === 'Compatible',
+  }
 }
 
 export function resolveModel(
@@ -34,7 +42,7 @@ export function resolveModel(
   params: Partial<ModelParameters> = {},
   protocol = chatProtocolFor(c, id)
 ) {
-  const { info, family, image } = modelIdentity(c, id, manual)
+  const { info, family, defaults, image } = modelIdentity(c, id, manual)
   const { entry, cap: native, direct } = lookup(id, c.baseUrl, protocol)
   const gateway: Caps = {
     ...(c.managed && protocol === 'openai' && c.visionModels?.includes(id)
@@ -42,6 +50,10 @@ export function resolveModel(
       : {}),
     ...info?.capabilities,
   }
+  // Cached catalogs and imported files may still contain provider length fields.
+  delete gateway.contextWindow
+  delete gateway.maxInputTokens
+  delete gateway.maxOutputTokens
   if (
     gateway.reasoningEffortValues?.length &&
     (protocol === 'openai' || protocol === 'responses')
@@ -72,9 +84,6 @@ export function resolveModel(
     ...native,
     ...gateway,
     ...manual,
-    contextWindow: minimum(entry?.context, gateway.contextWindow, manual.contextWindow),
-    maxOutputTokens: minimum(entry?.output, gateway.maxOutputTokens, manual.maxOutputTokens),
-    maxInputTokens: minimum(entry?.input, gateway.maxInputTokens, manual.maxInputTokens),
   }
   if (verified && !image && manual.supportsStreaming !== false) {
     cap.supportsStreaming = true
@@ -125,25 +134,32 @@ export function resolveModel(
     cap.supportsThinking = false
     cap.thinkingProtocol = 'none'
   }
+  const thinkingLevel =
+    params.thinkingLevel && levels.includes(params.thinkingLevel) ? params.thinkingLevel : 'auto'
+  const limits = image ? undefined : modelLimits(c, id, thinkingLevel === 'none')
+  cap.contextWindow = minimum(limits?.context, manual.contextWindow)
+  cap.maxInputTokens = minimum(limits?.input, manual.maxInputTokens)
+  cap.maxOutputTokens = minimum(limits?.output, manual.maxOutputTokens)
+  const automaticOutput =
+    cap.maxOutputTokens ??
+    limits?.budget ??
+    Math.min(
+      defaults.output || 4096,
+      cap.contextWindow ? Math.floor(cap.contextWindow / 3) : Infinity
+    )
   const maxOutputTokens = Math.max(
     1,
     Math.min(
-      positive(params.maxOutputTokens)
-        ? params.maxOutputTokens
-        : Math.min(
-            family.output || 4096,
-            cap.contextWindow ? Math.floor(cap.contextWindow / 3) : Infinity
-          ),
+      positive(params.maxOutputTokens) ? params.maxOutputTokens : automaticOutput,
       cap.maxOutputTokens ?? Infinity,
       cap.contextWindow ? Math.floor(cap.contextWindow * 0.9) : Infinity
     )
   )
+  const availableInput = inputRoom(cap, maxOutputTokens)
   const contextBudget = Math.min(
-    positive(params.contextBudget) ? params.contextBudget : family.input || 32768,
-    inputRoom(cap, maxOutputTokens)
+    positive(params.contextBudget) ? params.contextBudget : defaults.input || 32768,
+    availableInput
   )
-  const thinkingLevel =
-    params.thinkingLevel && levels.includes(params.thinkingLevel) ? params.thinkingLevel : 'auto'
   const thinkingBudget = Math.max(
     format === 'anthropic-budget' ? 1024 : 1,
     Math.min(
@@ -195,6 +211,8 @@ export function resolveModel(
     protocol,
     cap,
     entry,
+    limits,
+    availableInput: Number.isFinite(availableInput) ? availableInput : undefined,
     direct,
     info,
     gateway,

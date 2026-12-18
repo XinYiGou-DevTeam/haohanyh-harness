@@ -15,6 +15,12 @@ You can also run the following commands in the repository root. After installati
 
 Open [the local app](http://127.0.0.1:8091/). The production service always listens on `127.0.0.1:8091`. For development, run `pnpm dev` only when needed. Development uses `127.0.0.1:8092`. Browser data is isolated by origin, including the port.
 
+## Deploy to Cloudflare Workers
+
+The `flow-mythos` Worker serves [the live app](https://chat.567890123.xyz/). Sign in to the Cloudflare account that manages the domain and run `npx wrangler@4.175.0 deploy` from the project root. Add `--dry-run` to check the build without publishing. For a different site, change the Worker name and domain in [wrangler.jsonc](wrangler.jsonc) first.
+
+Wrangler runs `pnpm build` and publishes [worker.js](worker.js) and `dist/`. Add a provider on the live site that allows direct browser requests from `https://chat.567890123.xyz` via CORS. Local `.env` settings, chat history and API keys stay on your device.
+
 ## Connections and privacy
 
 No model providers are preconfigured by the application. Add connections under Settings → Models & API, or define any number of local providers in the root `.env` using the `PROVIDER_<ID>_NAME`, `PROVIDER_<ID>_BASE_URL` and `PROVIDER_<ID>_API_KEY` fields shown in [.env.example](.env.example). Optional fields select the protocol and declared vision models. Restart the local server after editing `.env`. Keep `.env` private and do not expose the single-user service publicly.
@@ -25,7 +31,7 @@ On devices that support WebAuthn PRF, enable **Settings → Data → Save keys i
 
 Choose a preset or a custom endpoint for OpenAI Chat, OpenAI Responses, Anthropic Messages or Gemini GenerateContent. Enter a trusted HTTPS or loopback HTTP base URL. A bare host defaults to `/v1`. Include any explicit provider prefix, such as `/api/v1` or `/openai`, and omit endpoints such as `/chat/completions`. Images use the OpenAI-compatible generation and edit endpoints. Enter the original model alias manually if discovery fails.
 
-Expand **Model catalog** to change visibility, context window and supported reasoning options. Click a label or drag the slider to choose one of four input budgets. Inline changes save automatically. Click a model name to see the effective input budget, set a gateway limit or **Restore defaults**.
+Expand **Model catalog** to change visibility, input budgets and supported reasoning options. Click a label or drag the slider to choose one of four input budgets. Inline changes save automatically. The app looks up context, input and output limits by model ID in a bundled table and ignores lengths reported by the live connection. Click a model name to inspect the effective input budget, set lower limits or **Restore automatic output**, then click **Save**.
 
 **Refresh** and **Test connection** only retrieve the catalog. Click a protocol on the right to check one model or use **Auto-detect** for the current search results. By default, four text models run concurrently. Choose 1 to 8 per connection. Each model tries Chat Completions, Responses or Anthropic Messages in sequence until one works. Native Gemini connections use Gemini. OpenAI Images checks run one at a time and generate one image each. Requests may incur charges. Passing models are checked automatically. Failed models are unchecked with a reason on the right. In **Select models**, click **Update list** to apply the results.
 

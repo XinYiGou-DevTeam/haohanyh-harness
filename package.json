@@ -10,8 +10,9 @@
     "dev": "cross-env NODE_ENV=development rspack serve -c rspack.config.ts",
     "build": "node -e \"const fs=require('fs'); fs.rmSync('dist',{recursive:true,force:true})\" && cross-env NODE_ENV=production rspack build -c rspack.config.ts",
     "type": "tsc -p tsconfig.json",
-    "lint": "oxlint src server rspack.config.ts",
+    "lint": "oxlint src server scripts rspack.config.ts worker.js",
     "test": "tsx --test tests/*.test.ts",
+    "sync:model-limits": "tsx scripts/sync-model-limits.ts",
     "format": "oxfmt --write ."
   },
   "dependencies": {

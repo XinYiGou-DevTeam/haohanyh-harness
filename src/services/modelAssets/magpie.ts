@@ -197,7 +197,7 @@ export async function* readMagpie(bundle: Record<string, unknown>) {
             reasoning_efforts: record(settings.modelEfforts)[ref],
           }
         })
-        const catalog = parseListing({ data }, protocol)
+        const catalog = parseListing({ data }, protocol, 'file')
         const enabledModels = catalog
           .filter(({ id, kind }) => {
             if (allowed.size && !allowed.has(id)) {

@@ -1,4 +1,5 @@
 import { detectProtocols, imageModelFor } from '../connections.js'
+import { hasSuccessfulCheck } from './detection.js'
 import {
   MAX_DETECTION_CONCURRENCY,
   type Connection,
@@ -6,12 +7,18 @@ import {
   type ModelProtocol,
 } from '../settings.js'
 
-export type DetectionPlan = { chat: string[]; image: string[] }
+export type DetectionPlan = { chat: string[]; image: string[]; retest?: boolean; skipped?: number }
 export type DetectionProgress = {
   active: ReadonlyMap<string, ModelProtocol>
   completed: number
   total: number
   passed: number
+}
+
+export function pendingDetectionPlan(connection: Connection, plan: DetectionPlan) {
+  const chat = plan.chat.filter((id) => !hasSuccessfulCheck(connection, id, false))
+  const image = plan.image.filter((id) => !hasSuccessfulCheck(connection, id, true))
+  return { chat, image, skipped: plan.chat.length + plan.image.length - chat.length - image.length }
 }
 
 export async function detectBatch(
@@ -27,7 +34,8 @@ export async function detectBatch(
   const stop = new AbortController()
   const signal = AbortSignal.any([options.signal, stop.signal])
   const active = new Map<string, ModelProtocol>()
-  const total = plan.chat.length + plan.image.length
+  const activePlan = plan.retest ? plan : pendingDetectionPlan(connection, plan)
+  const total = activePlan.chat.length + activePlan.image.length
   let completed = 0
   let passed = 0
   let blocked: 'billing' | 'limited' | undefined
@@ -73,9 +81,9 @@ export async function detectBatch(
     ? Math.max(1, Math.min(MAX_DETECTION_CONCURRENCY, options.concurrency))
     : 1
   try {
-    await runGroup(plan.chat, false, limit)
+    await runGroup(activePlan.chat, false, limit)
     if (!signal.aborted) {
-      await runGroup(plan.image, true, 1)
+      await runGroup(activePlan.image, true, 1)
     }
   } catch (error) {
     if (!signal.aborted) {

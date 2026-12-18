@@ -27,12 +27,86 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
   const [preview, setPreview] = useState<Connection>()
   const [picking, setPicking] = useState<Connection>()
   const active = useRef(true)
+  const probeVersion = useRef(0)
+  const probeTimer = useRef<ReturnType<typeof setTimeout>>()
+  const autoProbeSignature = useRef('')
   useEffect(() => {
     active.current = true
     return () => {
       active.current = false
     }
   }, [])
+  useEffect(() => {
+    if (item.managed) {
+      return
+    }
+    let baseUrl: string
+    try {
+      baseUrl = customBase(draft.baseUrl)
+    } catch {
+      return
+    }
+    const token = key.trim() || (baseUrl === item.baseUrl ? item.key : '')
+    if (
+      !token ||
+      (baseUrl === item.baseUrl && token === item.key && draft.protocol === item.protocol)
+    ) {
+      return
+    }
+    const signature = `${baseUrl}\0${token}\0${draft.protocol}`
+    if (signature === autoProbeSignature.current) {
+      return
+    }
+    const timer = setTimeout(() => {
+      probeTimer.current = undefined
+      autoProbeSignature.current = signature
+      const fillingKey =
+        existing && !item.key && baseUrl === item.baseUrl && draft.protocol === item.protocol
+      const changed =
+        !fillingKey &&
+        (token !== item.key || baseUrl !== item.baseUrl || draft.protocol !== item.protocol)
+      const candidate: Connection = {
+        ...(preview ??
+          (changed
+            ? {
+                id: item.managed ? item.id : crypto.randomUUID(),
+                models: [],
+                providerId: draft.providerId,
+                managed: item.managed,
+                upstreamBaseUrl: item.upstreamBaseUrl,
+                visionModels: item.visionModels,
+                revision: item.revision,
+              }
+            : item)),
+        baseUrl,
+        name: draft.name.trim(),
+        key: token,
+        protocol: draft.protocol,
+        // A manually entered key may differ from the one that was tested.
+        ...(fillingKey && !preview ? { checks: undefined } : {}),
+      }
+      const version = ++probeVersion.current
+      setBusy(true)
+      void discover(candidate)
+        .then((result) => {
+          if (active.current && version === probeVersion.current) {
+            setPreview(result)
+          }
+        })
+        .finally(() => {
+          if (active.current && version === probeVersion.current) {
+            setBusy(false)
+          }
+        })
+    }, 500)
+    probeTimer.current = timer
+    return () => {
+      clearTimeout(timer)
+      if (probeTimer.current === timer) {
+        probeTimer.current = undefined
+      }
+    }
+  }, [draft.baseUrl, draft.name, draft.providerId, draft.protocol, key, item, existing, preview])
   const [alias, setAlias] = useState('')
   function change(patch: Partial<Connection>) {
     set({ ...draft, ...patch })
@@ -42,10 +116,16 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
     setError('')
   }
   async function submit(action: 'test' | 'select' | 'save') {
+    if (probeTimer.current) {
+      clearTimeout(probeTimer.current)
+      probeTimer.current = undefined
+    }
+    probeVersion.current++
     setError('')
     try {
       const baseUrl = item.managed ? item.baseUrl : customBase(draft.baseUrl)
       const token = key.trim() || (baseUrl === item.baseUrl ? item.key : '')
+      autoProbeSignature.current = `${baseUrl}\0${token}\0${draft.protocol}`
       if (
         (action === 'save' && !draft.name.trim()) ||
         !token ||
@@ -82,10 +162,10 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
         name: draft.name.trim(),
         key: token,
         protocol: draft.protocol,
-        ...(fillingKey && !preview ? {checks: undefined} : {}),
+        ...(fillingKey && !preview ? { checks: undefined } : {}),
       }
       const connection =
-        action === 'save' && (preview || fillingKey)
+        action === 'save' && preview
           ? { ...candidate, status: preview?.status, error: preview?.error }
           : await discover(candidate)
       if (!active.current) {
@@ -254,6 +334,12 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
                   }}
                 />
               </label>
+              <small>
+                {tr(
+                  '填写 API 地址和密钥后会自动读取模型目录并更新连接状态。',
+                  'The model catalog and connection status update automatically once the API URL and key are entered.'
+                )}
+              </small>
             </>
           )}
           <div className={s.head}>

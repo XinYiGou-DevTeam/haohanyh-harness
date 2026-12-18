@@ -87,7 +87,77 @@ export function testedKind(c: Connection, id: string) {
   return protocol && (protocol === 'images' ? 'image' : 'chat')
 }
 
-export function parseListing(body: Record<string, unknown>, protocol: ChatProtocol): ModelInfo[] {
+export function hasSuccessfulCheck(c: Connection, id: string, image: boolean) {
+  return (
+    c.checks?.some(
+      (check) =>
+        check.id === id &&
+        (check.status === 'ok' || check.previouslyPassed) &&
+        (check.protocol === 'images') === image
+    ) ?? false
+  )
+}
+
+// Keep length metadata for offline reference snapshots and file round-trips only.
+// New connections never persist provider-supplied token limits.
+function readLimits(r: Record<string, unknown>, c: Record<string, unknown>): Caps {
+  const limits = record(r.limit),
+    top = record(r.top_provider)
+  const cap: Caps = {}
+  const context = [
+    r.contextWindow,
+    r.context_window,
+    r.context_length,
+    r.contextLen,
+    c.contextWindow,
+    c.context_window,
+    limits.context,
+    top.context_length,
+  ].filter(positive)
+  const output = [
+    ...[r, c, limits, top].flatMap((fields) => [
+      fields.max_output_tokens,
+      fields.maxOutputTokens,
+      fields.max_completion_tokens,
+      fields.maxCompletionTokens,
+      fields.output_token_limit,
+      fields.outputTokenLimit,
+      fields.max_output_length,
+      fields.maxOutputLength,
+      fields.max_new_tokens,
+      fields.maxNewTokens,
+    ]),
+    limits.output,
+    r.max_tokens,
+    r.maxTokens,
+    limits.max_tokens,
+    limits.maxTokens,
+  ].filter(positive)
+  if (context.length) {
+    cap.contextWindow = Math.min(...context)
+  }
+  if (output.length) {
+    cap.maxOutputTokens = Math.min(...output)
+  }
+  const input = [
+    r.maxInputTokens,
+    r.max_input_tokens,
+    r.inputTokenLimit,
+    c.maxInputTokens,
+    c.max_input_tokens,
+    limits.input,
+  ].filter(positive)
+  if (input.length) {
+    cap.maxInputTokens = Math.min(...input)
+  }
+  return cap
+}
+
+export function parseListing(
+  body: Record<string, unknown>,
+  protocol: ChatProtocol,
+  source: 'connection' | 'file' = 'connection'
+): ModelInfo[] {
   const items = Array.isArray(body.data)
     ? body.data
     : Array.isArray(body.models)
@@ -95,51 +165,16 @@ export function parseListing(body: Record<string, unknown>, protocol: ChatProtoc
       : Object.entries(record(body.models)).map(([id, v]) => ({ ...record(v), id }))
   return items.flatMap((item): ModelInfo[] => {
     const r = record(item),
-      c = record(r.capabilities),
-      limits = record(r.limit),
-      top = record(r.top_provider)
-    const id = str(item) ?? str(r.id) ?? (protocol === 'gemini' ? str(r.name) : undefined)
+      c = record(r.capabilities)
+    const id =
+      str(item) ??
+      str(r.id) ??
+      (protocol === 'gemini' ? str(r.name) : undefined) ??
+      str(r.modelName)
     if (!id) {
       return []
     }
-    const cap: Caps = {}
-    const context = [
-      r.contextWindow,
-      r.context_window,
-      r.context_length,
-      c.contextWindow,
-      c.context_window,
-      limits.context,
-      top.context_length,
-    ].filter(positive)
-    const output = [
-      r.max_output_tokens,
-      r.maxOutputTokens,
-      r.max_tokens,
-      r.maxTokens,
-      c.maxOutputTokens,
-      c.max_output_tokens,
-      limits.output,
-      top.max_completion_tokens,
-      r.outputTokenLimit,
-    ].filter(positive)
-    if (context.length) {
-      cap.contextWindow = Math.min(...context)
-    }
-    if (output.length) {
-      cap.maxOutputTokens = Math.min(...output)
-    }
-    const input = [
-      r.maxInputTokens,
-      r.max_input_tokens,
-      r.inputTokenLimit,
-      c.maxInputTokens,
-      c.max_input_tokens,
-      limits.input,
-    ].filter(positive)
-    if (input.length) {
-      cap.maxInputTokens = Math.min(...input)
-    }
+    const cap: Caps = source === 'file' ? readLimits(r, c) : {}
     for (const [field, key] of [
       ['supportsVision', 'vision'],
       ['supportsTools', 'tools'],

@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { imageModelFor } from '../../services/connections.js'
 import {
   detectBatch,
+  pendingDetectionPlan,
   type DetectionPlan,
   type DetectionProgress,
 } from '../../services/models/protocolBatch.js'
+import { hasSuccessfulCheck } from '../../services/models/detection.js'
 import { protocols } from '../../services/models/registry.js'
 import {
   detectionConcurrency,
@@ -132,7 +134,7 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
   const [error, setError] = useState('')
   const controller = useRef<AbortController>()
   useEffect(() => () => controller.current?.abort(), [])
-  function request(ids: string[]) {
+  function request(ids: string[], retest = false) {
     if (!c.key || controller.current || !ids.length) {
       return
     }
@@ -142,9 +144,14 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
       const group = imageModelFor(c, id) ? image : chat
       group.push(id)
     }
-    setIncludeImages(!chat.length)
+    const requested = { chat, image }
+    const pending = retest ? requested : pendingDetectionPlan(c, requested)
+    if (!pending.chat.length && !pending.image.length) {
+      return
+    }
+    setIncludeImages(!pending.chat.length)
     setConcurrency(detectionConcurrency(c.id))
-    setPlan({ chat, image })
+    setPlan({ ...pending, retest })
   }
   async function run() {
     if (controller.current || !plan) {
@@ -161,7 +168,7 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
     try {
       const { blocked, completed, passed, total } = await detectBatch(
         c,
-        { chat: plan.chat, image: includeImages ? plan.image : [] },
+        { ...plan, image: includeImages ? plan.image : [] },
         { concurrency, signal: job.signal, onResult, onProgress: setProgress }
       )
       if (blocked === 'billing') {
@@ -240,6 +247,14 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
                 )}
           </span>
         )}
+        {!!plan.skipped && (
+          <small>
+            {tr(
+              '已跳过 ' + plan.skipped + ' 个此前检测成功的模型。',
+              'Skipped ' + plan.skipped + ' models with a previous successful check.'
+            )}
+          </small>
+        )}
         {plan.chat.length > 1 && (
           <div className={s.concurrency}>
             <label>
@@ -288,7 +303,7 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
       </div>
     </Modal>
   )
-  const control = (ids: string[]) =>
+  const control = (ids: string[], allowRetest = false) =>
     progress ? (
       <button type="button" className={s.link} onClick={() => controller.current?.abort()}>
         {tr('停止', 'Stop')} {progress.completed} / {progress.total}
@@ -297,8 +312,11 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
       <button
         type="button"
         className={s.link}
-        disabled={!c.key || !ids.length}
-        onClick={() => request(ids)}
+        disabled={
+          !c.key ||
+          (!allowRetest && !ids.some((id) => !hasSuccessfulCheck(c, id, imageModelFor(c, id))))
+        }
+        onClick={() => request(ids, allowRetest)}
       >
         {tr('自动检测', 'Auto-detect')}
       </button>

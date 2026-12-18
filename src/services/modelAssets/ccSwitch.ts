@@ -150,8 +150,8 @@ function readRow(row: Record<string, string>): Asset | undefined {
     }
   })
   const catalog = [
-    ...parseListing({ models: config.models }, protocol),
-    ...parseListing({ data: entries }, protocol),
+    ...parseListing({ models: config.models }, protocol, 'file'),
+    ...parseListing({ data: entries }, protocol, 'file'),
   ]
   const models = unique(
     [primary, ...other, ...catalog.map((m) => m.id)]

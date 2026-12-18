@@ -1,0 +1,16 @@
+{
+  "name": "flow-mythos",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "chat.567890123.xyz", "custom_domain": true }
+  ],
+  "build": { "command": "pnpm build" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/*", "!/static/*"]
+  }
+}

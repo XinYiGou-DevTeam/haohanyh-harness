@@ -1,3 +1,5 @@
+import { readStorage, removeStorageKey, storageKey, writeStorage } from './storage.js'
+
 /**
  * Local API-key vault.
  *
@@ -8,8 +10,8 @@
  * export to another application.
  */
 
-export const vaultStorageKey = 'haohanyh:key-vault-v2'
-export const vaultPolicyKey = 'haohanyh:key-vault-policy'
+export const vaultStorageKey = storageKey('key-vault-v2')
+export const vaultPolicyKey = storageKey('key-vault-policy')
 export const vaultMinutes = ['5', '15', '30', '60', '240', '720', '0'] as const
 export type VaultPolicy = {
   minutes: (typeof vaultMinutes)[number]
@@ -19,7 +21,7 @@ export type VaultPolicy = {
 // Preferences never contain a session, key material or an unlock timestamp.
 export function readVaultPolicy(): VaultPolicy {
   try {
-    const value = JSON.parse(localStorage.getItem(vaultPolicyKey) ?? '{}')
+    const value = JSON.parse(readStorage(vaultPolicyKey) ?? '{}')
     return {
       minutes: vaultMinutes.find((minutes) => minutes === value.minutes) ?? '0',
       scope: value.scope === 'page' ? 'page' : 'browser',
@@ -131,7 +133,7 @@ function assertWebAuthn() {
 
 function readVault(): Vault | null {
   try {
-    const value = localStorage.getItem(vaultStorageKey)
+    const value = readStorage(vaultStorageKey)
     if (!value) {
       return null
     }
@@ -153,7 +155,9 @@ function readVault(): Vault | null {
 }
 
 function writeVault(vault: Vault) {
-  localStorage.setItem(vaultStorageKey, JSON.stringify(vault))
+  if (!writeStorage(vaultStorageKey, JSON.stringify(vault))) {
+    throw new Error('storage-unavailable')
+  }
 }
 
 async function deriveWrappingKey(prf: ArrayBuffer, salt: Uint8Array) {
@@ -342,7 +346,7 @@ export function shareKeyVault(salt: string, hydrate: (records: Record<string, st
   }
   let peer: BroadcastChannel
   try {
-    peer = new BroadcastChannel('haohanyh:vault-session:' + salt)
+    peer = new BroadcastChannel(storageKey('vault-session:' + salt))
   } catch {
     return
   }
@@ -555,11 +559,7 @@ export async function readKeyVaultRecords() {
 
 export function removeKeyVault() {
   lockKeyVault()
-  try {
-    localStorage.removeItem(vaultStorageKey)
-  } catch {
-    // Storage may be unavailable. The in-memory vault is still locked.
-  }
+  removeStorageKey(vaultStorageKey)
 }
 
 export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US') {

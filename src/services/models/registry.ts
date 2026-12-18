@@ -140,6 +140,16 @@ const deepseekEffort: Caps = {
 }
 const reasoning: Caps = { ...vision, ...effort(), outputTokenField: 'max_completion_tokens' }
 const adaptive: Caps = { ...vision, ...effort(), thinkingProtocol: 'anthropic-adaptive' }
+const miniMax: Omit<RecordEntry, 'ids'> = {
+  host: /^api\.minimax\.(io|com)$/,
+  protocols: ['openai'],
+  context: 1000000,
+  cap: {
+    ...vision,
+    outputTokenField: 'max_completion_tokens',
+    ...effort([...standard, 'ultra', 'max']),
+  },
+}
 type RecordEntry = {
   ids: string[]
   host: RegExp
@@ -249,7 +259,7 @@ const records: RecordEntry[] = [
     protocols: ['openai', 'responses'],
     ids: ['deepseek-flash', 'deepseek-v4-pro'],
     context: 1048576,
-    output: 384000,
+    output: 393216,
     cap: {
       ...deepseekEffort,
       supportsTools: true,
@@ -266,26 +276,27 @@ const records: RecordEntry[] = [
   {
     host: /^api\.z\.ai$/,
     protocols: ['openai'],
-    ids: ['glm-4.7', 'glm-5', 'glm-5.1', 'glm-5.2'],
+    ids: ['glm-4.7', 'glm-5', 'glm-5.1'],
+    cap: toggle,
+  },
+  {
+    host: /^api\.z\.ai$/,
+    protocols: ['openai'],
+    ids: ['glm-5.2'],
+    context: 1000000,
+    output: 128000,
     cap: toggle,
   },
   {
     host: /^api\.z\.ai$/,
     protocols: ['openai'],
     ids: ['glm-5.3-flash', 'glm-5.4'],
+    context: 1000000,
+    output: 128000,
     cap: { supportsThinking: true, thinkingProtocol: 'automatic' },
   },
-  {
-    host: /^api\.minimax\.(io|com)$/,
-    protocols: ['openai'],
-    ids: ['minimax-m4', 'minimax-m4-highspeed', 'minimax-m3.1-flash'],
-    context: 1000000,
-    cap: {
-      ...vision,
-      outputTokenField: 'max_completion_tokens',
-      ...effort([...standard, 'ultra', 'max']),
-    },
-  },
+  { ...miniMax, ids: ['minimax-m4', 'minimax-m4-highspeed'], output: 262144 },
+  { ...miniMax, ids: ['minimax-m3.1-flash'], output: 524288 },
   {
     host: /^dashscope(-intl)?\.aliyuncs\.com$/,
     protocols: ['openai'],
@@ -331,9 +342,11 @@ export function suggestedReasoning(
   return undefined
 }
 
+export const registeredModel = (key: string) => records.find((r) => r.ids.includes(key))
+
 export function lookup(id: string, baseUrl: string, protocol: ChatProtocol) {
   const key = id.toLowerCase().replace(/^models\//, '')
-  const entry = records.find((r) => r.ids.includes(key))
+  const entry = registeredModel(key)
   let host = ''
   try {
     host = new URL(baseUrl).hostname

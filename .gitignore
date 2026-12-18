@@ -5,6 +5,7 @@ node_modules/
 # 构建产物
 build/
 dist/
+.wrangler/
 *.tsbuildinfo
 
 # 测试与覆盖率产物

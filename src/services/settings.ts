@@ -2,6 +2,14 @@ import { resolveModel } from './models/capabilities.js'
 import { chatProtocolFor, type ModelInfo, type ThinkingFormat } from './models/detection.js'
 import { create } from 'zustand'
 import {
+  getStorageArea,
+  migrateLegacyStorage,
+  readStorage,
+  removeStorageKey,
+  storageKey,
+  writeStorage,
+} from './storage.js'
+import {
   hasKeyVault,
   readVaultPolicy,
   vaultPolicyKey,
@@ -179,67 +187,57 @@ export type ModelCapabilityOverride = {
 }
 
 const KEYS = {
-  apiKey: 'chat-demo:api-key',
-  baseUrl: 'chat-demo:base-url',
-  chatProtocol: 'chat-demo:chat-protocol',
-  chatModel: 'chat-demo:chat-model',
-  imageModel: 'chat-demo:image-model',
-  mode: 'chat-demo:mode',
-  imageCount: 'chat-demo:image-count',
-  imageSize: 'chat-demo:image-size',
-  imageFormat: 'chat-demo:image-format',
-  imageQuality: 'chat-demo:image-quality',
-  modelOverrides: 'chat-demo:model-overrides',
-  contextBudget: 'chat-demo:context-budget',
-  maxOutputTokens: 'chat-demo:max-output-tokens',
-  modelParameters: 'chat-demo:model-parameters-v1',
-  locale: 'chat-demo:locale',
-  location: 'chat-demo:location',
-  themePreference: 'chat-demo:theme-preference',
-  chatFontSize: 'chat-demo:chat-font-size',
-  chatFontFamily: 'chat-demo:chat-font-family',
-  codeFontFamily: 'chat-demo:code-font-family',
-  codeFontSize: 'chat-demo:code-font-size',
-  terminalFontFamily: 'chat-demo:terminal-font-family',
-  terminalFontSize: 'chat-demo:terminal-font-size',
-  transcriptView: 'chat-demo:transcript-view',
-  collapseTiming: 'chat-demo:collapse-timing',
-  foldedReplies: 'chat-demo:folded-replies',
-  thinking: 'chat-demo:thinking',
-  thinkingLevel: 'chat-demo:thinking-level',
-  thinkingBudget: 'chat-demo:thinking-budget',
-  search: 'chat-demo:search',
-  siderCollapsed: 'chat-demo:sider-collapsed',
-  saveKeysInBrowser: 'chat-demo:save-keys-in-browser',
+  apiKey: storageKey('api-key'),
+  baseUrl: storageKey('base-url'),
+  chatProtocol: storageKey('chat-protocol'),
+  chatModel: storageKey('chat-model'),
+  imageModel: storageKey('image-model'),
+  mode: storageKey('mode'),
+  imageCount: storageKey('image-count'),
+  imageSize: storageKey('image-size'),
+  imageFormat: storageKey('image-format'),
+  imageQuality: storageKey('image-quality'),
+  modelOverrides: storageKey('model-overrides'),
+  contextBudget: storageKey('context-budget'),
+  maxOutputTokens: storageKey('max-output-tokens'),
+  modelParameters: storageKey('model-parameters-v1'),
+  locale: storageKey('locale'),
+  location: storageKey('location'),
+  themePreference: storageKey('theme-preference'),
+  chatFontSize: storageKey('chat-font-size'),
+  chatFontFamily: storageKey('chat-font-family'),
+  codeFontFamily: storageKey('code-font-family'),
+  codeFontSize: storageKey('code-font-size'),
+  terminalFontFamily: storageKey('terminal-font-family'),
+  terminalFontSize: storageKey('terminal-font-size'),
+  transcriptView: storageKey('transcript-view'),
+  collapseTiming: storageKey('collapse-timing'),
+  foldedReplies: storageKey('folded-replies'),
+  thinking: storageKey('thinking'),
+  thinkingLevel: storageKey('thinking-level'),
+  thinkingBudget: storageKey('thinking-budget'),
+  search: storageKey('search'),
+  siderCollapsed: storageKey('sider-collapsed'),
+  saveKeysInBrowser: storageKey('save-keys-in-browser'),
   vaultPolicy: vaultPolicyKey,
 } as const
 
 export const DEFAULT_BASE_URL = ''
 
 const read = (key: string) => {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
+  return readStorage(key)
 }
 
 const write = (key: string, value: string | null) => {
-  try {
-    if (value === null) {
-      localStorage.removeItem(key)
-    } else {
-      localStorage.setItem(key, value)
-    }
-    return true
-  } catch {
-    // 存储不可用时只在内存中生效
-    return false
-  }
+  return writeStorage(key, value)
 }
 
+// This is intentionally repeated after imports are evaluated. It makes a
+// blocked or late-exposed Storage implementation retry migration on startup.
+migrateLegacyStorage()
+
 export const MAX_DETECTION_CONCURRENCY = 8
-const concurrencyKey = (id: string) => 'haohanyh:detection-concurrency:' + id
+const concurrencyKey = (id: string) => storageKey('detection-concurrency:' + id)
 
 export function detectionConcurrency(id: string) {
   const n = Number(read(concurrencyKey(id)))
@@ -285,7 +283,7 @@ const initialThemePreference = (): ThemePreference => {
 }
 
 // Remove the retired preference without touching unrelated data.
-write('chat-demo:tts-voice', null)
+write(storageKey('tts-voice'), null)
 
 const initialProtocol = (): ChatProtocol => {
   const p = read(KEYS.chatProtocol)
@@ -365,7 +363,7 @@ export const useSettings = create<Settings>(() => ({
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
   modelOverrides: readJson<Record<string, ModelCapabilityOverride>>(KEYS.modelOverrides, {}),
   contextBudget: clampInt(read(KEYS.contextBudget), 1024, 1000000, 32768),
-  maxOutputTokens: clampInt(read(KEYS.maxOutputTokens), 128, 200000, 4096),
+  maxOutputTokens: clampInt(read(KEYS.maxOutputTokens), 128, Number.MAX_SAFE_INTEGER, 4096),
   modelParameters: readJson<Record<string, Partial<ModelParameters>>>(KEYS.modelParameters, {}),
 }))
 
@@ -467,7 +465,7 @@ export function migrateProfiles(connections: Connection[], selected: string) {
     parameters = { ...s.modelParameters }
   const legacyKeys = new Set([...Object.keys(overrides), ...Object.keys(parameters)])
   const anchor = modelConfigKey(s.baseUrl, s.chatModel, s.chatProtocol)
-  if (!read('haohanyh:profiles-v2') && s.chatModel && !parameters[anchor]) {
+  if (!read(storageKey('profiles-v2')) && s.chatModel && !parameters[anchor]) {
     parameters[anchor] = {
       contextBudget: s.contextBudget,
       maxOutputTokens: s.maxOutputTokens,
@@ -533,7 +531,7 @@ export function migrateProfiles(connections: Connection[], selected: string) {
   }
   persist(KEYS.modelParameters, JSON.stringify(parameters))
   persist(KEYS.modelOverrides, JSON.stringify(overrides))
-  persist('haohanyh:profiles-v2', '1')
+  persist(storageKey('profiles-v2'), '1')
   useSettings.setState({ modelParameters: parameters, modelOverrides: overrides })
 }
 export const setBaseUrl = (value: string) => {
@@ -692,16 +690,12 @@ export const setVaultPolicy = (change: Partial<VaultPolicy>) => {
 
 /** Remove only this application's settings from the current origin. */
 export const clearLocalSettings = () => {
-  write('haohanyh:profiles-v2', null)
-  write('haohanyh:connections', null)
-  write(vaultStorageKey, null)
-  try {
-    sessionStorage.removeItem('haohanyh:connection-keys')
-  } catch {
-    // Session storage may be unavailable.
-  }
+  removeStorageKey(storageKey('profiles-v2'))
+  removeStorageKey(storageKey('connections'))
+  removeStorageKey(vaultStorageKey)
+  removeStorageKey(storageKey('connection-keys'), getStorageArea('session'))
   for (const key of Object.values(KEYS)) {
-    write(key, null)
+    removeStorageKey(key)
   }
 }
 
@@ -741,7 +735,7 @@ export const setMaxOutputTokens = (maxOutputTokens: number) => {
   if (!Number.isFinite(maxOutputTokens)) {
     return
   }
-  const value = Math.min(1000000, Math.max(128, Math.round(maxOutputTokens)))
+  const value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(128, Math.round(maxOutputTokens)))
   persist(KEYS.maxOutputTokens, String(value))
   updateModelParameters({ maxOutputTokens: value })
 }

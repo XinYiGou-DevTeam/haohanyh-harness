@@ -78,7 +78,7 @@ function ContextWindow({
 }) {
   const tr = useCopy()
   const presets = contextPresets(family)
-  // Keep the selected tier stable when the provider limits the usable input.
+  // Keep the selected tier stable when the local model limits reduce usable input.
   // Show existing custom budgets at the nearest stop without rewriting them.
   const value = target ?? effective
   const index = presets.reduce(
@@ -428,7 +428,7 @@ export function ModelCatalog({
               type="button"
               disabled={busy || !c.key || !!detection.progress}
               aria-label={tr('检测协议 ', 'Check protocol ') + id}
-              onClick={() => detection.request([id])}
+              onClick={() => detection.request([id], true)}
             >
               <ProtocolNote c={c} id={id} progress={detection.progress} />
             </button>

@@ -34,9 +34,17 @@ import {
   type ModelProtocol,
   type ModelCheck,
 } from './settings.js'
+import {
+  getStorageArea,
+  migrateLegacyStorage,
+  readStorage,
+  removeStorageKey,
+  storageKey,
+  writeStorage,
+} from './storage.js'
 
-const storage = 'haohanyh:connections'
-const sessionKeys = 'haohanyh:connection-keys'
+const storage = storageKey('connections')
+const sessionKeys = storageKey('connection-keys')
 export type Kind = 'chat' | 'image'
 export const isImageModel = (id: string) => identify(id).image
 
@@ -290,12 +298,27 @@ export function withDetection(c: Connection, results: ModelCheck[]) {
   const id = results[0].id
   const checks = [...results, ...(c.checks ?? []).filter((m) => m.id !== id)]
   const enabled = new Set(enabledModels(c))
-  if (results.some((m) => m.status === 'ok')) {
+  const passed = results.some((m) => m.status === 'ok')
+  if (passed) {
     enabled.add(id)
   } else {
     enabled.delete(id)
   }
-  return { ...c, checks, enabledModels: c.models.filter((model) => enabled.has(model)) }
+  // Keep the connection summary in sync with model checks. A successful model
+  // proves the credentials and route work, while an unsupported model should
+  // not overwrite an already established connection status.
+  const connectionError = results.find(
+    (m) => m.status !== 'ok' && m.status !== 'unavailable'
+  )?.status
+  const detectedStatus = passed ? 'ok' : (connectionError ?? 'unavailable')
+  const status = detectedStatus === 'unavailable' && c.status ? c.status : detectedStatus
+  return {
+    ...c,
+    checks,
+    enabledModels: c.models.filter((model) => enabled.has(model)),
+    ...(status ? { status } : {}),
+    ...(passed ? { error: undefined } : {}),
+  }
 }
 
 export function applyDetection(original: Connection, results: ModelCheck[]) {
@@ -483,11 +506,7 @@ function persistConnections(
     )
   let connectionStorageError: 'local' | 'session' | 'vault' | undefined
   if (saveKeysInBrowser) {
-    try {
-      sessionStorage.removeItem(sessionKeys)
-    } catch {
-      // Session storage is optional when the encrypted vault is enabled.
-    }
+    removeStorageKey(sessionKeys, getStorageArea('session'))
     // Model selections and usage checks in another tab must not rewrite the vault.
     const before = previous.filter((c) => !c.managed && c.key)
     const changed =
@@ -502,18 +521,12 @@ function persistConnections(
       connectionStorageError = 'vault'
     }
   } else {
-    try {
-      sessionStorage.removeItem(sessionKeys)
-    } catch {
-      // New temporary keys live in memory only.
-    }
+    removeStorageKey(sessionKeys, getStorageArea('session'))
   }
-  try {
-    localStorage.setItem(
-      storage,
-      JSON.stringify({ managed, removedManaged, custom, chatId, imageId, chatModel, imageModel })
-    )
-  } catch {
+  if (!writeStorage(
+    storage,
+    JSON.stringify({ managed, removedManaged, custom, chatId, imageId, chatModel, imageModel })
+  )) {
     connectionStorageError = 'local'
   }
   useSettings.setState({ connectionStorageError })
@@ -697,11 +710,7 @@ export async function setBrowserKeyStorage(enabled: boolean) {
     )
     await enableKeyVault(keys)
     setSaveKeysInBrowserState(true)
-    try {
-      sessionStorage.removeItem(sessionKeys)
-    } catch {
-      // Session storage is optional.
-    }
+    removeStorageKey(sessionKeys, getStorageArea('session'))
   } else {
     removeKeyVault()
     setSaveKeysInBrowserState(false)
@@ -715,6 +724,7 @@ export function selectModel(kind: Kind, id: string, model: string) {
   )
 }
 export async function initConnections() {
+  migrateLegacyStorage()
   const old = useSettings.getState()
   let saved: Partial<Selection> & {
     custom?: Connection[]
@@ -722,7 +732,7 @@ export async function initConnections() {
     removedManaged?: ManagedProfile[]
   } = {}
   try {
-    saved = JSON.parse(localStorage.getItem(storage) || '{}') ?? {}
+    saved = JSON.parse(readStorage(storage) || '{}') ?? {}
   } catch {
     /* no storage */
   }
@@ -753,13 +763,16 @@ export async function initConnections() {
   // plaintext sessionStorage copy. Persistent legacy keys are also held in
   // memory for this run and removed from localStorage below.
   try {
-    const keys = JSON.parse(sessionStorage.getItem(sessionKeys) || '{}') as Record<string, unknown>
+    const keys = JSON.parse(readStorage(sessionKeys, getStorageArea('session')) || '{}') as Record<
+      string,
+      unknown
+    >
     for (const [id, key] of Object.entries(keys)) {
       if (typeof key === 'string' && key !== '@local') {
         legacyKeys[id] ??= key
       }
     }
-    sessionStorage.removeItem(sessionKeys)
+    removeStorageKey(sessionKeys, getStorageArea('session'))
   } catch {
     // Session storage is optional.
   }

@@ -1,0 +1,297 @@
+import assert from 'node:assert/strict'
+import { webcrypto } from 'node:crypto'
+import { test } from 'node:test'
+import type { Connection, ModelCheck } from '../src/services/settings.ts'
+
+const storage = new Map<string, string>()
+let prfValue = new Uint8Array(32).fill(19)
+const credentials = {
+  create: async () => ({ rawId: new Uint8Array([1, 2, 3]).buffer }),
+  get: async () => ({
+    getClientExtensionResults: () => ({ prf: { results: { first: prfValue.buffer } } }),
+  }),
+}
+
+Object.defineProperties(globalThis, {
+  __API_ORIGIN__: { value: 'https://example.test', configurable: true },
+  __LOCAL_GATEWAY__: { value: false, configurable: true },
+  crypto: { value: webcrypto, configurable: true },
+  location: { value: { protocol: 'https:', hostname: 'example.test' }, configurable: true },
+  isSecureContext: { value: true, configurable: true },
+  navigator: { value: { credentials, language: 'en-US' }, configurable: true },
+  localStorage: {
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+    configurable: true,
+  },
+})
+
+const vault = await import('../src/services/keyVault.ts')
+const { enableKeyVault, hasKeyVault, lockKeyVault, readKeyVaultRecords, unlockKeyVault } = vault
+const { exportAssets, parseAssets } = await import('../src/services/modelAssets/index.ts')
+
+test('passkey PRF wraps an encrypted vault and its key remains exportable to desktop tools', async () => {
+  storage.clear()
+  await enableKeyVault({ demo: 'fixture-key-89d0' })
+  assert.equal(hasKeyVault(), true)
+  const saved = [...storage.values()].join('\n')
+  assert.doesNotMatch(saved, /fixture-key-89d0/)
+
+  lockKeyVault()
+  await unlockKeyVault()
+  const keys = await readKeyVaultRecords()
+  assert.deepEqual(keys, { demo: 'fixture-key-89d0' })
+
+  const connection = {
+    id: 'demo',
+    name: 'Demo',
+    baseUrl: 'https://api.example.test/v1',
+    protocol: 'openai' as const,
+    key: keys.demo,
+    models: ['gpt-5'],
+  }
+  const { blob } = await exportAssets('cc-switch', [connection], true)
+  const { assets } = await parseAssets(blob)
+  assert.equal(assets[0].key, 'fixture-key-89d0')
+
+  lockKeyVault()
+  prfValue = new Uint8Array(32).fill(20)
+  await assert.rejects(unlockKeyVault(), /passkey-unlock-failed/)
+})
+
+test(
+  'the same vault unlocks waiting and newly opened tabs with one verification',
+  {
+    timeout: 5000,
+  },
+  async (t) => {
+    storage.clear()
+    const keys = { demo: 'fixture-shared-key' }
+    const now = Date.now()
+    const clock = t.mock.method(Date, 'now', () => now)
+    storage.set(vault.vaultPolicyKey, JSON.stringify({ minutes: '5', scope: 'browser' }))
+    await enableKeyVault(keys)
+    lockKeyVault()
+    const get = t.mock.method(credentials, 'get')
+    const salt = vault.keyVaultInfo()!.salt
+    Object.defineProperties(globalThis, {
+      window: { value: globalThis, configurable: true },
+      top: { value: globalThis, configurable: true },
+    })
+    t.after(() => {
+      Reflect.deleteProperty(globalThis, 'window')
+      Reflect.deleteProperty(globalThis, 'top')
+      vault.removeKeyVault()
+    })
+    const close = vault.shareKeyVault(salt, () => {})!
+    t.after(close)
+
+    // Separate module instances keep independent sessions and share only storage and BroadcastChannel.
+    const openTab = async (id: string) => {
+      const url = new URL('../src/services/keyVault.ts', import.meta.url)
+      url.search = id
+      const tab: typeof vault = await import(url.href)
+      const hydrated = new Promise<Record<string, string>>((resolve) => {
+        t.after(tab.shareKeyVault(salt, resolve)!)
+      })
+      return { tab, hydrated }
+    }
+    const waiting = await openTab('waiting')
+    assert.equal(waiting.tab.isKeyVaultUnlocked(), false)
+    assert.equal(get.mock.callCount(), 0)
+    await unlockKeyVault()
+    assert.deepEqual(await waiting.hydrated, keys)
+    // The verified page can close. An already unlocked peer can still help a new tab.
+    close()
+    lockKeyVault()
+    clock.mock.mockImplementation(() => now + 4 * 60_000)
+    const late = await openTab('late')
+    assert.deepEqual(await late.hydrated, keys)
+    assert.equal(late.tab.keyVaultTimeLeft(), 60_000)
+    assert.deepEqual(await late.tab.readKeyVaultRecords(), keys)
+    assert.equal(get.mock.callCount(), 1)
+    assert.doesNotMatch([...storage.values()].join(''), /fixture-shared-key/)
+
+    clock.mock.mockImplementation(() => now + 5 * 60_000)
+    assert.equal(late.tab.isKeyVaultUnlocked(), false)
+    await assert.rejects(late.tab.readKeyVaultRecords(), /passkey-locked/)
+    await assert.rejects(late.tab.saveKeyVaultRecords(keys), /passkey-locked/)
+    storage.set(vault.vaultPolicyKey, JSON.stringify({ minutes: '5', scope: 'page' }))
+    assert.equal(
+      vault.shareKeyVault(salt, () => {}),
+      undefined
+    )
+
+    vault.removeKeyVault()
+    await enableKeyVault({ demo: 'replacement-key' })
+    assert.equal(late.tab.isKeyVaultUnlocked(), false)
+    await assert.rejects(late.tab.saveKeyVaultRecords(keys), /passkey-locked/)
+    assert.deepEqual(await readKeyVaultRecords(), { demo: 'replacement-key' })
+  }
+)
+
+test('removing a vault invalidates an in-flight passkey request', async () => {
+  storage.clear()
+  await enableKeyVault({ demo: 'fixture-key' })
+  lockKeyVault()
+  const unlock = unlockKeyVault()
+  vault.removeKeyVault()
+  await assert.rejects(unlock, /passkey-/)
+  assert.equal(vault.isKeyVaultUnlocked(), false)
+  assert.equal(hasKeyVault(), false)
+})
+
+test('vault policy changes apply immediately without verification and expiry clears runtime keys', async (t) => {
+  const { useSettings, setVaultPolicy, clearLocalSettings } =
+    await import('../src/services/settings.ts')
+  const { bindBrowserKeySession, setBrowserKeyStorage, updateConnections, unlockBrowserKeys } =
+    await import('../src/services/connections.ts')
+  const initial = useSettings.getState()
+  storage.clear()
+  const now = Date.now()
+  const clock = t.mock.method(Date, 'now', () => now)
+  const events = Object.assign(new EventTarget(), { setTimeout, clearTimeout })
+  Object.defineProperty(globalThis, 'window', { value: events, configurable: true })
+  const unbind = bindBrowserKeySession()
+  t.after(() => {
+    unbind()
+    Reflect.deleteProperty(globalThis, 'window')
+    vault.removeKeyVault()
+    useSettings.setState(initial, true)
+    storage.clear()
+  })
+  const provider: Connection = {
+    id: 'custom',
+    name: 'Demo',
+    baseUrl: 'https://api.example.test/v1',
+    key: 'fixture-secret',
+    protocol: 'openai',
+    models: ['gpt-5', 'gpt-image-1'],
+  }
+  const managed = { ...provider, id: 'local', managed: true, key: '@local' }
+  updateConnections([provider, managed])
+  await setBrowserKeyStorage(true)
+  const encrypted = storage.get(vault.vaultStorageKey)
+  const verify = t.mock.method(credentials, 'get')
+  assert.deepEqual(vault.readVaultPolicy(), { minutes: '0', scope: 'browser' })
+  setVaultPolicy({ minutes: '30', scope: 'page' })
+  clock.mock.mockImplementation(() => now + 10 * 60_000)
+  assert.equal(vault.keyVaultTimeLeft(), 20 * 60_000)
+  assert.equal(useSettings.getState().apiKey, provider.key)
+  assert.equal(useSettings.getState().imageKey, provider.key)
+  setVaultPolicy({ minutes: '5' })
+  const locked = useSettings.getState()
+  assert.deepEqual(locked.lockedKeyIds, new Set(['custom']))
+  assert.equal(locked.apiKey, '')
+  assert.equal(locked.imageKey, '')
+  assert.equal(locked.connections[0].key, '')
+  assert.equal(locked.connections[1].key, '@local')
+  assert.equal(updateConnections([provider, managed]), false)
+  setVaultPolicy({ minutes: '15' })
+  assert.equal(vault.isKeyVaultUnlocked(), false)
+  assert.deepEqual(vault.readVaultPolicy(), { minutes: '15', scope: 'page' })
+  assert.equal(storage.get(vault.vaultStorageKey), encrypted)
+  assert.equal(verify.mock.callCount(), 0)
+  const { fetchProvider } = await import('../src/services/api/transport.ts')
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: ['gpt-5'] }))
+  await unlockBrowserKeys()
+  assert.equal(useSettings.getState().apiKey, provider.key)
+  clock.mock.mockImplementation(() => now + 25 * 60_000)
+  const calls = fetch.mock.callCount()
+  await assert.rejects(fetchProvider(provider.baseUrl, '/models', {}), /passkey/)
+  assert.equal(fetch.mock.callCount(), calls)
+  events.dispatchEvent(new Event('focus'))
+  assert.equal(useSettings.getState().apiKey, '')
+  assert.ok(useSettings.getState().lockedKeyIds)
+  await unlockBrowserKeys()
+  events.dispatchEvent(new Event('pagehide'))
+  events.dispatchEvent(new Event('pageshow'))
+  assert.equal(useSettings.getState().apiKey, '')
+  assert.ok(useSettings.getState().lockedKeyIds)
+  assert.equal(storage.get(vault.vaultStorageKey), encrypted)
+  clearLocalSettings()
+  assert.equal(storage.has(vault.vaultPolicyKey), false)
+})
+
+test('unlock checks only restored keys and keeps the saved model tests and selection', async (t) => {
+  const { useSettings } = await import('../src/services/settings.ts')
+  const { initConnections, unlockBrowserKeys, updateConnections, setBrowserKeyStorage } =
+    await import('../src/services/connections.ts')
+  const initial = useSettings.getState()
+  storage.clear()
+  t.after(() => {
+    vault.removeKeyVault()
+    useSettings.setState(initial, true)
+    storage.clear()
+  })
+  const checks: ModelCheck[] = [
+    { id: 'a', protocol: 'openai', status: 'unavailable', httpStatus: 404, time: 10 },
+    { id: 'a', protocol: 'responses', status: 'ok', time: 11 },
+    { id: 'b', protocol: 'openai', status: 'limited', httpStatus: 429, time: 12 },
+  ]
+  const provider: Connection = {
+    id: 'one',
+    name: 'Demo',
+    baseUrl: 'https://api.example.test/v1',
+    key: 'fixture-one',
+    protocol: 'openai',
+    models: ['a', 'b'],
+    enabledModels: ['a'],
+    checks,
+  }
+  updateConnections([
+    provider,
+    { ...provider, id: 'two', key: 'fixture-two' },
+    { ...provider, id: 'missing', key: '' },
+  ])
+  await setBrowserKeyStorage(true)
+  lockKeyVault()
+  useSettings.setState({ ...initial, saveKeysInBrowser: true }, true)
+  const calls: string[] = []
+  const pending = Promise.withResolvers<Response>()
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/_hm/profiles') {
+      return Response.json([])
+    }
+    const auth = new Headers(init.headers).get('authorization')
+    calls.push([init.method ?? 'GET', url, auth].join(' '))
+    return auth === 'Bearer fixture-one'
+      ? pending.promise
+      : Response.json({ error: { message: 'Denied fixture-two' } }, { status: 401 })
+  })
+  await initConnections()
+  assert.equal(useSettings.getState().apiKey, '')
+  assert.deepEqual(useSettings.getState().lockedKeyIds, new Set(['one', 'two']))
+  assert.deepEqual(calls, [])
+  await unlockBrowserKeys()
+  assert.equal(useSettings.getState().lockedKeyIds, undefined)
+  assert.equal(useSettings.getState().apiKey, 'fixture-one')
+  assert.equal(useSettings.getState().chatProtocol, 'responses')
+  assert.ok(useSettings.getState().connections[0].unlockProbe)
+  assert.deepEqual(useSettings.getState().connections[0].checks, checks)
+  pending.resolve(Response.json({ data: ['other-model'] }))
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  // Re-verifying an already open vault for export must not issue more requests.
+  await unlockBrowserKeys()
+  assert.deepEqual(calls, [
+    'GET https://api.example.test/v1/models Bearer fixture-one',
+    'GET https://api.example.test/v1/models Bearer fixture-two',
+  ])
+  const [one, two, missing] = useSettings.getState().connections
+  assert.equal(one.status, 'ok')
+  assert.equal(one.unlockProbe, undefined)
+  assert.deepEqual(one.models, provider.models)
+  assert.deepEqual(one.enabledModels, ['a'])
+  assert.deepEqual(one.checks, checks)
+  assert.equal(two.status, 'invalid')
+  assert.equal(two.error, 'Denied ***')
+  assert.deepEqual(two.checks, checks)
+  assert.equal(missing.status, 'unconfigured')
+  const saved = JSON.parse(storage.get('haohanyh-harness:connections')!)
+  assert.deepEqual(saved.custom[0].checks, checks)
+  assert.deepEqual(saved.custom[2].checks, checks)
+  assert.doesNotMatch([...storage.values()].join(''), /fixture-one|fixture-two|unlockProbe/)
+})

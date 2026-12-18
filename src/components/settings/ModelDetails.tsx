@@ -45,7 +45,12 @@ export function ModelDetails({
     [message, setMessage] = useState('')
   const current = resolveModel(c, model, manual, params),
     auto = resolveModel(c, model)
-  const { entry, info, gateway, cap, image, levels, parameters } = current
+  const { limits, info, cap, image, levels, parameters, availableInput } = current
+  const limitFields = [
+    ['contextWindow', tr('自定义上下文上限', 'Context limit'), limits?.context],
+    ['maxInputTokens', tr('自定义输入上限', 'Input limit'), limits?.input],
+    ['maxOutputTokens', tr('自定义输出上限', 'Output limit'), limits?.output],
+  ] as const
   const presets = contextPresets(current.family)
   const fixedProtocol =
     auto.origin('thinkingProtocol') === 'recommended' ? undefined : auto.cap.thinkingProtocol
@@ -90,11 +95,11 @@ export function ModelDetails({
       return false
     }
     if (
-      [manual.contextWindow, manual.maxOutputTokens].some(
-        (n) => n !== undefined && (!Number.isSafeInteger(n) || n < 1)
-      ) ||
-      (manual.contextWindow && manual.contextWindow > (auto.cap.contextWindow ?? Infinity)) ||
-      (manual.maxOutputTokens && manual.maxOutputTokens > (auto.cap.maxOutputTokens ?? Infinity))
+      !image &&
+      limitFields.some(([k, , max]) => {
+        const n = manual[k]
+        return n !== undefined && (!Number.isSafeInteger(n) || n < 1 || n > (max ?? Infinity))
+      })
     ) {
       setMessage(
         tr(
@@ -149,7 +154,12 @@ export function ModelDetails({
         }}
       />
       <small>
-        {params[k] != null ? custom : recommended} · {tr('有效', 'Effective')} {parameters[k]}
+        {params[k] != null
+          ? custom
+          : k === 'maxOutputTokens' && !cap.maxOutputTokens
+            ? tr('默认预算', 'Default budget')
+            : recommended}{' '}
+        · {tr('有效', 'Effective')} {parameters[k]}
       </small>
     </label>
   )
@@ -192,30 +202,42 @@ export function ModelDetails({
       {detection.feedback}
       <div className={s.head}>
         <ProtocolNote c={c} id={model} progress={detection.progress} full />
-        {detection.control(busy || current.image !== imageModelFor(c, model) ? [] : [model])}
+        {detection.control(busy || current.image !== imageModelFor(c, model) ? [] : [model], true)}
       </div>
       {!image && (
         <>
           <div className={s.facts}>
-            <span>{tr('原生上下文 / 输出', 'Native context / output')}</span>
+            <span>{tr('内置上下文窗口', 'Built-in context window')}</span>
+            <b>{limits?.context ?? unknown}</b>
+            <span>{tr('独立输入上限', 'Separate input limit')}</span>
             <b>
-              {entry?.context ?? unknown} / {entry?.output ?? unknown}
+              {limits?.input ?? (limits?.context ? tr('按窗口计算', 'Based on window') : unknown)}
             </b>
-            <span>{tr('网关上下文 / 输出', 'Gateway context / output')}</span>
+            <span>
+              {limits?.reference
+                ? tr('内置参考输出上限', 'Reference output limit')
+                : tr('内置输出上限', 'Built-in output limit')}
+            </span>
+            <b title={limits?.id}>{limits?.output ?? unknown}</b>
+            <span>{tr('当前可用输入', 'Available input')}</span>
+            <b>{availableInput ?? unknown}</b>
+            <span>{tr('输出设置来源', 'Output setting source')}</span>
             <b>
-              {gateway.contextWindow ?? unknown} / {gateway.maxOutputTokens ?? unknown}
+              {params.maxOutputTokens != null || manual.maxOutputTokens != null
+                ? custom
+                : limits?.reference
+                  ? tr('本地参考表', 'Local reference')
+                  : limits?.output
+                    ? tr('内置型号规格', 'Built-in model specs')
+                    : tr('默认预算', 'Default budget')}
             </b>
-            {(entry?.input || gateway.maxInputTokens) && (
-              <>
-                <span>{tr('原生 / 网关输入上限', 'Native / gateway input')}</span>
-                <b>
-                  {entry?.input ?? unknown} / {gateway.maxInputTokens ?? unknown}
-                </b>
-              </>
-            )}
-            <span>{tr('能力来源', 'Source')}</span>
-            <b>{sources[current.source]}</b>
           </div>
+          <small>
+            {tr(
+              '长度按本地模型表匹配。已知窗口会预留本次输出和 5% 余量，实际输入还受所选预算限制。',
+              'Limits come from the local model table. A known window reserves the output and a 5% margin. Your input budget also applies.'
+            )}
+          </small>
           <div className={s.grid}>
             <label>
               {tr('上下文预算', 'Context budget')}
@@ -243,7 +265,26 @@ export function ModelDetails({
                 {tr('有效输入', 'Effective input')} · {parameters.contextBudget}
               </small>
             </label>
-            {numeric('maxOutputTokens', tr('最大输出 Token', 'Max output tokens'))}
+            <div>
+              {numeric('maxOutputTokens', tr('最大输出 Token', 'Max output tokens'))}
+              {(params.maxOutputTokens != null || manual.maxOutputTokens != null) && (
+                <button
+                  type="button"
+                  className={s.link}
+                  onClick={() => {
+                    const nextParams = { ...params },
+                      nextManual = { ...manual }
+                    delete nextParams.maxOutputTokens
+                    delete nextManual.maxOutputTokens
+                    setParams(nextParams)
+                    setManual(nextManual)
+                    setMessage('')
+                  }}
+                >
+                  {tr('恢复自动输出', 'Restore automatic output')}
+                </button>
+              )}
+            </div>
             {levels.length > 1 && (
               <label>
                 {cap.supportsThinkingBudget || levels.includes('on')
@@ -299,19 +340,21 @@ export function ModelDetails({
           {!image && (
             <>
               <div className={s.grid}>
-                {(['contextWindow', 'maxOutputTokens'] as const).map((k) => (
+                {limitFields.map(([k, label, max]) => (
                   <label key={k}>
-                    {k === 'contextWindow'
-                      ? tr('自定义上下文上限', 'Context limit')
-                      : tr('自定义输出上限', 'Output limit')}
+                    {label}
                     <input
                       type="number"
                       min={1}
                       value={manual[k] ?? ''}
-                      placeholder={String(auto.cap[k] ?? unknown)}
-                      onChange={(e) =>
-                        setManual({ ...manual, [k]: Number(e.target.value) || undefined })
-                      }
+                      placeholder={String(max ?? unknown)}
+                      onChange={(e) => {
+                        setMessage('')
+                        setManual({
+                          ...manual,
+                          [k]: e.target.value ? Number(e.target.value) : undefined,
+                        })
+                      }}
                     />
                   </label>
                 ))}
