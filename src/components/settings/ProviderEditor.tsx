@@ -10,6 +10,7 @@ import {
 } from '../../services/connections.js'
 import { presets, protocols } from '../../services/models/registry.js'
 import { useSettings, type ChatProtocol, type Connection } from '../../services/settings.js'
+import { isToumingrenBase } from '../../services/api/providerUrl.js'
 import { Button } from '../base/Button.js'
 import { ModelLabel } from '../base/ModelLabel.js'
 import { ModelSelection } from './ModelSelection.js'
@@ -19,11 +20,13 @@ import s from './Providers.module.css'
 export function ProviderEditor({ item, close }: { item: Connection; close: () => void }) {
   const tr = useCopy(),
     customProxy = useSettings((state) => state.customProxy),
+    deploymentProxy = useSettings((state) => state.deploymentProxy),
     existing = useSettings((state) => state.connections.some((c) => c.id === item.id))
   const [draft, set] = useState(item),
     [key, setKey] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
+  const toumingrenProxy = deploymentProxy && isToumingrenBase(draft.baseUrl)
   const [preview, setPreview] = useState<Connection>()
   const [picking, setPicking] = useState<Connection>()
   const active = useRef(true)
@@ -273,6 +276,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
               >
                 {Object.entries(protocols)
                   .filter(([p]) => !item.managed || p !== 'gemini' || item.protocol === 'gemini')
+                  .filter(([p]) => !toumingrenProxy || p === 'openai' || p === 'responses')
                   .map(([p, name]) => (
                     <option key={p} value={p}>
                       {name}
@@ -300,7 +304,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
                 {tr('uiAHostAloneDefaults')}
               </small>
               <small>
-                {customProxy
+                {customProxy || toumingrenProxy
                   ? tr('uiTheCurrentServiceForwards')
                   : tr('uiDirectBrowserAccessRequires')}
               </small>

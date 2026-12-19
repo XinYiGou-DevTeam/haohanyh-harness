@@ -32,15 +32,16 @@ const {
   addModelAlias,
   choices,
   defaultModel,
+  initConnections,
   enabledModels,
   sortedModelIds,
   discover,
   testModel,
   selectModel,
   updateConnections,
-  initConnections,
   classifyError,
 } = await import('../src/services/connections.ts')
+const { fetchProvider } = await import('../src/services/api/transport.ts')
 const { buildChatCompletionBody, streamChat } = await import('../src/services/api/openai.ts')
 const { alternateBody } = await import('../src/services/api/alternate.ts')
 const { streamMessage } = await import('../src/services/api/client.ts')
@@ -61,6 +62,50 @@ test('Toumingren preset targets its OpenAI-compatible v1 endpoint', () => {
     'https://api.toumingren.xyz/v1',
     'openai',
   ])
+})
+test('deployment Worker enables proxy routing only for the Toumingren endpoint', async (t) => {
+  const originalFetch = globalThis.fetch
+  const originalLocation = globalThis.location
+  const originalSettings = useSettings.getState()
+  const originalSaved = new Map(saved)
+  const originalSession = new Map(session)
+  t.after(() => {
+    globalThis.fetch = originalFetch
+    Object.defineProperty(globalThis, 'location', { value: originalLocation, configurable: true })
+    useSettings.setState(originalSettings, true)
+    saved.clear()
+    for (const [key, value] of originalSaved) saved.set(key, value)
+    session.clear()
+    for (const [key, value] of originalSession) session.set(key, value)
+  })
+  Object.defineProperty(globalThis, 'location', {
+    value: { protocol: 'https:', hostname: 'chat.567890123.xyz' },
+    configurable: true,
+  })
+  useSettings.setState({ customProxy: false, deploymentProxy: false })
+  globalThis.fetch = async (input, init) => {
+    if (input === '/_hm/profiles') {
+      return new Response('[]', {
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Haohanyh-Proxy': '1',
+          'X-Haohanyh-Proxy-Mode': 'toumingren',
+        },
+      })
+    }
+    assert.equal(input, '/_hm/custom/models')
+    assert.equal(new Headers(init?.headers).get('X-Haohanyh-Base'), 'https://api.toumingren.xyz/v1')
+    assert.equal(init?.mode, 'same-origin')
+    return new Response(null, { status: 204 })
+  }
+  await initConnections()
+  const proxied = await fetchProvider(
+    'https://api.toumingren.xyz/v1',
+    '/models',
+    { headers: { Authorization: 'Bearer fixture-key' } }
+  )
+  assert.equal(proxied.status, 204)
+  assert.equal(useSettings.getState().deploymentProxy, true)
 })
 for (const [id, family] of Object.entries({
   'Studio/Claude-Sonnet-4-6-20260501': 'Claude',

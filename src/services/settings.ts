@@ -101,6 +101,8 @@ export type Settings = {
   /** Present while the browser vault is locked. Only connection IDs, never secrets. */
   lockedKeyIds?: ReadonlySet<string>
   customProxy: boolean
+  /** The same-origin deployment Worker forwards the Toumingren endpoint only. */
+  deploymentProxy: boolean
   connections: Connection[]
   removedManaged: ManagedProfile[]
   chatId: string
@@ -307,6 +309,7 @@ write(KEYS.apiKey, null)
 // Local builds must never send keys directly, even before /profiles responds or if it fails.
 export const useSettings = create<Settings>(() => ({
   customProxy: typeof __LOCAL_GATEWAY__ !== 'undefined' && __LOCAL_GATEWAY__,
+  deploymentProxy: false,
   saveKeysInBrowser: browserKeyStorageEnabled(),
   vaultPolicy: readVaultPolicy(),
   connections: [],

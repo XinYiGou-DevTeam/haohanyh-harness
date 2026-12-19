@@ -1,7 +1,7 @@
 import { useSettings } from '../settings.js'
 import { isKeyVaultUnlocked, keyVaultErrorMessage } from '../keyVault.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
-import { providerBaseUrl } from './providerUrl.js'
+import { isToumingrenBase, providerBaseUrl } from './providerUrl.js'
 
 // Keep the original provider URL for model settings, history and credential scoping.
 // Route only at the network boundary. Never replay a failed POST via another transport.
@@ -12,12 +12,13 @@ export async function fetchProvider(
 ): Promise<Response> {
   if (!base) {throw new Error(translateCurrentMessage('uiErrorProviderAddressRequired'))}
   const managed = base.startsWith('/_hm/')
-  const { customProxy, locale, saveKeysInBrowser } = useSettings.getState()
+  const { customProxy, deploymentProxy, locale, saveKeysInBrowser } = useSettings.getState()
   // Queued requests may outlive the unlock, even before a background timer runs.
   if (!managed && saveKeysInBrowser && !isKeyVaultUnlocked()) {
     throw new Error(keyVaultErrorMessage(new Error('passkey-locked'), locale))
   }
-  if (!managed && !customProxy) {
+  const deploymentRoute = deploymentProxy && isToumingrenBase(base)
+  if (!managed && !customProxy && !deploymentRoute) {
     return fetch(base + path, { ...init, redirect: 'error' })
   }
   const headers = new Headers(init.headers)

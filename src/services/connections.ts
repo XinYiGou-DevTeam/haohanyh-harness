@@ -726,6 +726,7 @@ export function selectModel(kind: Kind, id: string, model: string) {
 }
 export async function initConnections() {
   migrateLegacyStorage()
+  useSettings.setState({ deploymentProxy: false })
   const old = useSettings.getState()
   let saved: Partial<Selection> & {
     custom?: Connection[]
@@ -838,13 +839,15 @@ export async function initConnections() {
       if (!response.ok || !Array.isArray(profiles)) {
         throw new Error('Profiles unavailable')
       }
-      // A static build can opt into a detected gateway. Never downgrade a local build.
-      if (
-        location.protocol === 'http:' &&
-        isLoopback(location.hostname) &&
-        response.headers.get('X-Haohanyh-Proxy') === '1'
-      ) {
-        useSettings.setState({ customProxy: true })
+      // Static deployments may advertise an endpoint-specific same-origin Worker proxy.
+      // The local build has its own broader proxy and must not be downgraded.
+      if (response.headers.get('X-Haohanyh-Proxy') === '1') {
+        const mode = response.headers.get('X-Haohanyh-Proxy-Mode')
+        if (mode === 'toumingren') {
+          useSettings.setState({ deploymentProxy: true })
+        } else if (location.protocol === 'http:' && isLoopback(location.hostname)) {
+          useSettings.setState({ customProxy: true })
+        }
       }
       const revisions = JSON.parse(response.headers.get('X-Profile-Revisions') || '{}') as Record<
         string,

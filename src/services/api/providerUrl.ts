@@ -17,3 +17,13 @@ export function providerBaseUrl(input: string): URL {
   }
   return url
 }
+
+/** The deployment Worker currently forwards only the Toumingren OpenAI-compatible endpoint. */
+export function isToumingrenBase(input: string): boolean {
+  try {
+    const url = providerBaseUrl(input)
+    return url.origin === 'https://api.toumingren.xyz' && url.pathname.replace(/\/+$/, '') === '/v1'
+  } catch {
+    return false
+  }
+}
