@@ -112,3 +112,21 @@ test('deployment proxy rejects other hosts, unknown paths, and cross-origin call
   assert.equal(noFetchMetadata.status, 403)
   assert.equal(calls, 0)
 })
+
+test('deployment proxy handles upstream redirects without following them', async (t) => {
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  let redirectMode: RequestRedirect | undefined
+  globalThis.fetch = async (_input, init) => {
+    redirectMode = init?.redirect
+    return new Response(null, { status: 302, headers: { location: 'https://attacker.example/' } })
+  }
+
+  const response = await worker.fetch(request('/_hm/custom/models'), {
+    ASSETS: { fetch: async () => new Response('not used') },
+  } as never)
+
+  assert.equal(redirectMode, 'manual')
+  assert.equal(response.status, 502)
+  assert.equal(response.headers.get('location'), null)
+})
