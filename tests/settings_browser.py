@@ -178,7 +178,10 @@ def check(browser, en):
         panel.get_by_text(t('需补填密钥','Key required'),exact=True).wait_for()
         demo_card = panel.locator('div[class*=card]').filter(has_text='Demo')
         demo_card.get_by_role('button',name=t('编辑','Edit'),exact=True).click()
-        page.locator('input[type=password]').fill('dummy-local-fixture')
+        api_key = page.get_by_label('API Key', exact=True)
+        assert api_key.get_attribute('type') == 'password'
+        assert api_key.get_attribute('autocomplete') == 'off'
+        api_key.fill('dummy-local-fixture')
         btn(t('保存','Save')).click()
         demo_card.get_by_role('button',name=t('刷新','Refresh'),exact=True).wait_for()
         panel.locator('summary').last.click()

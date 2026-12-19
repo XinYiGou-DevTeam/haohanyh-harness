@@ -319,8 +319,12 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
               <label>
                 API Key
                 <input
+                  name="apiKey"
                   type="password"
-                  autoComplete="new-password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   value={key}
                   placeholder={
                     item.key
