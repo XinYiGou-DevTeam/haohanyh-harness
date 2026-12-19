@@ -32,6 +32,8 @@ pnpm-debug.log*
 # 本地测试
 tests/
 tests/*
+!tests/
+!tests/edge_gateway.test.ts
 
 # Python 缓存与虚拟环境
 __pycache__/

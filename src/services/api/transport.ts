@@ -25,21 +25,42 @@ export async function fetchProvider(
     headers.set('X-Haohanyh-Base', providerBaseUrl(base).href)
   }
   try {
-    return await fetch((managed ? base : '/_hm/custom') + path, {
+    const response = await fetch((managed ? base : '/_hm/custom') + path, {
       ...init,
       headers,
-      credentials: 'omit',
+      credentials: 'same-origin',
       mode: 'same-origin',
-      redirect: 'error',
+      redirect: 'manual',
     })
+    if (
+      !managed &&
+      (response.headers.get('X-Haohanyh-Access') === 'required' ||
+        response.type === 'opaqueredirect' ||
+        (response.status >= 300 && response.status < 400))
+    ) {
+      location.assign('/_hm/custom/auth')
+      throw new Error(
+        locale === 'zh-CN'
+          ? '请先登录本站访问策略，再重试模型请求。'
+          : 'Sign in to the site access policy, then retry the model request.'
+      )
+    }
+    return response
   } catch (error) {
     if (init.signal?.aborted) {
       throw error
     }
+    if (
+      error instanceof Error &&
+      (error.message.includes('Sign in to the site access policy') ||
+        error.message.includes('请先登录本站访问策略'))
+    ) {
+      throw error
+    }
     throw new Error(
       locale === 'zh-CN'
-        ? '无法连接本机 Node.js 服务，请检查 pnpm start 是否正在运行。'
-        : 'Cannot reach the local Node.js server. Check that pnpm start is running.',
+        ? '无法连接 API 中转服务，请检查本机服务、Worker 部署和访问验证。'
+        : 'Cannot reach the API relay. Check the local service, Worker deployment and access policy.',
       { cause: error }
     )
   }
