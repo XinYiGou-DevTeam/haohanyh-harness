@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFile, readdir } from 'node:fs/promises'
-import { identify, isNovelAI } from '../src/services/models/registry.ts'
+import { identify, isNovelAI, presets } from '../src/services/models/registry.ts'
 import { parseListing } from '../src/services/models/detection.ts'
 import { resolveModel } from '../src/services/models/capabilities.ts'
 import { openRouter, siliconFlow } from '../src/services/models/modelLimits.generated.ts'
@@ -54,6 +54,13 @@ const connection = (
   protocol,
   key: 'fixture-only',
   models: ['gpt-5'],
+})
+test('Toumingren preset targets its OpenAI-compatible v1 endpoint', () => {
+  assert.deepEqual(presets.find(([name]) => name === '透明人中转站'), [
+    '透明人中转站',
+    'https://api.toumingren.xyz/v1',
+    'openai',
+  ])
 })
 for (const [id, family] of Object.entries({
   'Studio/Claude-Sonnet-4-6-20260501': 'Claude',

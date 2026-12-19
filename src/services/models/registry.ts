@@ -116,6 +116,7 @@ export const protocols: Record<ChatProtocol, string> = {
   gemini: 'Gemini GenerateContent',
 }
 export const presets: Array<[string, string, ChatProtocol]> = [
+  ['透明人中转站', 'https://api.toumingren.xyz/v1', 'openai'],
   ['DeepSeek', 'https://api.deepseek.com/v1', 'openai'],
   ['OpenAI', 'https://api.openai.com/v1', 'responses'],
   ['Anthropic', 'https://api.anthropic.com/v1', 'anthropic'],
