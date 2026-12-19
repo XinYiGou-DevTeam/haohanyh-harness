@@ -21,6 +21,7 @@ import {
   importHistory,
 } from '../../services/chat/backup.js'
 import { useCopy } from './providerCopy.js'
+import { translate } from '../../i18n/index.js'
 import { Connections } from './Connections.js'
 import { ModelAssetActions } from './ModelAssetActions.js'
 import { useChatStore } from '../../services/chat/store.js'
@@ -29,7 +30,6 @@ import {
   CODE_FONT_SIZE,
   CHAT_FONT_SIZE,
   TERMINAL_FONT_SIZE,
-  isChineseBrowser,
   clearLocalSettings,
   setChatFontFamily,
   setChatFontSize,
@@ -90,7 +90,6 @@ const SettingsContent = ({
   // 打开时按调用方指定的分组选中，之后在弹窗内切换
   const [section, setSection] = useState(() => useSettingsDialog.getState().section)
   const historyDelete = useHistoryDelete()
-  const tr = useCopy()
   const replacingHistory = useChatStore((state) => state.importingHistory)
   const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
   return (
@@ -150,11 +149,8 @@ const SettingsContent = ({
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />
               <SettingCell
-                label={tr('模型与 API 资产', 'Model & API assets')}
-                description={tr(
-                  '迁移提供商、模型目录和密钥，支持本站 JSON、CC Switch SQL 和 Magpie 备份。',
-                  'Transfer providers, models and API keys using native JSON, CC Switch SQL or a Magpie backup.'
-                )}
+                label={translate('uiModelAPIAssets')}
+                description={translate('uiTransferProvidersModelsAnd')}
                 status={null}
                 action={<ModelAssetActions disabled={historyBusy} />}
               />
@@ -208,16 +204,13 @@ const BrowserKeyStorageSetting = () => {
   return (
     <>
       <SettingCell
-        label={tr('浏览器密钥保存', 'Save keys in this browser')}
+        label={tr('uiSaveKeysInThis')}
         description={
           error ||
           tr(
             enabled
-              ? 'API Key 加密保存在此浏览器，导出时需再次验证。请妥善保管 Passkey，丢失后将无法解锁。关闭此开关会删除已保存的密钥。'
-              : '关闭时只在当前标签页使用 API Key。打开后会使用 Passkey 加密保存，浏览器不会保存明文密钥。',
-            enabled
-              ? 'API keys are encrypted in this browser. Export requires another verification. Keep your passkey to retain access. Turning this off deletes the saved keys.'
-              : 'When disabled, API keys stay in the current tab. When enabled, a passkey protects encrypted browser storage and plaintext keys are not saved.'
+              ? 'uiKeysAreEncryptedInBrowser'
+              : 'uiKeysStayInCurrentTab'
           )
         }
         status={null}
@@ -237,15 +230,15 @@ const BrowserKeyStorageSetting = () => {
                 }}
               >
                 {busy
-                  ? tr('验证中…', 'Verifying…')
-                  : tr('使用 Passkey 解锁', 'Unlock with passkey')}
+                  ? tr('uiVerifying')
+                  : tr('uiUnlockWithPasskey')}
               </Button>
             ) : null}
             <label className={styles.switch}>
               <input
                 type="checkbox"
                 role="switch"
-                aria-label={tr('是否密钥保存在浏览器内', 'Save keys in this browser')}
+                aria-label={tr('uiSaveKeysInThis2')}
                 checked={enabled}
                 disabled={busy}
                 onChange={(event) => {
@@ -258,7 +251,7 @@ const BrowserKeyStorageSetting = () => {
               />
               <span aria-hidden="true" />
               <span className={styles.switchText}>
-                {enabled ? tr('已开启', 'On') : tr('已关闭', 'Off')}
+                {enabled ? tr('uiOn') : tr('uiOff')}
               </span>
             </label>
           </div>
@@ -278,15 +271,12 @@ const BrowserKeyStorageSetting = () => {
 const VaultPolicySettings = () => {
   const tr = useCopy()
   const { minutes, scope } = useSettings((state) => state.vaultPolicy)
-  const durationLabel = tr('Passkey 解锁时长', 'Passkey unlock duration')
-  const scopeLabel = tr('重新解锁 Passkey 的条件', 'Require passkey again after')
+  const durationLabel = tr('uiPasskeyUnlockDuration')
+  const scopeLabel = tr('uiRequirePasskeyAgainAfter')
   const change = (patch: Partial<VaultPolicy>) => {
     if (!setVaultPolicy(patch)) {
       showToast(
-        tr(
-          '浏览器存储不可用，设置未保存。',
-          'Browser storage unavailable. Settings were not saved.'
-        )
+        tr('uiBrowserStorageUnavailableSettings')
       )
     }
   }
@@ -294,10 +284,7 @@ const VaultPolicySettings = () => {
     <>
       <SettingCell
         label={durationLabel}
-        description={tr(
-          '从上次验证成功时开始计时，到期自动锁定。更改立即生效，无需验证。',
-          'Locks automatically after this time from the last verification. Changes take effect immediately without verification.'
-        )}
+        description={tr('uiLocksAutomaticallyAfterThis')}
         status={null}
         action={
           <Select
@@ -308,10 +295,10 @@ const VaultPolicySettings = () => {
               value,
               label:
                 value === '0'
-                  ? tr('不限时', 'No time limit')
+                  ? tr('uiNoTimeLimit')
                   : Number(value) < 60
-                    ? value + tr(' 分钟', ' minutes')
-                    : Number(value) / 60 + tr(' 小时', value === '60' ? ' hour' : ' hours'),
+                    ? value + tr('uiMinutes')
+                    : Number(value) / 60 + tr(value === '60' ? 'uiHour' : 'uiHoursPlural'),
             }))}
             onChange={(minutes) => change({ minutes })}
           />
@@ -321,14 +308,8 @@ const VaultPolicySettings = () => {
         label={scopeLabel}
         description={
           scope === 'page'
-            ? tr(
-                '各标签页独立解锁。刷新或重新打开此页面时需再次验证。',
-                'Each tab unlocks separately. Reloading or reopening this page requires verification.'
-              )
-            : tr(
-                '同一浏览器的本站标签页共享解锁。关闭最后一个本站标签页后也会锁定。',
-                'Tabs on this site share access in this browser. Closing the last tab for this site also locks the vault.'
-              )
+            ? tr('uiEachTabUnlocksSeparately')
+            : tr('uiTabsOnThisSite')
         }
         status={null}
         action={
@@ -337,8 +318,8 @@ const VaultPolicySettings = () => {
             className={styles.vaultSelect}
             value={scope}
             options={[
-              { value: 'browser', label: tr('关闭浏览器或关机', 'Browser exit or shutdown') },
-              { value: 'page', label: tr('关闭当前页面', 'Closing this page') },
+              { value: 'browser', label: tr('uiBrowserExitOrShutdown') },
+              { value: 'page', label: tr('uiClosingThisPage') },
             ]}
             onChange={(scope) => change({ scope })}
           />
@@ -355,13 +336,10 @@ const ClearLocalData = ({ disabled }: { disabled: boolean }) => {
   const [error, setError] = useState('')
   return (
     <SettingCell
-      label={tr('清空全部本地数据', 'Clear all local data')}
+      label={tr('uiClearAllLocalData')}
       description={
         error ||
-        tr(
-          '删除本应用的会话、图片、API Key 和设置。此操作无法撤销。',
-          'Permanently remove chats, images, keys and settings from this browser.'
-        )
+        tr('uiPermanentlyRemoveChatsImages')
       }
       status={null}
       action={
@@ -374,7 +352,7 @@ const ClearLocalData = ({ disabled }: { disabled: boolean }) => {
                 disabled={busy}
                 onClick={() => setConfirming(false)}
               >
-                {tr('取消', 'Cancel')}
+                {tr('uiCancel')}
               </Button>
               <Button
                 variant="dangerOutlined"
@@ -393,7 +371,7 @@ const ClearLocalData = ({ disabled }: { disabled: boolean }) => {
                     })
                 }}
               >
-                {tr('确认清空全部', 'Confirm removal')}
+                {tr('uiConfirmRemoval')}
               </Button>
             </>
           ) : (
@@ -403,7 +381,7 @@ const ClearLocalData = ({ disabled }: { disabled: boolean }) => {
               disabled={disabled}
               onClick={() => setConfirming(true)}
             >
-              {tr('清空全部', 'Clear all')}
+              {tr('uiClearAll')}
             </Button>
           )}
         </div>
@@ -434,13 +412,10 @@ const ImageDataActions = ({ disabled }: { disabled: boolean }) => {
   }
   return (
     <SettingCell
-      label={tr('图片资产', 'Image assets')}
+      label={tr('uiImageAssets')}
       description={
         message ||
-        tr(
-          '生成图和参考图单独保存在 IndexedDB，请单独导出和导入。',
-          'Back up generated and reference images separately as JSON.'
-        )
+        tr('uiBackUpGeneratedAnd')
       }
       status={null}
       action={
@@ -451,7 +426,7 @@ const ImageDataActions = ({ disabled }: { disabled: boolean }) => {
             disabled={disabled || busy}
             onClick={() => void onExport().catch((error) => setMessage(String(error)))}
           >
-            {tr('导出图片', 'Export')}
+            {tr('uiExport')}
           </Button>
           <Button
             variant="outlined"
@@ -459,7 +434,7 @@ const ImageDataActions = ({ disabled }: { disabled: boolean }) => {
             disabled={disabled || busy}
             onClick={() => inputRef.current?.click()}
           >
-            {tr('导入图片', 'Import')}
+            {tr('uiImport2')}
           </Button>
           <input
             ref={inputRef}
@@ -473,7 +448,7 @@ const ImageDataActions = ({ disabled }: { disabled: boolean }) => {
                 setBusy(true)
                 void importImageAssets(file)
                   .then((count) =>
-                    setMessage(tr('已导入 ' + count + ' 张图片', count + ' images imported'))
+                    setMessage(tr('uiCountImagesImported', { count }))
                   )
                   .catch((error) => setMessage(String(error)))
                   .finally(() => setBusy(false))
@@ -488,7 +463,7 @@ const ImageDataActions = ({ disabled }: { disabled: boolean }) => {
                 disabled={disabled || busy}
                 onClick={() => setConfirming(false)}
               >
-                {tr('取消', 'Cancel')}
+                {tr('uiCancel')}
               </Button>
               <Button
                 variant="dangerOutlined"
@@ -502,7 +477,7 @@ const ImageDataActions = ({ disabled }: { disabled: boolean }) => {
                   setConfirming(false)
                 }}
               >
-                {tr('确认清空', 'Confirm')}
+                {tr('uiConfirm')}
               </Button>
             </>
           ) : (
@@ -512,7 +487,7 @@ const ImageDataActions = ({ disabled }: { disabled: boolean }) => {
               disabled={disabled || busy}
               onClick={() => setConfirming(true)}
             >
-              {tr('清空图片', 'Clear images')}
+              {tr('uiClearImages')}
             </Button>
           )}
         </div>
@@ -598,6 +573,7 @@ const LocationSetting = () => {
   const t = useTranslate()
   const locale = useSettings((state) => state.locale)
   const location = useSettings((state) => state.location)
+  const chineseLanguage = locale === 'zh-CN'
   const province =
     location?.region === 'CN'
       ? provinces.find((item) => item.code === location.province)
@@ -610,14 +586,17 @@ const LocationSetting = () => {
       className={styles.locationCell}
       action={
         <div className={styles.locationSelectors}>
-          {isChineseBrowser() ? (
+          {chineseLanguage ? (
             <>
               <Select
                 ariaLabel={t('settingsLocationProvince')}
                 className={styles.provinceSelect}
                 value={province?.code ?? ''}
                 placeholder={t('settingsLocationProvince')}
-                options={provinces.map((item) => ({ value: item.code, label: item.name }))}
+                options={provinces.map((item) => ({
+                  value: item.code,
+                  label: item.name,
+                }))}
                 onChange={(value) => {
                   if (value !== province?.code) {
                     setLocation({ region: 'CN', province: value })
@@ -631,7 +610,10 @@ const LocationSetting = () => {
                 disabled={!province?.cities.length}
                 placeholder={t('settingsLocationCity')}
                 options={
-                  province?.cities.map((item) => ({ value: item.code, label: item.name })) ?? []
+                  province?.cities.map((item) => ({
+                    value: item.code,
+                    label: item.name,
+                  })) ?? []
                 }
                 onChange={(value) => {
                   if (province) {

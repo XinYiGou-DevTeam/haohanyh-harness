@@ -86,11 +86,8 @@ function ContextWindow({
       Math.abs(preset.tokens - value) < Math.abs(presets[best].tokens - value) ? i : best,
     0
   )
-  const label = tr('上下文窗口', 'Context window')
-  const hint = tr(
-    `当前可用输入 ${effective} Token，已计入模型限制、输出预留和安全余量。`,
-    `Effective input: ${effective} tokens after model limits, output and safety margin.`
-  )
+  const label = tr('uiModelCaptionContextWindow')
+  const hint = tr('uiEffectiveInputAfterLimits', { effective })
   return (
     <div className={s.window} title={hint}>
       <span>{label}</span>
@@ -220,24 +217,24 @@ function Parameters({
     !current.gateway.thinkingProtocol &&
     !(current.direct && current.entry?.cap.thinkingProtocol)
   const formatChoices = (
-    <optgroup label={tr('思考选项', 'Thinking format')}>
-      {manualFormat && <option value="reset">{tr('恢复自动识别', 'Reset format')}</option>}
+    <optgroup label={tr('uiThinkingFormat')}>
+      {manualFormat && <option value="reset">{tr('uiResetFormat')}</option>}
       {formats[protocol].map((v) => (
         <option value={v} key={v} disabled={manual?.thinkingProtocol === v}>
-          {tr(...thinkingFormats[v])}
+          {tr(thinkingFormats[v])}
         </option>
       ))}
     </optgroup>
   )
   const thinkingHint = invalid
-    ? tr('请先在高级设置中增加最大输出', 'Increase output in advanced settings')
+    ? tr('uiIncreaseOutputInAdvanced')
     : offLevel === 'auto'
-      ? tr('关闭后沿用提供商默认值', 'Off uses the provider default')
+      ? tr('uiOffUsesTheProvider')
       : undefined
   const toggle = (
     <Switch
-      caption={tr('显示', 'Show')}
-      label={tr('显示 ', 'Show ') + id}
+      caption={tr('uiModelCaptionDisplay')}
+      label={tr('uiModelCaptionDisplay') + ' ' + id}
       on={visible}
       change={show}
     />
@@ -245,13 +242,13 @@ function Parameters({
   return (
     <>
       {image ? (
-        <span className={s.kind}>{tr('图片生成', 'Image generation')}</span>
+        <span className={s.kind}>{tr('uiImageGeneration')}</span>
       ) : (
         <>
           {onLevel ? (
             <Switch
-              caption={tr('思考', 'Think')}
-              label={tr('思考 ', 'Thinking ') + id}
+              caption={tr('uiModelCaptionThink')}
+              label={tr('uiModelCaptionThink') + ' ' + id}
               on={thinking}
               disabled={invalid}
               hint={thinkingHint}
@@ -274,13 +271,13 @@ function Parameters({
                 <TokenInput
                   min={minThink}
                   max={maxThink}
-                  label={tr('思考预算 ', 'Thinking budget ') + id}
+                  label={tr('uiThinkingBudget') + id}
                   value={thinkingBudget}
                   onSave={(thinkingBudget) => save({ thinkingBudget })}
                 />
               ) : (
                 <select
-                  aria-label={tr('思考强度 ', 'Reasoning effort ') + id}
+                  aria-label={tr('uiReasoningEffort2') + id}
                   value={thinkingLevel}
                   disabled={invalid}
                   onChange={(e) => {
@@ -294,7 +291,7 @@ function Parameters({
                 >
                   {levels.map((v) => (
                     <option value={v} key={v}>
-                      {tr(...efforts[v])}
+                      {tr(efforts[v])}
                     </option>
                   ))}
                   {manualFormat && formatChoices}
@@ -302,18 +299,18 @@ function Parameters({
               )
             ) : configure || manualFormat ? (
               <select
-                aria-label={tr('思考协议 ', 'Thinking format ') + id}
+                aria-label={tr('uiThinkingFormat2') + id}
                 value=""
-                title={tr('仅选择网关已支持的思考协议', 'Choose a supported thinking format')}
+                title={tr('uiChooseASupportedThinking')}
                 onChange={(e) => setFormat(e.currentTarget.value as ThinkingFormat)}
               >
                 <option value="" disabled>
-                  {tr('配置', 'Set up')}
+                  {tr('uiSetUp')}
                 </option>
                 {formatChoices}
               </select>
             ) : cap.thinkingProtocol === 'automatic' ? (
-              tr('自动', 'Auto')
+              tr('uiAuto')
             ) : (
               '—'
             )}
@@ -334,10 +331,7 @@ function Parameters({
       )}
       {unsaved && (
         <small className={s.unsaved} role="alert">
-          {tr(
-            '存储不可用，本次修改仅当前页面有效',
-            'Storage unavailable. Changes apply to this page only.'
-          )}
+          {tr('uiNoProviderCatalogStorage')}
         </small>
       )}
     </>
@@ -381,7 +375,7 @@ export function ModelCatalog({
         )
     )
   }
-  const search = tr('搜索模型', 'Search models')
+  const search = tr('uiSearchModels2')
   return (
     <>
       {detection.confirmation}
@@ -398,12 +392,12 @@ export function ModelCatalog({
       </div>
       <div className={s.catalog}>
         <div className={s.columns}>
-          <span>{tr('模型', 'Model')}</span>
-          <span>{tr('思考', 'Think')}</span>
-          <span>{tr('强度 / 预算', 'Effort')}</span>
-          <span>{tr('显示', 'Show')}</span>
-          <span>{tr('上下文窗口', 'Context window')}</span>
-          <span>{tr('协议 / 备注', 'Protocol')}</span>
+          <span>{tr('uiModel')}</span>
+          <span>{tr('uiThink')}</span>
+          <span>{tr('uiEffort2')}</span>
+          <span>{tr('uiShow')}</span>
+          <span>{tr('uiContextWindow')}</span>
+          <span>{tr('uiProtocol')}</span>
         </div>
         {ids.map((id) => (
           <div className={s.modelRow} key={id} data-model={id}>
@@ -412,7 +406,7 @@ export function ModelCatalog({
               disabled={running}
               type="button"
               title={id}
-              aria-label={id + ' · ' + tr('高级设置', 'Advanced settings')}
+              aria-label={id + ' · ' + tr('uiAdvancedSettings')}
               onClick={() => inspect(id)}
             >
               <ModelLabel
@@ -427,7 +421,7 @@ export function ModelCatalog({
               className={s.protocol}
               type="button"
               disabled={busy || !c.key || !!detection.progress}
-              aria-label={tr('检测协议 ', 'Check protocol ') + id}
+              aria-label={tr('uiCheckProtocol') + id}
               onClick={() => detection.request([id], true)}
             >
               <ProtocolNote c={c} id={id} progress={detection.progress} />
@@ -435,7 +429,7 @@ export function ModelCatalog({
           </div>
         ))}
         {!ids.length && (
-          <small className={s.empty}>{tr('没有匹配的模型', 'No matching models')}</small>
+          <small className={s.empty}>{tr('uiNoMatchingModels2')}</small>
         )}
       </div>
     </>

@@ -19,7 +19,8 @@ import { openKeyDialog, openSettings } from '../settings/settingsDialogState.js'
 import s from './ModelPicker.module.css'
 
 type Pane = 'root' | 'model' | 'effort'
-const effortName = (level: ThinkingLevel) => (level === 'auto' ? 'Default' : efforts[level][1])
+const effortName = (level: ThinkingLevel, tr: ReturnType<typeof useCopy>) =>
+  tr(efforts[level])
 
 type ModelPickerProps = {
   kind: Kind
@@ -39,18 +40,23 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
   const locked = settings.lockedKeyIds
   const needsKey = !!locked?.size && !connection?.managed && (!selectedId || locked.has(selectedId))
   const model = !needsKey && (chat ? settings.apiKey : settings.imageKey) ? selected : ''
-  const effort = chat && model && levels.length > 1 ? effortName(thinkingLevel) : undefined
-  const label = chat ? tr('对话模型', 'Chat model') : tr('生图模型', 'Image model')
+  const effort =
+    chat && model && levels.length > 1
+      ? thinkingLevel === 'auto'
+        ? tr('uiUnknownEffort')
+        : tr(efforts[thinkingLevel])
+      : undefined
+  const label = chat ? tr('uiChatModel') : tr('uiImageModel')
   const mask = needsKey && selected ? '***/***' : ''
   const placeholder = needsKey
-    ? tr('解锁密钥', 'Unlock keys') + (mask ? ' · ' + mask : '')
+    ? tr('uiUnlockKeys') + (mask ? ' · ' + mask : '')
     : selected
-      ? tr('模型不可用，请重选', 'Model unavailable, choose again') + ' · ' + selected
+      ? tr('uiModelUnavailableChooseAgain') + ' · ' + selected
       : chat
-        ? tr('请选择模型', 'Select model')
-        : tr('选择生图模型', 'Select image model')
+        ? tr('uiSelectModel')
+        : tr('uiSelectImageModel')
   const hint = needsKey ? label + ' · ' + placeholder : placeholder
-  const effortLabel = tr('推理等级', 'Effort')
+  const effortLabel = tr('uiEffort')
   const menuId = useId()
   const [pane, setPane] = useState<Pane | null>(null)
   const open = pane !== null
@@ -170,8 +176,8 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
     </button>
   )
   const triggerLabel = chat
-    ? tr('选择模型，当前 ', 'Select model, current ')
-    : tr('选择生图模型，当前 ', 'Select image model, current ')
+    ? tr('uiSelectModelCurrent')
+    : tr('uiSelectImageModelCurrent')
   return (
     <>
       <button
@@ -185,7 +191,7 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
           model
             ? triggerLabel +
               model +
-              (effort ? tr('，推理等级 ', ', reasoning effort ') + effort : '')
+              (effort ? tr('uiReasoningEffort') + effort : '')
             : hint
         }
         title={effort ? model + ' · ' + effort : model || hint}
@@ -202,7 +208,7 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
         ) : mask ? (
           <>
             <span className={s.full}>{placeholder}</span>
-            <span className={s.compact}>{tr('解锁', 'Unlock') + ' ' + mask}</span>
+            <span className={s.compact}>{tr('uiUnlock') + ' ' + mask}</span>
           </>
         ) : (
           <span>{placeholder}</span>
@@ -220,7 +226,7 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
             onKeyDown={onKeyDown}
             aria-label={
               pane === 'root' && effort
-                ? tr('模型与推理等级', 'Model and reasoning effort')
+                ? tr('uiModelAndReasoningEffort')
                 : pane === 'effort'
                   ? effortLabel
                   : label
@@ -229,7 +235,7 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
           >
             {pane === 'root' && (
               <>
-                {cell('model', tr('模型', 'Model'), model)}
+                {cell('model', tr('uiModel'), model)}
                 {effort && cell('effort', effortLabel, effort)}
               </>
             )}
@@ -250,7 +256,7 @@ export function ModelPicker({ kind, sessionId, settings, levels = [] }: ModelPic
                       close()
                     }}
                   >
-                    {effortName(level)}
+                    {effortName(level, tr)}
                     {level === thinkingLevel && <IconCheckOutline16 />}
                   </button>
                 ))}
@@ -328,7 +334,7 @@ function ModelList({
     }
     close()
   }
-  const search = tr('搜索模型…', 'Search models…')
+  const search = tr('uiSearchModels')
   const unlock = settings.lockedKeyIds?.size ? (
     <button
       type="button"
@@ -340,7 +346,7 @@ function ModelList({
         openKeyDialog()
       }}
     >
-      {tr('使用 Passkey 解锁', 'Unlock with passkey')}
+      {tr('uiUnlockWithPasskey')}
     </button>
   ) : null
   if (!models.length) {
@@ -359,8 +365,8 @@ function ModelList({
         }}
       >
         {connections.length
-          ? tr('在设置中勾选' + label, 'Enable models in settings')
-          : tr('在设置中添加连接', 'Add a provider in settings')}
+          ? tr('uiSendModelsInSettings', { label })
+          : tr('uiAddAProviderIn')}
       </button>
     )
   }
@@ -400,7 +406,7 @@ function ModelList({
           {query && (
             <button
               type="button"
-              aria-label={tr('清除搜索', 'Clear search')}
+              aria-label={tr('uiClearSearch')}
               tabIndex={-1}
               onClick={() => {
                 setQuery('')
@@ -417,7 +423,7 @@ function ModelList({
         {unlock}
         {!visible.length && (
           <div className={s.empty} role="status">
-            {tr('没有匹配的模型。', 'No matching models.')}
+            {tr('uiNoMatchingModels')}
           </div>
         )}
         {visible.map(({ id, connection, name, provider }, index) => (

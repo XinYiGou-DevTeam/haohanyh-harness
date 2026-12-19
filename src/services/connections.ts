@@ -1,4 +1,5 @@
 import { streamChat, listModels, probeImage } from './api/openai.js'
+import { translateCurrentMessage } from '../i18n/messages.js'
 import { ApiError, streamMessage } from './api/client.js'
 import { isLoopback, providerBaseUrl } from './api/providerUrl.js'
 import { identify } from './models/registry.js'
@@ -802,7 +803,7 @@ export async function initConnections() {
   ) {
     custom.push({
       id: 'legacy',
-      name: '原有连接',
+      name: translateCurrentMessage('uiPreviousConnection'),
       baseUrl: old.baseUrl,
       key: old.apiKey,
       protocol: old.chatProtocol,

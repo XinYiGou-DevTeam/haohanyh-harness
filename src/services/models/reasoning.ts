@@ -1,4 +1,5 @@
 import type { ModelCapabilityOverride as Caps, ThinkingLevel } from '../settings.js'
+import { translateCurrentMessage } from '../../i18n/messages.js'
 
 export function mapThinking(
   _model: string,
@@ -55,7 +56,7 @@ export function checkedThinking(r: ReasoningRequest) {
     level = r.thinkingLevel ?? 'medium',
     out = r.maxOutputTokens
   if (c?.supportsStreaming === false) {
-    throw new Error('当前模型不支持流式请求。')
+    throw new Error(translateCurrentMessage('uiErrorStreamingUnsupported'))
   }
   if (
     out !== undefined &&
@@ -64,7 +65,7 @@ export function checkedThinking(r: ReasoningRequest) {
       out > (c?.maxOutputTokens ?? Infinity) ||
       out >= (c?.contextWindow ?? Infinity))
   ) {
-    throw new Error('输出预算超过上限。')
+    throw new Error(translateCurrentMessage('uiErrorOutputBudgetExceeded'))
   }
   if (level === 'auto' || (!r.thinking && level !== 'none')) {
     return {}
@@ -79,12 +80,12 @@ export function checkedThinking(r: ReasoningRequest) {
       budget >= (out ?? Infinity) ||
       (c.thinkingProtocol === 'gemini-budget' && budget > 24576)
     ) {
-      throw new Error('思考预算无效或超出最大输出。')
+      throw new Error(translateCurrentMessage('uiErrorThinkingBudgetInvalid'))
     }
   }
   const fields = mapThinking(r.model, !!r.thinking, level, r.thinkingBudget, c)
   if (r.thinking && c?.thinkingProtocol && !Object.keys(fields).length) {
-    throw new Error('当前思考强度没有已确认的请求值。')
+    throw new Error(translateCurrentMessage('uiErrorThinkingEffortUnavailable'))
   }
   return fields
 }

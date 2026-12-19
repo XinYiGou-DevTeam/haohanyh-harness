@@ -1,9 +1,16 @@
 import { useSettings } from '../services/settings.js'
-import { en } from './en.js'
-import { zh } from './zh.js'
+import {
+  configureTranslationLocale,
+  getMessageTranslator,
+  isTranslationMessageKey,
+  translateMessageFor,
+  type TranslationKey,
+  type TranslationParams,
+} from './messages.js'
 
-export type TranslationKey = keyof typeof zh
-export type TranslationParams = Record<string, string | number>
+configureTranslationLocale(() => useSettings.getState().locale)
+
+export type { TranslationKey, TranslationParams } from './messages.js'
 export type TranslationMessage = { key: TranslationKey; params?: TranslationParams }
 /** 带文字链接的提示：link 跟在正文后，在新窗口打开，type 指定状态图标。 */
 export type LinkedMessage = TranslationMessage & {
@@ -11,24 +18,17 @@ export type LinkedMessage = TranslationMessage & {
   link?: { key: TranslationKey; href: string }
 }
 
-export const isTranslationKey = (key: unknown): key is TranslationKey =>
-  typeof key === 'string' && Object.hasOwn(zh, key)
-
-const createTranslate =
-  (messages: Record<TranslationKey, string>) =>
-  (key: TranslationKey, params?: TranslationParams): string =>
-    messages[key].replace(/\{(\w+)\}/g, (placeholder, name: string) => {
-      const value = params?.[name]
-      return typeof value === 'string' || typeof value === 'number' ? String(value) : placeholder
-    })
-
-const translators = {
-  'zh-CN': createTranslate(zh),
-  'en-US': createTranslate(en),
-}
+export const isTranslationKey = isTranslationMessageKey
 
 /** 组件订阅语言变化；普通函数在调用时读取当前语言。 */
-export const useTranslate = () => useSettings((state) => translators[state.locale])
+export const useTranslate = () =>
+  useSettings((state) => getMessageTranslator(state.locale))
 
 export const translate = (key: TranslationKey, params?: TranslationParams): string =>
-  translators[useSettings.getState().locale](key, params)
+  translateMessageFor(useSettings.getState().locale, key, params)
+
+export const translateFor = (
+  locale: 'zh-CN' | 'en-US',
+  key: TranslationKey,
+  params?: TranslationParams
+): string => translateMessageFor(locale, key, params)

@@ -179,7 +179,7 @@ export const uploadFile = async (
         chatProtocolFor(connection, queued.chatModel) !== 'anthropic'
       : chatId !== current.chatId || current.chatProtocol !== 'anthropic')
   ) {
-    throw new ApiError('protocol', '上传连接已切换，请重新添加附件。')
+    throw new ApiError('protocol', translate('uiErrorUploadConnectionChanged'))
   }
   const target = anthropicApiBase(baseUrl)
   const form = new FormData()

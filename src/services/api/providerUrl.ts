@@ -1,3 +1,5 @@
+import { translateCurrentMessage } from '../../i18n/messages.js'
+
 export const isLoopback = (hostname: string) =>
   ['127.0.0.1', 'localhost', '[::1]'].includes(hostname)
 
@@ -11,7 +13,7 @@ export function providerBaseUrl(input: string): URL {
     url.password ||
     !(url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback(url.hostname)))
   ) {
-    throw new Error('请使用无账号、查询参数的 HTTPS 地址或本机 HTTP 地址。')
+    throw new Error(translateCurrentMessage('uiErrorProviderUrl'))
   }
   return url
 }

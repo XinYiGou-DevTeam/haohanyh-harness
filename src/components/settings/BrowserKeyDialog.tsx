@@ -59,14 +59,14 @@ export function DisableBrowserKeysPrompt({
       title={
         <span className={styles.vaultWarning}>
           <IconWarningOutline16 />
-          {tr('关闭浏览器密钥保存？', 'Turn off browser key storage?')}
+          {tr('uiBrowserKeyStorageOff')}
         </span>
       }
       onClose={cancel}
       footer={
         <div className={styles.deleteActions}>
           <Button variant="outlined" autoFocus onClick={cancel}>
-            {tr('保持开启', 'Keep on')}
+            {tr('uiBrowserKeyStorageKeepOn')}
           </Button>
           <Button
             className={styles.vaultConfirm}
@@ -74,21 +74,15 @@ export function DisableBrowserKeysPrompt({
             disabled={seconds > 0}
             onClick={confirm}
           >
-            {tr('确认关闭', 'Turn off')}
-            {seconds > 0 && tr(`（${seconds} 秒）`, ` (${seconds}s)`)}
+            {tr('uiBrowserKeyStorageTurnOff')}
+            {seconds > 0 && tr('uiCountdownSeconds', { count: seconds })}
           </Button>
         </div>
       }
     >
-      {tr(
-        '关闭后将删除浏览器中的加密副本。已解锁的 API Key 可临时使用，刷新或关闭本页后需重新填写。',
-        'This deletes the encrypted copies. Unlocked API keys stay in memory until you reload or close this page.'
-      )}
+      {tr('uiThisDeletesEncryptedCopy')}
       <div className={styles.vaultRisk}>
-        {tr(
-          '以明文保存在计算机上的密钥可能被窃取，导致额度被盗用或产生额外费用。保持开启，浏览器可通过 Passkey 统一管理密钥的加密与解密。',
-          'Plaintext keys on your computer can be stolen and used at your expense. Keep this on to manage key encryption and decryption in your browser with a passkey.'
-        )}
+        {tr('uiPasskeyProtectPlaintextKeys')}
       </div>
     </Modal>
   )
@@ -127,7 +121,7 @@ function UnlockPrompt() {
             <rect x="3" y="8" width="14" height="10" rx="3" />
             <path d="M6 8V6a4 4 0 0 1 8 0v2M10 12v2" strokeLinecap="round" />
           </svg>
-          {tr('解锁浏览器密钥库', 'Unlock browser key vault')}
+          {tr('uiUnlockBrowserKeyVault')}
         </span>
       }
       onClose={() => {
@@ -138,23 +132,15 @@ function UnlockPrompt() {
       footer={
         <div className={styles.deleteActions}>
           <Button variant="outlined" disabled={busy} onClick={closeKeyDialog}>
-            {tr('稍后解锁', 'Not now')}
+            {tr('uiNotNow')}
           </Button>
           <Button autoFocus disabled={busy} onClick={() => void unlock()}>
-            {busy ? tr('验证中…', 'Verifying…') : tr('使用 Passkey 解锁', 'Unlock with passkey')}
+            {busy ? tr('uiVerifying') : tr('uiUnlockWithPasskey')}
           </Button>
         </div>
       }
     >
-      {pageOnly
-        ? tr(
-            '解锁后即可在本页使用已保存的 API Key。其他标签页需要单独解锁。',
-            'Unlock to use your saved API keys on this page. Other tabs need to be unlocked separately.'
-          )
-        : tr(
-            '解锁后即可继续使用此前保存的 API Key。同一浏览器中打开的本站标签页也会一起解锁。',
-            'Unlock to use your saved API keys. Other tabs open on this site in this browser will unlock too.'
-          )}
+      {pageOnly ? tr('uiSavedKeysUsableInThisPage') : tr('uiSavedKeysUsableAcrossTabs')}
       {error && (
         <div role="alert" className={styles.vaultError}>
           {error}

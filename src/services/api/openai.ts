@@ -12,6 +12,7 @@ import { fetchProvider } from './transport.js'
 
 import { parseListing, type ModelInfo } from '../models/detection.js'
 import { checkedThinking } from '../models/reasoning.js'
+import { translateCurrentMessage } from '../../i18n/messages.js'
 import { alternateStream } from './alternate.js'
 import type { ChatProtocol } from '../settings.js'
 export type { ModelInfo }
@@ -65,7 +66,7 @@ const json = async (response: Response, key: string) => {
     )
   }
   if (!body) {
-    throw new ApiError('protocol', '网关未返回 JSON，请检查 API 地址。')
+      throw new ApiError('protocol', translateCurrentMessage('uiErrorGatewayExpectedJson'))
   }
   return body as Record<string, unknown>
 }
@@ -131,7 +132,7 @@ export const buildChatCompletionBody = (request: ChatRequest): Record<string, un
   if (request.search) {
     throw new ApiError(
       'protocol',
-      'Chat Completions 搜索工具格式尚未确认，请关闭搜索或使用已配置的兼容协议。'
+      translateCurrentMessage('uiErrorChatCompletionsSearchUnverified')
     )
   }
   if (request.maxOutputTokens !== undefined) {
@@ -167,7 +168,7 @@ export async function* streamChat(
     return
   }
   if (!response.body) {
-    throw new ApiError('protocol', 'Response body is empty')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorResponseBodyEmpty'))
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
@@ -191,7 +192,8 @@ export async function* streamChat(
             throw new ApiError(
               'stream',
               String(
-                (event.error as { message?: string }).message || '网关流式响应错误'
+                (event.error as { message?: string }).message ||
+                  translateCurrentMessage('uiErrorGatewayStreamResponse')
               ).replaceAll(apiKey, '***')
             )
           }
@@ -272,7 +274,7 @@ export async function* streamChat(
       yield* emitLines([buffer])
     }
     if (!doneSeen) {
-      throw new ApiError('interrupted', '流在结束标记到达前中断，请手动重试。')
+    throw new ApiError('interrupted', translateCurrentMessage('uiErrorStreamInterruptedRetry'))
     }
   } finally {
     reader.releaseLock()
@@ -341,7 +343,7 @@ export async function generateImage(
   validateImageRequest(request)
   const images = request.images ?? (request.image ? [request.image] : [])
   if (request.mask && images.length === 0) {
-    throw new ApiError('protocol', '图像编辑蒙版需要参考图。')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorMaskNeedsReference'))
   }
   if (
     images.length > 10 ||
@@ -351,7 +353,7 @@ export async function generateImage(
         image.size > 20 * 1024 * 1024
     )
   ) {
-    throw new ApiError('protocol', '参考图应为 PNG、JPEG 或 WebP，单张不超过 20 MB，最多 10 张。')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorReferenceImageFormat'))
   }
   let response: Response
   if (images.length || request.mask) {
@@ -432,22 +434,22 @@ export function validateImageRequest(
   request: Pick<ImageRequest, 'prompt' | 'model' | 'n' | 'size' | 'quality' | 'outputFormat'>
 ): void {
   if (!request.prompt.trim()) {
-    throw new ApiError('protocol', 'Image prompt is required')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorImagePromptRequired'))
   }
   if (!request.model.trim()) {
-    throw new ApiError('protocol', 'Image model is required')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorImageModelRequired'))
   }
   if (!Number.isInteger(request.n) || request.n < 1 || request.n > 4) {
-    throw new ApiError('protocol', 'Image count must be between 1 and 4')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorImageCountInvalid'))
   }
   if (!/^(auto|\d{2,5}x\d{2,5})$/.test(request.size)) {
-    throw new ApiError('protocol', 'Unsupported image size')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorImageSizeUnsupported'))
   }
   if (!IMAGE_QUALITIES.includes(request.quality)) {
-    throw new ApiError('protocol', 'Unsupported image quality')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorImageQualityUnsupported'))
   }
   if (!['png', 'jpeg', 'webp'].includes(request.outputFormat)) {
-    throw new ApiError('protocol', 'Unsupported image format')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorImageFormatUnsupported'))
   }
 }
 

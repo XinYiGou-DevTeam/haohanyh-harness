@@ -132,10 +132,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
         (!item.managed && token === '@local')
       ) {
         throw new Error(
-          tr(
-            '请填写名称和密钥。更换地址需重新输入密钥。',
-            'Enter a name and key. Re-enter the key for a new URL.'
-          )
+          tr('uiEnterANameAnd')
         )
       }
       const fillingKey =
@@ -198,7 +195,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
       })
       close()
     } catch (e) {
-      setError(e instanceof Error ? e.message : tr('连接失败', 'Connection failed'))
+      setError(e instanceof Error ? e.message : tr('uiConnectionFailed'))
     } finally {
       setBusy(false)
     }
@@ -230,13 +227,13 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
       >
         <h3>
           {existing
-            ? tr('编辑连接', 'Edit connection')
-            : tr('添加模型提供商', 'Add model provider')}
+            ? tr('uiEditConnection')
+            : tr('uiAddModelProvider')}
         </h3>
         <fieldset disabled={busy} className={s.stack}>
           {!existing && (
             <label>
-              {tr('提供商', 'Provider')}
+              {tr('uiProvider')}
               <select
                 value={draft.providerId ?? ''}
                 onChange={(e) => {
@@ -250,7 +247,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
                   })
                 }}
               >
-                <option value="">{tr('自定义模型 API', 'Custom model API')}</option>
+                <option value="">{tr('uiCustomModelAPI')}</option>
                 {presets.map(([name]) => (
                   <option key={name}>{name}</option>
                 ))}
@@ -259,7 +256,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
           )}
           <div className={s.grid}>
             <label>
-              {tr('连接名称', 'Connection name')}
+              {tr('uiConnectionName')}
               <input
                 required
                 disabled={item.managed}
@@ -268,7 +265,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
               />
             </label>
             <label>
-              {tr('默认 API 协议', 'Default protocol')}
+              {tr('uiDefaultProtocol')}
               <select
                 disabled={item.managed && item.protocol === 'gemini'}
                 value={draft.protocol}
@@ -285,7 +282,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
             </label>
           </div>
           {item.managed && (
-            <small>{tr('本机托管。名称、地址和密钥来自本机配置，修改 .env 后请重启服务。', 'Managed locally. Edit the name, URL or key in .env and restart the server.')}</small>
+            <small>{tr('uiManagedLocallyEditThe')}</small>
           )}
           {!item.managed && (
             <>
@@ -300,21 +297,12 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
                 />
               </label>
               <small>
-                {tr(
-                  '仅填域名会补上 /v1。自定义路径按原样使用，请省略 /chat/completions 等接口名。',
-                  'A host alone defaults to /v1. Explicit paths are kept. Omit endpoints such as /chat/completions.'
-                )}
+                {tr('uiAHostAloneDefaults')}
               </small>
               <small>
                 {customProxy
-                  ? tr(
-                      '本机 Node.js 会将请求和密钥转发到此地址，无需提供商开启 CORS。请只填写可信地址。',
-                      'The local Node.js server forwards requests and your key without requiring CORS. Use a trusted provider.'
-                    )
-                  : tr(
-                      '浏览器直连需要提供商允许跨域访问。使用本机版可自动转发请求。',
-                      'Direct browser access requires CORS support. Run the local server to forward requests.'
-                    )}
+                  ? tr('uiTheCurrentServiceForwards')
+                  : tr('uiDirectBrowserAccessRequires')}
               </small>
               <label>
                 API Key
@@ -328,8 +316,8 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
                   value={key}
                   placeholder={
                     item.key
-                      ? tr('留空保留已有密钥', 'Leave blank to keep the saved key')
-                      : tr('填写你的密钥', 'Enter your key')
+                      ? tr('uiLeaveBlankToKeep')
+                      : tr('uiEnterYourKey')
                   }
                   onChange={(e) => {
                     setKey(e.target.value)
@@ -339,24 +327,21 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
                 />
               </label>
               <small>
-                {tr(
-                  '填写 API 地址和密钥后会自动读取模型目录并更新连接状态。',
-                  'The model catalog and connection status update automatically once the API URL and key are entered.'
-                )}
+                {tr('uiTheModelCatalogAnd')}
               </small>
             </>
           )}
           <div className={s.head}>
             <span className={s.identity}>
-              {tr('模型目录', 'Model catalog')}
+              {tr('uiModelCatalog')}
               {listed && !!listed.models.length && (
                 <small>
-                  {tr('已选', 'Selected')} {models?.length} / {listed.models.length}
+                  {tr('uiSelected')} {models?.length} / {listed.models.length}
                 </small>
               )}
             </span>
             <Button size="s" variant="outlined" onClick={() => void submit('select')}>
-              {tr('获取可用模型', 'Fetch available models')}
+              {tr('uiFetchAvailableModels')}
             </Button>
           </div>
           {!!models?.length && (
@@ -373,12 +358,12 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
             </div>
           )}
           <details>
-            <summary>{tr('手动添加别名', 'Add alias manually')}</summary>
+            <summary>{tr('uiAddAliasManually')}</summary>
             <label>
-              {tr('模型别名 / ID', 'Model alias / ID')}
+              {tr('uiModelAliasID')}
               <input
                 value={alias}
-                placeholder="Model ID"
+                placeholder={tr('uiModelId')}
                 onChange={(e) => setAlias(e.target.value)}
               />
             </label>
@@ -386,22 +371,19 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
         </fieldset>
         {preview && (
           <small role="status">
-            {tr(...statuses[preview.status ?? 'unconfigured'])} · {preview.models.length}{' '}
-            {tr('个模型', 'models')} {preview.error}
+            {tr(statuses[preview.status ?? 'unconfigured'])} ·{' '}
+            {tr('uiModelCountLabel', { count: preview.models.length })} {preview.error}
           </small>
         )}
         {preview?.error && existing && !alias.trim() && (
           <small>
-            {tr(
-              '更换连接失败时保留旧配置。可重试或填写有效别名后保存。',
-              'Previous settings retained on failed changes. Retry or provide an alias.'
-            )}
+            {tr('uiPreviousSettingsRetainedOn')}
           </small>
         )}
         {error && <small role="alert">{error}</small>}
         <div className={s.actions}>
           <Button size="s" variant="outlined" disabled={busy} onClick={() => void submit('test')}>
-            {busy ? tr('检测中…', 'Checking…') : tr('测试连接', 'Test connection')}
+            {busy ? tr('uiChecking') : tr('uiTestConnection')}
           </Button>
           <Button
             size="s"
@@ -411,10 +393,10 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
               close()
             }}
           >
-            {tr('取消', 'Cancel')}
+            {tr('uiCancel')}
           </Button>
           <Button size="s" type="submit" disabled={busy}>
-            {tr('保存', 'Save')}
+            {tr('uiSave')}
           </Button>
         </div>
       </form>

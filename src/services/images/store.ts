@@ -5,6 +5,7 @@ import { create } from 'zustand'
 import { openDB, type DBSchema } from 'idb'
 import { generateImage, resolveImageData } from '../api/openai.js'
 import { normalizeBaseUrl, useSettings, type ImageQuality } from '../settings.js'
+import { translateCurrentMessage } from '../../i18n/messages.js'
 
 export type ImageAsset = {
   requestId?: string
@@ -110,7 +111,7 @@ export const persistReferenceBlob = async (
       id: crypto.randomUUID(),
       dataUrl,
       mimeType: blob.type || 'image/png',
-      prompt: '参考图',
+      prompt: translateCurrentMessage('uiReferenceImage'),
       model,
       parameters: {
         n: 1,
@@ -137,7 +138,7 @@ export const exportImageAssets = async (): Promise<Blob> => {
 
 export const importImageAssets = async (file: File): Promise<number> => {
   if (file.size > 200 * 1024 * 1024) {
-    throw new Error('Image archive exceeds 200 MB')
+    throw new Error(translateCurrentMessage('uiErrorImageArchiveTooLarge'))
   }
   const parsed: unknown = JSON.parse(await file.text())
   if (
@@ -146,11 +147,11 @@ export const importImageAssets = async (file: File): Promise<number> => {
     ![1, 2].includes(Number((parsed as { version?: unknown }).version)) ||
     !Array.isArray((parsed as { assets?: unknown }).assets)
   ) {
-    throw new Error('Invalid image asset export')
+    throw new Error(translateCurrentMessage('uiErrorImageArchiveInvalid'))
   }
   const assets = (parsed as { assets: unknown[] }).assets.map((value): ImageAsset => {
     if (!value || typeof value !== 'object') {
-      throw new Error('Invalid image asset record')
+      throw new Error(translateCurrentMessage('uiErrorImageAssetRecordInvalid'))
     }
     const asset = value as Partial<ImageAsset>
     if (
@@ -162,7 +163,7 @@ export const importImageAssets = async (file: File): Promise<number> => {
       !asset.parameters ||
       !Number.isFinite(asset.createdAt)
     ) {
-      throw new Error('Invalid or non-local image asset')
+      throw new Error(translateCurrentMessage('uiErrorImageAssetInvalid'))
     }
     return { ...asset, persisted: false } as ImageAsset
   })
@@ -171,11 +172,11 @@ export const importImageAssets = async (file: File): Promise<number> => {
       ? (parsed as { tasks?: unknown }).tasks
       : []
   if (!Array.isArray(taskData)) {
-    throw new Error('Invalid image task export')
+    throw new Error(translateCurrentMessage('uiErrorImageTaskExportInvalid'))
   }
   const tasks: ImageTask[] = taskData.map((value) => {
     if (!value || typeof value !== 'object') {
-      throw new Error('Invalid image task')
+      throw new Error(translateCurrentMessage('uiErrorImageTaskInvalid'))
     }
     const task = value as ImageTask
     if (
@@ -190,7 +191,7 @@ export const importImageAssets = async (file: File): Promise<number> => {
       typeof task.config.model !== 'string' ||
       !['running', 'done', 'error', 'stopped'].includes(task.status)
     ) {
-      throw new Error('Invalid image task')
+      throw new Error(translateCurrentMessage('uiErrorImageTaskInvalid'))
     }
     const { baseUrl, model, n, size, quality, outputFormat } = task.config
     return {
@@ -214,7 +215,7 @@ export const importImageAssets = async (file: File): Promise<number> => {
     }
   })
   if (!dbPromise) {
-    throw new Error('IndexedDB unavailable')
+    throw new Error(translateCurrentMessage('uiErrorImageStorageUnavailable'))
   }
   const tx = (await dbPromise).transaction(['assets', 'tasks'], 'readwrite')
   await Promise.all([
@@ -278,7 +279,7 @@ export const initImageAssets = async () => {
       ? {
           ...task,
           status: 'stopped' as const,
-          error: '页面关闭或刷新后任务已中断，服务商可能仍在执行或计费。',
+          error: translateCurrentMessage('uiImageTaskInterrupted'),
         }
       : task
   )
@@ -313,7 +314,7 @@ export const stopImageGeneration = () => {
     void saveTask({
       ...task,
       status: 'stopped',
-      error: '已停止等待，服务商可能仍在执行或计费。',
+      error: translateCurrentMessage('uiImageWaitStopped'),
     }).catch(() => {})
   }
   useImageStore.setState({ controller: null, busy: false, taskId: null })
@@ -335,7 +336,7 @@ const retryConfig = (config: Omit<ImageGenerationConfig, 'apiKey'>, current = im
     (config.revision && config.revision !== current.revision) ||
     (config.connectionId && config.connectionId !== current.connectionId)
   ) {
-    throw new Error('本轮使用的网关或密钥不同，请切回原生图连接再重试。')
+    throw new Error(translateCurrentMessage('uiErrorImageConnectionChanged'))
   }
   return { ...config, baseUrl: current.baseUrl, apiKey: current.apiKey }
 }
@@ -354,12 +355,12 @@ export const generateAndStoreImages = async (
     (c) => c.id === selected.connectionId && c.revision === selected.revision && c.baseUrl === selected.baseUrl
   )
   if (!selected.apiKey) {
-    const error = '请先在设置中填写 API Key。'
+    const error = translateCurrentMessage('uiErrorImageApiKeyRequired')
     useImageStore.setState({ error })
     throw new Error(error)
   }
   if (useImageStore.getState().busy) {
-    throw new Error('另一张图片正在生成，请稍后重试。')
+    throw new Error(translateCurrentMessage('uiErrorImageAlreadyGenerating'))
   }
   const controller = new AbortController()
   const taskId = crypto.randomUUID()
@@ -400,7 +401,7 @@ export const generateAndStoreImages = async (
           await saveTask({
             ...task,
             status: 'stopped',
-            error: '已停止等待，服务商可能仍在执行或计费。',
+            error: translateCurrentMessage('uiImageWaitStopped'),
           })
         }
       }
@@ -422,7 +423,7 @@ export const generateAndStoreImages = async (
       idempotencyKey,
     })
     if (results.length === 0) {
-      throw new Error('图像接口未返回图片，请检查模型和接口响应。')
+      throw new Error(translateCurrentMessage('uiErrorNoImageReturned'))
     }
     const referenceData = referenceBlob ? await blobToDataUrl(referenceBlob) : undefined
     const sourceId =
@@ -440,7 +441,7 @@ export const generateAndStoreImages = async (
         return []
       }
       if (!resolved.dataUrl) {
-        throw new Error('无法读取图片内容')
+        throw new Error(translateCurrentMessage('uiErrorCannotReadImage'))
       }
       const dimensions = await imageDimensions(resolved.dataUrl)
       const asset: ImageAsset = {
@@ -542,7 +543,7 @@ export const retryImageTask = async (id: string, settings = useSettings.getState
     ? state.assets.find((asset) => asset.id === task.sourceId)
     : undefined
   if (task.sourceId && !source) {
-    throw new Error('参考图缺失，请重新导入参考图后发起编辑。')
+    throw new Error(translateCurrentMessage('uiErrorReferenceImageMissing'))
   }
   return generateAndStoreImages(
     task.prompt,

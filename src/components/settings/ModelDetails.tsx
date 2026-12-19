@@ -47,22 +47,22 @@ export function ModelDetails({
     auto = resolveModel(c, model)
   const { limits, info, cap, image, levels, parameters, availableInput } = current
   const limitFields = [
-    ['contextWindow', tr('自定义上下文上限', 'Context limit'), limits?.context],
-    ['maxInputTokens', tr('自定义输入上限', 'Input limit'), limits?.input],
-    ['maxOutputTokens', tr('自定义输出上限', 'Output limit'), limits?.output],
+    ['contextWindow', tr('uiContextLimit'), limits?.context],
+    ['maxInputTokens', tr('uiInputLimit'), limits?.input],
+    ['maxOutputTokens', tr('uiOutputLimit'), limits?.output],
   ] as const
   const presets = contextPresets(current.family)
   const fixedProtocol =
     auto.origin('thinkingProtocol') === 'recommended' ? undefined : auto.cap.thinkingProtocol
   const detection = useProtocolDetection(c, (results) => applyDetection(c, results))
-  const unknown = tr('未知', 'Unknown'),
-    recommended = tr('自动推荐', 'Recommended'),
-    custom = tr('用户自定义', 'Custom')
+  const unknown = tr('uiUnknown'),
+    recommended = tr('uiRecommended'),
+    custom = tr('uiCustom')
   const kind = image ? 'image' : 'chat'
   const sources = {
-    official: tr('官方资料', 'Official'),
-    gateway: tr('网关声明', 'Gateway'),
-    tested: tr('实测', 'Tested'),
+    official: tr('uiOfficial'),
+    gateway: tr('uiGateway'),
+    tested: tr('uiTested'),
     manual: custom,
     unknown,
     recommended,
@@ -73,7 +73,7 @@ export function ModelDetails({
     setRefreshing(true)
     const next = await discover(c)
     update(next)
-    setMessage(tr(...statuses[next.status ?? 'network']) + ' ' + (next.error ?? ''))
+    setMessage(tr(statuses[next.status ?? 'network']) + ' ' + (next.error ?? ''))
     setRefreshing(false)
   }
   function save(reset = false) {
@@ -84,14 +84,14 @@ export function ModelDetails({
       if (manual.kind) {
         updateConnections(useSettings.getState().connections)
       }
-      setMessage(tr('已恢复自动推荐', 'Defaults restored'))
+      setMessage(tr('uiDefaultsRestored'))
       return false
     }
     if (
       !fixedProtocol &&
       cap.reasoningEffortValues?.some((level) => manual.reasoningEffortMap?.[level] === '')
     ) {
-      setMessage(tr('请填写已启用档位的请求值。', 'Fill in the wire values for enabled levels.'))
+      setMessage(tr('uiFillInTheWire'))
       return false
     }
     if (
@@ -102,10 +102,7 @@ export function ModelDetails({
       })
     ) {
       setMessage(
-        tr(
-          '自定义上限需为正整数，且不能超过已知限制。',
-          'Use positive integers within the known limits.'
-        )
+        tr('uiUsePositiveIntegersWithin')
       )
       return false
     }
@@ -119,10 +116,7 @@ export function ModelDetails({
       )
     ) {
       setMessage(
-        tr(
-          '参数超过允许范围，请按下方有效预算调整。',
-          'Outside limits. Check the effective budgets below.'
-        )
+        tr('uiOutsideLimitsCheckThe')
       )
       return false
     }
@@ -131,14 +125,14 @@ export function ModelDetails({
       current.thinking &&
       parameters.thinkingBudget >= parameters.maxOutputTokens
     ) {
-      setMessage(tr('思考预算必须小于最大输出。', 'Thinking budget must be below output.'))
+      setMessage(tr('uiThinkingBudgetMustBe'))
       return false
     }
     saveProfile(key, manual, params)
     if (manual.kind) {
       updateConnections(useSettings.getState().connections)
     }
-    setMessage(tr('已保存', 'Saved'))
+    setMessage(tr('uiSaved'))
     return true
   }
   const numeric = (k: 'maxOutputTokens' | 'thinkingBudget', label: string) => (
@@ -157,9 +151,9 @@ export function ModelDetails({
         {params[k] != null
           ? custom
           : k === 'maxOutputTokens' && !cap.maxOutputTokens
-            ? tr('默认预算', 'Default budget')
+            ? tr('uiDefaultBudget')
             : recommended}{' '}
-        · {tr('有效', 'Effective')} {parameters[k]}
+        · {tr('uiEffective')} {parameters[k]}
       </small>
     </label>
   )
@@ -167,20 +161,20 @@ export function ModelDetails({
     <div className={s.stack}>
       <div className={s.head}>
         <button className={s.link} onClick={close}>
-          {tr('‹ 返回', '‹ Back')}
+          {tr('uiBack')}
         </button>
-        <h3>{tr('模型详情', 'Model details')}</h3>
+        <h3>{tr('uiModelDetails')}</h3>
         <Button
           size="s"
           variant="outlined"
           disabled={busy || !c.key || !!detection.progress}
           onClick={() => void refresh()}
         >
-          {busy ? tr('刷新中…', 'Refreshing…') : tr('刷新目录', 'Refresh catalog')}
+          {busy ? tr('uiRefreshing') : tr('uiRefreshCatalog')}
         </Button>
       </div>
       <select
-        aria-label="Model ID"
+        aria-label={tr('uiModelId')}
         disabled={!!detection.progress}
         title={model}
         value={model}
@@ -194,7 +188,7 @@ export function ModelDetails({
         <b>{info?.name ?? model}</b>
         {info?.name && info.name !== model && <small>{model}</small>}
         <small>
-          {c.name} · {current.family} · {image ? tr('生图', 'Image') : tr('对话', 'Chat')} ·{' '}
+          {c.name} · {current.family} · {image ? tr('uiImage') : tr('uiChat')} ·{' '}
           {image ? 'OpenAI Images' : protocols[current.protocol]}
         </small>
       </div>
@@ -207,40 +201,37 @@ export function ModelDetails({
       {!image && (
         <>
           <div className={s.facts}>
-            <span>{tr('内置上下文窗口', 'Built-in context window')}</span>
+            <span>{tr('uiBuiltInContextWindow')}</span>
             <b>{limits?.context ?? unknown}</b>
-            <span>{tr('独立输入上限', 'Separate input limit')}</span>
+            <span>{tr('uiSeparateInputLimit')}</span>
             <b>
-              {limits?.input ?? (limits?.context ? tr('按窗口计算', 'Based on window') : unknown)}
+              {limits?.input ?? (limits?.context ? tr('uiBasedOnWindow') : unknown)}
             </b>
             <span>
               {limits?.reference
-                ? tr('内置参考输出上限', 'Reference output limit')
-                : tr('内置输出上限', 'Built-in output limit')}
+                ? tr('uiReferenceOutputLimit')
+                : tr('uiBuiltInOutputLimit')}
             </span>
             <b title={limits?.id}>{limits?.output ?? unknown}</b>
-            <span>{tr('当前可用输入', 'Available input')}</span>
+            <span>{tr('uiAvailableInput')}</span>
             <b>{availableInput ?? unknown}</b>
-            <span>{tr('输出设置来源', 'Output setting source')}</span>
+            <span>{tr('uiOutputSettingSource')}</span>
             <b>
               {params.maxOutputTokens != null || manual.maxOutputTokens != null
                 ? custom
                 : limits?.reference
-                  ? tr('本地参考表', 'Local reference')
+                  ? tr('uiLocalReference')
                   : limits?.output
-                    ? tr('内置型号规格', 'Built-in model specs')
-                    : tr('默认预算', 'Default budget')}
+                    ? tr('uiBuiltInModelSpecs')
+                    : tr('uiDefaultBudget')}
             </b>
           </div>
           <small>
-            {tr(
-              '长度按本地模型表匹配。已知窗口会预留本次输出和 5% 余量，实际输入还受所选预算限制。',
-              'Limits come from the local model table. A known window reserves the output and a 5% margin. Your input budget also applies.'
-            )}
+            {tr('uiLimitsComeFromThe')}
           </small>
           <div className={s.grid}>
             <label>
-              {tr('上下文预算', 'Context budget')}
+              {tr('uiContextBudget')}
               <select
                 value={params.contextBudget ?? ''}
                 onChange={(e) => {
@@ -252,7 +243,7 @@ export function ModelDetails({
                 {params.contextBudget != null &&
                   !presets.some((p) => p.tokens === params.contextBudget) && (
                     <option value={params.contextBudget} disabled>
-                      {tr('原设置', 'Previous')} · {params.contextBudget}
+                      {tr('uiPrevious')} · {params.contextBudget}
                     </option>
                   )}
                 {presets.map(({ tokens, label }) => (
@@ -262,11 +253,11 @@ export function ModelDetails({
                 ))}
               </select>
               <small>
-                {tr('有效输入', 'Effective input')} · {parameters.contextBudget}
+                {tr('uiEffectiveInput')} · {parameters.contextBudget}
               </small>
             </label>
             <div>
-              {numeric('maxOutputTokens', tr('最大输出 Token', 'Max output tokens'))}
+              {numeric('maxOutputTokens', tr('uiMaxOutputTokens'))}
               {(params.maxOutputTokens != null || manual.maxOutputTokens != null) && (
                 <button
                   type="button"
@@ -281,15 +272,15 @@ export function ModelDetails({
                     setMessage('')
                   }}
                 >
-                  {tr('恢复自动输出', 'Restore automatic output')}
+                  {tr('uiRestoreAutomaticOutput')}
                 </button>
               )}
             </div>
             {levels.length > 1 && (
               <label>
                 {cap.supportsThinkingBudget || levels.includes('on')
-                  ? tr('思考模式', 'Thinking')
-                  : tr('思考强度', 'Reasoning effort')}
+                  ? tr('uiThinking2')
+                  : tr('uiReasoningEffort3')}
                 <select
                   value={parameters.thinkingLevel}
                   onChange={(e) =>
@@ -298,7 +289,7 @@ export function ModelDetails({
                 >
                   {levels.map((level) => (
                     <option key={level} value={level}>
-                      {tr(...efforts[level])}
+                      {tr(efforts[level])}
                     </option>
                   ))}
                 </select>
@@ -306,14 +297,14 @@ export function ModelDetails({
             )}
             {cap.supportsThinkingBudget &&
               parameters.thinkingLevel === 'on' &&
-              numeric('thinkingBudget', tr('思考预算', 'Thinking budget'))}
+              numeric('thinkingBudget', tr('uiThinkingBudget2'))}
           </div>
           <small>
             {(
               [
-                ['supportsVision', tr('视觉', 'Vision')],
-                ['supportsTools', tr('工具', 'Tools')],
-                ['supportsStreaming', tr('流式', 'Streaming')],
+                ['supportsVision', tr('uiVision')],
+                ['supportsTools', tr('uiTools')],
+                ['supportsStreaming', tr('uiStreaming')],
               ] as const
             ).map(([field, label]) => (
               <span key={field}>
@@ -325,16 +316,16 @@ export function ModelDetails({
         </>
       )}
       <details>
-        <summary>{tr('高级配置', 'Advanced settings')}</summary>
+        <summary>{tr('uiAdvancedSettings2')}</summary>
         <div className={s.stack}>
           <label>
-            {tr('模型类型', 'Model type')}
+            {tr('uiModelType')}
             <select
               value={kind}
               onChange={(e) => setManual({ ...manual, kind: e.target.value as 'image' | 'chat' })}
             >
-              <option value="chat">{tr('对话', 'Chat')}</option>
-              <option value="image">{tr('生图', 'Image')}</option>
+              <option value="chat">{tr('uiChat')}</option>
+              <option value="image">{tr('uiImage')}</option>
             </select>
           </label>
           {!image && (
@@ -362,7 +353,7 @@ export function ModelDetails({
               <div className={s.grid}>
                 {current.protocol === 'openai' && (
                   <label>
-                    {tr('输出字段', 'Output field')}
+                    {tr('uiOutputField')}
                     <select
                       disabled={!!auto.cap.outputTokenField}
                       value={cap.outputTokenField ?? 'max_tokens'}
@@ -379,7 +370,7 @@ export function ModelDetails({
                   </label>
                 )}
                 <label>
-                  {tr('思考协议', 'Thinking format')}
+                  {tr('uiThinkingFormat3')}
                   <select
                     value={cap.thinkingProtocol ?? 'none'}
                     onChange={(e) => {
@@ -398,12 +389,12 @@ export function ModelDetails({
                       setParams({ ...params, thinkingLevel: 'auto', thinkingBudget: undefined })
                     }}
                   >
-                    <option value="none">{tr(...thinkingFormats.none)}</option>
+                    <option value="none">{tr(thinkingFormats.none)}</option>
                     {(fixedProtocol ? [fixedProtocol] : formats[current.protocol])
                       .filter((f) => f !== 'none')
                       .map((f) => (
                         <option key={f} value={f}>
-                          {tr(...thinkingFormats[f])} · {f}
+                          {tr(thinkingFormats[f])} · {f}
                         </option>
                       ))}
                   </select>
@@ -434,7 +425,7 @@ export function ModelDetails({
                             })
                           }
                         />
-                        {tr(...efforts[l])}
+                        {tr(efforts[l])}
                       </label>
                     ))}
                   </div>
@@ -445,7 +436,7 @@ export function ModelDetails({
                 <div className={s.grid}>
                   {cap.reasoningEffortValues.map((level) => (
                     <label key={level}>
-                      {tr(...efforts[level])} · reasoning_effort
+                      {tr(efforts[level])} · reasoning_effort
                       <input
                         value={cap.reasoningEffortMap?.[level] ?? level}
                         onChange={(e) =>
@@ -467,11 +458,11 @@ export function ModelDetails({
               <div className={s.grid}>
                 {(
                   [
-                    ['supportsVision', tr('视觉输入', 'Vision')],
-                    ['supportsTools', tr('工具调用', 'Tools')],
-                    ['supportsStreaming', tr('流式输出', 'Streaming')],
-                    ['supportsSearch', tr('搜索', 'Search')],
-                    ['supportsDeepseekExtensions', tr('DeepSeek 扩展', 'DeepSeek extensions')],
+                    ['supportsVision', tr('uiVision2')],
+                    ['supportsTools', tr('uiTools2')],
+                    ['supportsStreaming', tr('uiStreaming2')],
+                    ['supportsSearch', tr('uiSearch')],
+                    ['supportsDeepseekExtensions', tr('uiDeepSeekExtensions')],
                   ] as const
                 ).map(([k, label]) =>
                   current.protocol !== 'anthropic' &&
@@ -489,10 +480,7 @@ export function ModelDetails({
                 )}
               </div>
               <small>
-                {tr(
-                  '请仅声明网关已支持的能力。关闭流式输出会阻止当前模型发起请求。',
-                  'Only enable documented features. Disabling streaming blocks requests for this model.'
-                )}
+                {tr('uiOnlyEnableDocumentedFeatures')}
               </small>
             </>
           )}
@@ -501,15 +489,15 @@ export function ModelDetails({
       {message && <small role="status">{message}</small>}
       <div className={s.actions}>
         <Button size="s" variant="outlined" onClick={() => save(true)}>
-          {tr('恢复自动推荐', 'Restore defaults')}
+          {tr('uiRestoreDefaults')}
         </Button>
         <Button size="s" onClick={() => save()}>
-          {tr('保存', 'Save')}
+          {tr('uiSave')}
         </Button>
       </div>
     </div>
   )
   function show(value?: boolean) {
-    return value == null ? unknown : value ? tr('支持', 'Yes') : tr('不支持', 'No')
+    return value == null ? unknown : value ? tr('uiYes') : tr('uiNo')
   }
 }

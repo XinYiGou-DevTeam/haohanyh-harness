@@ -67,12 +67,19 @@ export const ImageParameters = memo(function ImageParameters() {
   const { imageCount, imageSize, imageFormat, imageQuality } = useSettings()
   const current = sizes.find(({ size }) => size === imageSize)
   const ratioSizes = sizes.filter(({ ratio }) => ratio === (current?.ratio ?? '1:1'))
-  const auto = tr('自动', 'Auto')
+  const auto = tr('uiAuto')
+  const qualityLabels: Record<(typeof IMAGE_QUALITIES)[number], string> = {
+    none: tr('uiImageQualityNone'),
+    low: tr('uiImageQualityLow'),
+    medium: tr('uiImageQualityMedium'),
+    high: tr('uiImageQualityHigh'),
+    max: tr('uiImageQualityMax'),
+  }
   const shapes: Record<string, string> = {
-    '1:1': tr('方图', 'Square'),
-    '3:2': tr('横图', 'Landscape'),
-    '2:3': tr('竖图', 'Portrait'),
-    '16:9': tr('横图', 'Landscape'),
+    '1:1': tr('uiSquare'),
+    '3:2': tr('uiLandscape'),
+    '2:3': tr('uiPortrait'),
+    '16:9': tr('uiLandscape'),
   }
   // 画幅始终可切换。优先保留当前分辨率，目标画幅没有该档时用通用的 2K。
   const ratioOptions = Object.keys(shapes).map((ratio) => {
@@ -82,16 +89,16 @@ export const ImageParameters = memo(function ImageParameters() {
     return [(match ?? fallback).size, ratio] as const
   })
   return (
-    <div className={styles.parameters} role="group" aria-label={tr('图片参数', 'Image settings')}>
+    <div className={styles.parameters} role="group" aria-label={tr('uiImageSettings')}>
       <Parameter
-        label={tr('张数', 'Count')}
+        label={tr('uiCount')}
         value={imageCount}
-        options={[1, 2, 3, 4].map((n) => [n, tr(n + ' 张', String(n))])}
+        options={[1, 2, 3, 4].map((count) => [count, tr('uiImageCountOption', { count })])}
         onChange={setImageCount}
-        hint={tr('按实际出图张数计费', 'Billed per image generated')}
+        hint={tr('uiBilledPerImageGenerated')}
       />
       <Parameter
-        label={tr('尺寸', 'Size')}
+        label={tr('uiSize')}
         value={imageSize}
         options={
           current
@@ -104,7 +111,7 @@ export const ImageParameters = memo(function ImageParameters() {
         onChange={setImageSize}
       />
       <Parameter
-        label={tr('格式', 'Format')}
+        label={tr('uiFormat')}
         value={imageFormat}
         options={[
           ['png', 'PNG'],
@@ -114,13 +121,13 @@ export const ImageParameters = memo(function ImageParameters() {
         onChange={setImageFormat}
       />
       <Parameter
-        label={tr('质量', 'Quality')}
+        label={tr('uiQuality')}
         value={imageQuality}
-        options={IMAGE_QUALITIES.map((quality) => [quality, quality])}
+        options={IMAGE_QUALITIES.map((quality) => [quality, qualityLabels[quality]])}
         onChange={setImageQuality}
       />
       <Parameter
-        label={tr('分辨率', 'Resolution')}
+        label={tr('uiResolution')}
         value={imageSize}
         options={[
           ...ratioSizes.map(({ size, resolution }) => [size, resolution] as const),
@@ -129,7 +136,7 @@ export const ImageParameters = memo(function ImageParameters() {
         onChange={setImageSize}
       />
       <Parameter
-        label={tr('画幅', 'Aspect ratio')}
+        label={tr('uiAspectRatio')}
         value={imageSize}
         options={[...ratioOptions, ['auto', auto]]}
         onChange={setImageSize}

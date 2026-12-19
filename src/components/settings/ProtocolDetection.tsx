@@ -60,25 +60,25 @@ export function ProtocolNote({
       .join(' · ')
   function describe(check: ModelCheck) {
     if (check.streamingDisabled) {
-      return tr('流式输出未启用', 'Streaming disabled')
+      return tr('uiStreamingDisabled')
     }
     // Earlier builds stored 402 as "unavailable". Keep existing records readable.
     if (check.httpStatus === 402 || check.status === 'billing') {
       switch (check.billingIssue) {
         case 'balance':
-          return tr('余额不足', 'Insufficient balance')
+          return tr('uiInsufficientBalance')
         case 'quota':
-          return tr('额度不足', 'Insufficient quota')
+          return tr('uiInsufficientQuota')
         case 'subscription':
-          return tr('请检查套餐', 'Check subscription')
+          return tr('uiCheckSubscription')
         default:
-          return tr(...statuses.billing)
+          return tr(statuses.billing)
       }
     }
     if (check.status === 'unavailable' && !check.httpStatus) {
-      return image ? tr('未返回图片', 'No image') : tr('未收到有效回复', 'No valid reply')
+      return image ? tr('uiNoImage') : tr('uiNoValidReply')
     }
-    return tr(...statuses[check.status])
+    return tr(statuses[check.status])
   }
   const note = checks.map(explain).join('\n')
   if (full && checks.length) {
@@ -119,7 +119,7 @@ export function ProtocolNote({
         : image
           ? 'Images · '
           : ''}
-      {tr('待验证', 'Untested')}
+      {tr('uiUntested')}
     </span>
   )
 }
@@ -172,32 +172,25 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
         { concurrency, signal: job.signal, onResult, onProgress: setProgress }
       )
       if (blocked === 'billing') {
-        setError(
-          tr(
-            '提供商返回 402，无法确认协议。请检查该连接的账户余额、密钥额度和套餐。已停止检测，未完成的模型保持原设置。',
-            'The provider returned 402. Protocol unverified. Check the account balance, key quota and plan. Detection stopped. Unfinished models are unchanged.'
-          )
-        )
+        setError(tr('replyInsufficientBalance'))
       } else if (blocked === 'limited') {
-        setError(
-          tr(
-            '提供商限流，已停止检测。未完成的模型保持原设置。请稍后降低并发数再试。',
-            'Rate limit reached. Detection stopped. Unfinished models are unchanged. Try again later with lower concurrency.'
-          )
-        )
+        setError(tr('uiModelDetectionRateLimitStopped'))
       }
       if (total > 1) {
-        const result = completed === total ? tr('检测完成', 'Finished') : tr('已停止', 'Stopped')
+        const result = completed === total ? tr('uiFinished') : tr('uiStopped')
         setSummary(
-          tr(
-            `${result} ${completed} / ${total} · 通过 ${passed} · 未通过 ${completed - passed}`,
-            `${result} ${completed} / ${total} · ${passed} passed · ${completed - passed} failed`
-          )
+          tr('uiModelDetectionSummaryPassed', {
+            result,
+            completed,
+            total,
+            passed,
+            failed: completed - passed,
+          })
         )
       }
     } catch {
       if (!job.signal.aborted) {
-        setError(tr('检测中断，请重试。', 'Detection interrupted. Try again.'))
+        setError(tr('uiModelAutoDetectStopped'))
       }
     } finally {
       controller.current = undefined
@@ -206,16 +199,16 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
   }
   const confirmation = plan && (
     <Modal
-      title={tr('自动检测协议', 'Detect protocols')}
+      title={tr('uiDetectProtocols')}
       className={s.confirm}
       onClose={() => setPlan(undefined)}
       footer={
         <>
           <Button size="s" variant="outlined" autoFocus onClick={() => setPlan(undefined)}>
-            {tr('取消', 'Cancel')}
+            {tr('uiCancel')}
           </Button>
           <Button size="s" onClick={() => void run()}>
-            {tr('开始检测', 'Start detection')}
+            {tr('uiStartDetection')}
           </Button>
         </>
       }
@@ -225,40 +218,24 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
           {c.name} ·{' '}
           {plan.chat.length + plan.image.length === 1
             ? (plan.chat[0] ?? plan.image[0])
-            : tr(
-                '共 ' + (plan.chat.length + plan.image.length) + ' 个模型',
-                plan.chat.length + plan.image.length + ' models'
-              )}
+            : tr('uiModelsCount', { count: plan.chat.length + plan.image.length })}
         </b>
         {!!plan.chat.length && (
           <span>
             {c.protocol === 'gemini'
-              ? tr(
-                  '每个文本模型发送 1 次 Gemini 短请求。',
-                  'Send one short Gemini request per text model.'
-                )
-              : tr(
-                  '将检测 ' +
-                    plan.chat.length +
-                    ' 个文本模型。每个模型依次尝试 Chat Completions、Responses 或 Anthropic Messages，最多发送 3 次短请求，首次通过即停止。',
-                  'Try Chat Completions, Responses or Anthropic Messages for ' +
-                    plan.chat.length +
-                    ' text models. Up to 3 short requests each, stopping at the first success.'
-                )}
+              ? tr('uiSendOneShortGemini')
+              : tr('uiTryProtocolsForTextModels', { count: plan.chat.length })}
           </span>
         )}
         {!!plan.skipped && (
           <small>
-            {tr(
-              '已跳过 ' + plan.skipped + ' 个此前检测成功的模型。',
-              'Skipped ' + plan.skipped + ' models with a previous successful check.'
-            )}
+            {tr('uiSkippedPreviouslySuccessfulModels', { count: plan.skipped })}
           </small>
         )}
         {plan.chat.length > 1 && (
           <div className={s.concurrency}>
             <label>
-              {tr('文本模型并发数', 'Concurrent text models')}
+              {tr('uiConcurrentTextModels')}
               <select value={concurrency} onChange={(e) => setConcurrency(Number(e.target.value))}>
                 {Array.from({ length: MAX_DETECTION_CONCURRENCY }, (_, i) => (
                   <option key={i} value={i + 1}>
@@ -268,10 +245,7 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
               </select>
             </label>
             <small>
-              {tr(
-                '并发越高，越容易触发限流。选 1 可逐个检测。',
-                'Higher concurrency may trigger rate limits. Choose 1 to check one at a time.'
-              )}
+              {tr('uiHigherConcurrencyMayTrigger')}
             </small>
           </div>
         )}
@@ -284,21 +258,11 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
                 onChange={(e) => setIncludeImages(e.target.checked)}
               />
             )}
-            {tr(
-              '逐个检测 OpenAI Images，每个图片模型实际生成 1 张测试图，共 ' +
-                plan.image.length +
-                ' 张。',
-              'Check OpenAI Images one at a time, generating one test image per model, ' +
-                plan.image.length +
-                ' total.'
-            )}
+            {tr('uiTestImagesForModels', { count: plan.image.length })}
           </label>
         )}
         <span>
-          {tr(
-            '请求可能计费。通过的模型会自动勾选，未通过的会取消勾选。停止后，已发出的请求仍可能计费。',
-            'Requests may incur charges. Passing models will be checked and failed models unchecked. Stopping does not reverse charges for requests already sent.'
-          )}
+          {tr('uiRequestsMayIncurCharges')}
         </span>
       </div>
     </Modal>
@@ -306,7 +270,7 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
   const control = (ids: string[], allowRetest = false) =>
     progress ? (
       <button type="button" className={s.link} onClick={() => controller.current?.abort()}>
-        {tr('停止', 'Stop')} {progress.completed} / {progress.total}
+        {tr('uiStop')} {progress.completed} / {progress.total}
       </button>
     ) : (
       <button
@@ -318,7 +282,7 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
         }
         onClick={() => request(ids, allowRetest)}
       >
-        {tr('自动检测', 'Auto-detect')}
+        {tr('uiAutoDetect')}
       </button>
     )
   const feedback = (
@@ -326,15 +290,16 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
       {progress && progress.total > 1 && (
         <div className={s.batchProgress}>
           <progress
-            aria-label={tr('检测进度', 'Detection progress')}
+            aria-label={tr('uiModelDetectionProgress')}
             value={progress.completed}
             max={progress.total}
           />
           <span>
-            {tr(
-              `检测中 ${progress.active.size} · 通过 ${progress.passed} · 未通过 ${progress.completed - progress.passed}`,
-              `${progress.active.size} active · ${progress.passed} passed · ${progress.completed - progress.passed} failed`
-            )}
+            {tr('uiModelDetectionProgress', {
+              active: progress.active.size,
+              passed: progress.passed,
+              failed: progress.completed - progress.passed,
+            })}
           </span>
         </div>
       )}

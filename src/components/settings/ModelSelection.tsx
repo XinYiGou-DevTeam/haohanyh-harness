@@ -57,10 +57,10 @@ export function ModelSelection({
     }
     setDraft({ ...draft, enabledModels: connection.models.filter((id) => next.has(id)) })
   }
-  const search = tr('搜索模型', 'Search models')
+  const search = tr('uiSearchModels2')
   return (
     <Modal
-      title={tr('选择模型', 'Select models')}
+      title={tr('uiSelectModels')}
       closable
       onClose={onClose}
       className={s.picker}
@@ -68,10 +68,10 @@ export function ModelSelection({
       footer={
         <>
           <span className={s.count} role="status">
-            {tr('已选', 'Selected')} {checked.size} / {connection.models.length}
+            {tr('uiSelected')} {checked.size} / {connection.models.length}
           </span>
           <Button size="s" variant="outlined" onClick={onClose}>
-            {tr('取消', 'Cancel')}
+            {tr('uiCancel')}
           </Button>
           <Button
             size="s"
@@ -83,7 +83,7 @@ export function ModelSelection({
               })
             }
           >
-            {tr('更新列表', 'Update list')}
+            {tr('uiUpdateList')}
           </Button>
         </>
       }
@@ -91,12 +91,9 @@ export function ModelSelection({
       {detection.confirmation}
       <p>
         <strong title={connection.name}>
-          {connection.name || tr('自定义模型 API', 'Custom model API')}
+          {connection.name || tr('uiCustomModelAPI')}
         </strong>
-        {tr(
-          '勾选后在聊天框显示。自动检测会根据结果更新勾选。',
-          'Checked models appear in chat. Auto-detect selects passing models.'
-        )}
+        {tr('uiCheckedModelsAppearIn')}
       </p>
       <div className={s.filter}>
         <input
@@ -116,7 +113,7 @@ export function ModelSelection({
           disabled={!visible.length || !!detection.progress}
           onClick={() => toggle(visible, !all)}
         >
-          {all ? tr('取消全选', 'Deselect all') : tr('全选', 'Select all')}
+          {all ? tr('uiDeselectAll') : tr('uiSelectAll')}
         </button>
       </div>
       {detection.feedback}
@@ -141,7 +138,7 @@ export function ModelSelection({
                 provider={catalog.get(id)?.ownedBy ?? connection.name}
                 title={names.get(id) && names.get(id) !== id ? id + ' · ' + names.get(id) : id}
               />
-              {connection.aliases?.includes(id) && <small>{tr('手动', 'Manual')}</small>}
+              {connection.aliases?.includes(id) && <small>{tr('uiManual')}</small>}
               <small className={s.pickerNote}>
                 <ProtocolNote c={draft} id={id} progress={detection.progress} />
               </small>
@@ -149,7 +146,7 @@ export function ModelSelection({
           </li>
         ))}
         {!visible.length && (
-          <li className={s.empty}>{tr('没有匹配的模型', 'No matching models')}</li>
+          <li className={s.empty}>{tr('uiNoMatchingModels2')}</li>
         )}
       </ul>
     </Modal>

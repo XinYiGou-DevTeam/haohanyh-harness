@@ -6,6 +6,7 @@ import {
   type Kind,
 } from '../connections.js'
 import { checkedThinking } from '../models/reasoning.js'
+import { translateCurrentMessage } from '../../i18n/messages.js'
 import { inputRoom } from '../models/capabilities.js'
 import {
   generateAndStoreImages,
@@ -1023,12 +1024,12 @@ const toOpenAiMessages = async (
       if (!file || !file.isImage || !supportsVision) {
         throw new ApiError(
           'protocol',
-          '该协议下附件尚不具备已确认的视觉支持。请配置视觉能力或使用兼容的 Messages 协议。'
+          translateCurrentMessage('uiErrorVisionSupportUnverified')
         )
       }
       const blob = await localFile(sessionId, file.id)
       if (!blob) {
-        throw new ApiError('protocol', `本地附件原件不可用：${file.name}`)
+        throw new ApiError('protocol', translateCurrentMessage('uiErrorLocalAttachmentUnavailable', { name: file.name }))
       }
       content.push({ type: 'image_url', image_url: { url: await blobAsDataUrl(blob) } })
     }
@@ -1377,7 +1378,7 @@ const streamReply = async (
     const blob = await localFile(sessionId, file.id)
     const asset = blob && (await persistReferenceBlob(blob, requestSettings.imageModel))
     if (!asset) {
-      throw new ApiError('protocol', '参考图读取失败，请重新上传。')
+      throw new ApiError('protocol', translateCurrentMessage('uiErrorReferenceImageRead'))
     }
     return asset
   }
@@ -1402,7 +1403,7 @@ const streamReply = async (
       try {
         if (selected && !material) {
           preparing = false
-          throw new ApiError('protocol', '所选图片已不在当前分支，请重新选择。')
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorImageNotInBranch'))
         }
         if (initial.mode === 'image') {
           preparing = false
@@ -1423,7 +1424,7 @@ const streamReply = async (
           (initial.connectionId && initial.connectionId !== requestSettings.chatId)
         ) {
           preparing = false
-          throw new ApiError('protocol', '该回复使用了另一条连接，请切回原对话连接。')
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorDifferentConnection'))
         }
         const prepared = await prepareFiles(sessionId, request, controller.signal, requestSettings)
         preparing = false
@@ -1469,10 +1470,10 @@ const streamReply = async (
             previous.protocol === protocol
         )
         if (!model.trim()) {
-          throw new ApiError('protocol', '请先在设置中填写对话模型 ID。')
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorChatModelRequired'))
         }
         if (!requestApiKey) {
-          throw new ApiError('protocol', '请先在设置中填写 API Key。')
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorApiKeyRequired'))
         }
         if (
           initial.thinking &&
@@ -1482,7 +1483,7 @@ const streamReply = async (
         ) {
           throw new ApiError(
             'protocol',
-            '当前模型的思考能力未知。请在设置中配置思考协议，或关闭深度思考后重试。'
+            translateCurrentMessage('uiErrorThinkingSupportUnverified')
           )
         }
         if (
@@ -1492,7 +1493,7 @@ const streamReply = async (
         ) {
           throw new ApiError(
             'protocol',
-            '当前思考强度不在已配置的允许范围内，请调整强度或模型能力设置。'
+            translateCurrentMessage('uiErrorThinkingEffortNotAllowed')
           )
         }
         if (
@@ -1504,23 +1505,23 @@ const streamReply = async (
         ) {
           throw new ApiError(
             'protocol',
-            '当前模型的搜索工具尚未配置。请关闭智能搜索，或在模型能力设置中确认网关支持的工具。'
+            translateCurrentMessage('uiErrorModelSearchUnconfigured')
           )
         }
         const contextBudget = initial.contextBudget ?? settings.contextBudget
         const outputBudget = initial.maxOutputTokens ?? settings.maxOutputTokens
         if (capability.contextWindow && outputBudget >= capability.contextWindow) {
-          throw new ApiError('protocol', '最大输出预算超过上下文上限，请调整模型设置。')
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorOutputBudgetContext'))
         }
         if (capability.maxOutputTokens && outputBudget > capability.maxOutputTokens) {
-          throw new ApiError('protocol', '最大输出预算超过模型上限，请调整设置。')
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorOutputBudgetModel'))
         }
         if (
           initial.thinking &&
           capability.thinkingProtocol === 'anthropic-budget' &&
           (!initial.thinkingBudget || initial.thinkingBudget >= outputBudget)
         ) {
-          throw new ApiError('protocol', '思考预算必须小于最大输出 Token，请调整高级设置。')
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorThinkingBelowOutput'))
         }
         const extra = advanced
           ? estimateTokens(instruction + '\n' + SYSTEM_PROMPT + (material?.prompt ?? '')) +
@@ -1534,7 +1535,7 @@ const streamReply = async (
           persist(sessionId)
         }
         if (estimateTokens(selectedMessages) > Math.min(contextBudget, inputLimit)) {
-          throw new ApiError('protocol', '当前输入超过估算的上下文预算，请减少输入或调整预算。')
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorInputContextBudget'))
         }
         const vision = capability.supportsVision === true
         const chatMessages =
@@ -1665,7 +1666,11 @@ const streamReply = async (
                 ...reply.blocks.filter((b) => b.type !== 'text'),
                 {
                   type: 'text',
-                  text: plan.text || (textOnly ? '好的，本轮只聊。' : '为你创作这幅画。'),
+                  text:
+                    plan.text ||
+                    (textOnly
+                      ? translateCurrentMessage('uiAdvancedTextOnlyReply')
+                      : translateCurrentMessage('uiAdvancedImageCreatedReply')),
                 },
               ],
             }
@@ -1685,7 +1690,7 @@ const streamReply = async (
           if (prompt && !textOnly) {
             const source = selected ? material : plan.edit ? await reference() : undefined
             if ((selected || plan.edit) && !source) {
-              throw new ApiError('protocol', '缺少待编辑的图片，请上传参考图。')
+              throw new ApiError('protocol', translateCurrentMessage('uiErrorImageToEditRequired'))
             }
             await paint(prompt, source)
           }
@@ -1695,7 +1700,7 @@ const streamReply = async (
           reply.stopReason !== 'refusal' &&
           !getReplyText(reply).trim()
         ) {
-          throw new ApiError('protocol', '对话接口未返回正文，请检查模型、输出预算或稍后重试。')
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorChatNoContent'))
         }
         if (!controller.signal.aborted && getReplyText(reply).trim()) {
           recordOutcome(chatConnection, model, 'ok', protocol)

@@ -2,6 +2,7 @@ import type { ChatRequest, ChatDelta } from './openai.js'
 import { ApiError, billingIssue } from './client.js'
 import { readServerSentEvents } from './sse.js'
 import { checkedThinking } from '../models/reasoning.js'
+import { translateCurrentMessage } from '../../i18n/messages.js'
 import { fetchProvider } from './transport.js'
 
 function parts(content: unknown, gemini: boolean) {
@@ -14,7 +15,7 @@ function parts(content: unknown, gemini: boolean) {
       }
       const match = /^data:(image\/[\w+.-]+);base64,(.+)$/.exec(url)
       if (!match) {
-        throw new ApiError('protocol', 'Gemini 需要内嵌图片。')
+        throw new ApiError('protocol', translateCurrentMessage('uiErrorGeminiInlineImageRequired'))
       }
       return { inlineData: { mimeType: match[1], data: match[2] } }
     }
@@ -23,7 +24,7 @@ function parts(content: unknown, gemini: boolean) {
 }
 export function alternateBody(r: ChatRequest) {
   if (r.search) {
-    throw new ApiError('protocol', '此协议未启用搜索。')
+    throw new ApiError('protocol', translateCurrentMessage('uiErrorSearchNotEnabled'))
   }
   const fields = checkedThinking(r)
   if (r.protocol === 'gemini') {
@@ -93,7 +94,7 @@ export async function* alternateStream(
     }
     const e = JSON.parse(data)
     if (e.error || e.type === 'error' || e.type === 'response.failed') {
-      throw new ApiError('stream', '模型响应失败。')
+      throw new ApiError('stream', translateCurrentMessage('uiErrorModelResponseFailed'))
     }
     if (gemini) {
       const c = e.candidates?.[0]
@@ -122,5 +123,5 @@ export async function* alternateStream(
       }
     }
   }
-  throw new ApiError('interrupted', '流在结束标记到达前中断。')
+  throw new ApiError('interrupted', translateCurrentMessage('uiErrorStreamInterrupted'))
 }

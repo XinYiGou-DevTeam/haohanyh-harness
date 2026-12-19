@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useTranslate } from '../i18n/index.js'
+import { translate, useTranslate } from '../i18n/index.js'
 import { useSettings } from '../services/settings.js'
 import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
 import {
@@ -70,8 +70,8 @@ export const App = () => {
   useEffect(() => {
     document.title =
       activeId === null
-        ? 'Haohanyh - Everything Boundless'
-        : `${activeTitle || t('untitledChat')} - Haohanyh`
+        ? t('uiSystemPromptForNewChat')
+        : t('uiTabTitleChat', { title: activeTitle || t('untitledChat') })
   }, [activeId, activeTitle, t])
 
   // 文件数、存储空间达到上限时，附件上只显示「上传失败」，原因用 toast 说明
@@ -89,7 +89,7 @@ export const App = () => {
   useEffect(() => {
     void Promise.all([
       initConnections(),
-      initImageAssets().catch(() => showToast('图片历史读取失败')),
+      initImageAssets().catch(() => showToast(translate('uiImageHistoryReadFailed'))),
     ]).then(initChat)
   }, [])
 

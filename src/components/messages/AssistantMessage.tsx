@@ -75,7 +75,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   return (
     <div className={styles.message}>
       {message.contextTrimmed ? (
-        <small role="status">本轮历史内容已按估算的上下文预算裁剪。</small>
+        <small role="status">{t('uiModelContextTrimmed')}</small>
       ) : null}
       {refused ? null : (
         <ReplyArea
@@ -141,7 +141,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                 className={styles.noticeAction}
                 onClick={() => openSettings('models')}
               >
-                切换连接
+                {t('uiSwitchConnection')}
               </button>
             ) : null}
           </span>

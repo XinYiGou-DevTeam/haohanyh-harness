@@ -1,4 +1,4 @@
-import { isTranslationKey, translate } from '../../i18n/index.js'
+import { isTranslationMessageKey, translateCurrentMessage } from '../../i18n/messages.js'
 import { classifyStatus } from '../api/errors.js'
 import type { AssistantMessage } from './types.js'
 
@@ -21,31 +21,34 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
     const { kind, status, localMessage } = reply.error
     // 导入的历史可能来自不同版本；不识别的文案沿用保存时的原文。
     const message =
-      localMessage && isTranslationKey(localMessage.key)
-        ? translate(localMessage.key, localMessage.params)
+      localMessage && isTranslationMessageKey(localMessage.key)
+        ? translateCurrentMessage(localMessage.key, localMessage.params)
         : reply.error.message
     // 历史补传错误刷新后仍需说明原因，恢复沿用附件卡片或重新生成。
     if (kind === 'upload') {
-      return { text: message || translate('uploadFileStatusFailed') }
+      return { text: message || translateCurrentMessage('uploadFileStatusFailed') }
     }
     if (kind === 'network') {
-      return { text: translate('commonNetworkErrorToast') }
+      return { text: translateCurrentMessage('commonNetworkErrorToast') }
     }
     switch (classifyStatus(status)) {
       case 'unauthorized':
-        return { text: translate('replyInvalidApiKey'), action: 'apiKey' }
+        return { text: translateCurrentMessage('replyInvalidApiKey'), action: 'apiKey' }
       case 'insufficientBalance':
-        return { text: translate('replyInsufficientBalance'), action: 'topUp' }
+        return { text: translateCurrentMessage('replyInsufficientBalance'), action: 'topUp' }
       case 'rateLimited':
-        return { text: translate('replyRateLimited') }
+        return { text: translateCurrentMessage('replyRateLimited') }
       case 'serverBusy':
-        return { text: translate('completionServerBusyToast') }
+        return { text: translateCurrentMessage('completionServerBusyToast') }
       default:
         if (reply.mode === 'advanced' && (kind === 'http' || kind === 'stream')) {
-          const stage = ['对话', reply.model, status && 'HTTP ' + status]
-            .filter(Boolean)
-            .join(' · ')
-          return { text: stage + ' — ' + (message || '未收到有效回复') + '。本轮未调用生图模型。' }
+          return {
+            text: translateCurrentMessage('uiAdvancedReplyFailure', {
+              model: reply.model ?? '',
+              status: status ? ' · HTTP ' + status : '',
+              message: message || translateCurrentMessage('uiNoValidReply'),
+            }),
+          }
         }
         return message ? { text: message } : null
     }
@@ -57,7 +60,7 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
   }
   if (reply.stopReason === 'refusal') {
     // 导入的拒绝回复优先展示归档中的模板，普通正文仍不可展示。
-    return { text: template || translate('replyRefused'), presentation: 'response' }
+    return { text: template || translateCurrentMessage('replyRefused'), presentation: 'response' }
   }
   if (template) {
     return { text: template, presentation: 'response' }

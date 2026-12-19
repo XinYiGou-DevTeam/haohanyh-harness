@@ -90,7 +90,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       mode === 'image' &&
       (files.length + attachments.length > 1 || !/^image\/(png|jpeg|webp)$/.test(files[0].type))
     ) {
-      showToast('请使用一张 PNG、JPEG 或 WebP 参考图')
+      showToast(t('uiPleaseUseOnePngJpegOrWebpReferenceImage'))
       return
     }
     if (
@@ -98,7 +98,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       chatProtocol !== 'anthropic' &&
       (!capability.supportsVision || files.some((f) => !f.type.startsWith('image/')))
     ) {
-      showToast('请切换到支持视觉输入的对话模型，并选择图片')
+      showToast(t('uiSwitchToAVisionCapableChatModel'))
       return
     }
     const error = addDraftFiles(sessionId, files, mode, settings)
@@ -146,7 +146,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       return
     }
     if (mode === 'image' && (attachments.length > 1 || attachments.some((item) => !item.isImage))) {
-      showToast('生图只支持一张参考图')
+      showToast(t('uiImageGenerationSupportsOneReferenceImage'))
       return
     }
     if (!sendMessage(sessionId)) {
@@ -174,31 +174,31 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
           <div className={styles.modelRow}>
             {material ? (
               <>
-                <img src={material.dataUrl} width="36" height="36" alt="本轮参考图" />
+                <img src={material.dataUrl} width="36" height="36" alt={t('uiReferenceImageForTheCurrentTurn')} />
                 <small
                   title={
                     capability.supportsVision &&
                     chatProtocol !== 'anthropic' &&
                     material.dataUrl.startsWith('data:image/')
-                      ? '对话和生图模型都会收到这张图片'
-                      : '对话模型仅参考提示词，生图模型会收到原图'
+                      ? t('uiBothModelsWillReceiveThisImage')
+                      : t('uiOnlyTheImageModelReceives')
                   }
                 >
-                  每轮生图 · 按张计费
+                  {t('uiEachRoundIsBilledPerImage')}
                   {attachments.some((file) => file.isImage) && (
-                    <span> · 新图由对话模型提取细节，生图模型只接收底图和文字</span>
+                    <span>{t('uiChatModelExtractsDetailsAndTheImageModelReceivesBaseImage')}</span>
                   )}
                 </small>
               </>
             ) : (
-              <small>参考图已不可用，请重新选择</small>
+              <small>{t('uiReferenceImageIsUnavailablePleaseSelectAgain')}</small>
             )}
             <button
               type="button"
               className={styles.exitMaterial}
               onClick={() => setDraftMaterial(sessionId)}
             >
-              退出连续生图
+              {t('uiExitContinuousImageCreation')}
             </button>
           </div>
         ) : null}
@@ -211,14 +211,14 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
           className={styles.textarea}
           placeholder={
             mode === 'chat'
-              ? '给 AI 发送消息…'
+              ? t('uiSendAMessageToTheAssistant')
               : mode === 'image'
                 ? attachments.length
-                  ? '描述你想修改的地方…'
-                  : '描述想生成的画面，或添加一张参考图…'
+                  ? t('uiDescribeTheChangesYouWant')
+                  : t('uiDescribeAnImageOrAddAReference')
                 : material
-                  ? '接着聊，AI 会根据这张图继续画…'
-                  : '聊一聊，或请 AI 为你画图…'
+                  ? t('uiContinueTheConversationAndImage')
+                  : t('uiChatOrAskTheAssistantToDraw')
           }
           rows={2}
           // 移动端不自动聚焦，避免一打开就弹出键盘

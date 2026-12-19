@@ -38,7 +38,7 @@ export const ApiKeyField = ({ editor }: { editor: ApiKeyEditor }) => {
               onClick={() => setEditing(true)}
             />
             <button type="button" onClick={() => setApiKey(null)}>
-              清除
+              {t('uiClear')}
             </button>
           </div>
         ) : (
@@ -69,7 +69,7 @@ export const ApiKeyField = ({ editor }: { editor: ApiKeyEditor }) => {
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => setVisible(!visible)}
             >
-              {visible ? '隐藏' : '显示'}
+              {visible ? t('uiHide') : t('uiShow')}
             </button>
             <button
               type="button"
@@ -77,7 +77,7 @@ export const ApiKeyField = ({ editor }: { editor: ApiKeyEditor }) => {
               onMouseDown={(event) => event.preventDefault()}
               onClick={form.saveWithoutTest}
             >
-              保存
+              {t('uiSave')}
             </button>
             {!isMobile && form.value.trim() ? (
               <>

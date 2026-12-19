@@ -4,16 +4,16 @@ import { ChatInput } from '../chatInput/ChatInput.js'
 import { MobileHeader } from './MobileHeader.js'
 import styles from './Welcome.module.css'
 import { useSettings } from '../../services/settings.js'
+import { useTranslate } from '../../i18n/index.js'
 
 /** 新对话：问候语 + 输入框。桌面端居中；移动端输入框吸底 */
 export const Welcome = () => {
   const isMobile = useIsMobile()
   const mode = useSettings((state) => state.mode)
-  const title = {
-    chat: '今天想聊些什么？',
-    image: '想画一幅什么样的图？',
-    advanced: '让对话有画面',
-  }[mode]
+  const t = useTranslate()
+  const title = t(
+    mode === 'chat' ? 'welcomeTitleChat' : mode === 'image' ? 'welcomeTitleImage' : 'welcomeTitleAdvanced'
+  )
   return (
     <div className={styles.container}>
       {isMobile ? <MobileHeader /> : null}

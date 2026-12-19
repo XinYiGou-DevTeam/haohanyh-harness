@@ -1,4 +1,5 @@
 import { readStorage, removeStorageKey, storageKey, writeStorage } from './storage.js'
+import { translateMessageFor } from '../i18n/messages.js'
 
 /**
  * Local API-key vault.
@@ -563,43 +564,28 @@ export function removeKeyVault() {
 }
 
 export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US') {
+  const t = (key: Parameters<typeof translateMessageFor>[1], params?: Record<string, string | number>) =>
+    translateMessageFor(language, key, params)
   if (
     error instanceof Error &&
     error.name === 'SecurityError' &&
     ['127.0.0.1', '[::1]'].includes(location.hostname)
   ) {
     const host = location.port ? 'localhost:' + location.port : 'localhost'
-    return language === 'zh-CN'
-      ? `浏览器拒绝在此 IP 地址使用 Passkey。可在 ${host} 开启密钥保存，两个地址的本地数据相互独立。`
-      : `The browser blocked passkeys on this IP address. You can set up key storage at ${host}. Each address has separate local data.`
+    return t('uiErrorPasskeyLoopback', { host })
   }
   const code = error instanceof Error ? error.message : ''
-  if (language === 'zh-CN') {
-    return code === 'passkey-secure-context'
-      ? 'Passkey 需要 HTTPS 或 localhost 页面。当前页面无法启用浏览器密钥保存。'
-      : code === 'passkey-origin-changed'
-        ? '此 Passkey 保险库属于其他网站地址，无法在当前地址解锁。'
-        : code === 'passkey-unsupported'
-          ? '此浏览器不支持 Passkey 密钥库。请使用支持 WebAuthn 和 PRF 的浏览器。'
-          : code === 'passkey-prf-unsupported'
-            ? '当前浏览器或 Passkey 不支持安全密钥派生，请改用支持 PRF 的浏览器。'
-            : code === 'passkey-cancelled'
-              ? 'Passkey 操作已取消。'
-              : code === 'passkey-locked'
-                ? '请先使用 Passkey 解锁浏览器密钥库。'
-                : 'Passkey 解锁失败，请重试或改用当前标签页临时保存。'
-  }
   return code === 'passkey-secure-context'
-    ? 'Passkeys require HTTPS or localhost. Browser key storage cannot be enabled on this page.'
+    ? t('uiErrorPasskeySecureContext')
     : code === 'passkey-origin-changed'
-      ? 'This passkey vault belongs to a different site address and cannot be unlocked here.'
+      ? t('uiErrorPasskeyOriginChanged')
       : code === 'passkey-unsupported'
-        ? 'This browser cannot create passkey vaults. Use a browser that supports WebAuthn and PRF.'
+        ? t('uiErrorPasskeyUnsupported')
         : code === 'passkey-prf-unsupported'
-          ? 'This browser or passkey does not support secure PRF derivation. Use a browser with PRF support.'
+          ? t('uiErrorPasskeyPrfUnsupported')
           : code === 'passkey-cancelled'
-            ? 'The passkey operation was cancelled.'
+            ? t('uiErrorPasskeyCancelled')
             : code === 'passkey-locked'
-              ? 'Unlock the browser key vault with your passkey first.'
-              : 'Passkey unlock failed. Retry or keep keys temporary in this tab.'
+              ? t('uiErrorPasskeyLocked')
+              : t('uiErrorPasskeyFailed')
 }

@@ -25,9 +25,9 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
   const vaultLocked = useSettings((state) => !!state.lockedKeyIds)
   const locale = useSettings((state) => state.locale)
   const formats = {
-    native: tr('本站备份 · JSON', 'Native backup · JSON'),
+    native: tr('uiNativeBackupJSON'),
     'cc-switch': 'CC Switch · SQL',
-    magpie: tr('Magpie · 加密备份', 'Magpie · Encrypted backup'),
+    magpie: tr('uiMagpieEncryptedBackup'),
   }
   const [format, setFormat] = useState<AssetFormat>('native')
   const [preview, setPreview] = useState<Preview>()
@@ -40,8 +40,8 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
     [error, setError] = useState('')
   const rows = snapshot ?? preview?.assets ?? []
   const name = exporting
-    ? tr('导出模型与 API', 'Export models & APIs')
-    : tr('导入模型与 API', 'Import models & APIs')
+    ? tr('uiExportModelsAPIs')
+    : tr('uiImportModelsAPIs')
   const magpie = exporting && format === 'magpie'
   const hasKeys = rows.some((c, i) => selected.includes(i) && c.key && c.key !== '@local')
   const mismatch = magpie && repeat !== pass
@@ -80,22 +80,13 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
         setLocked(true)
       } else if (failure === 'limit') {
         setError(
-          tr(
-            '文件过大，请分批导入。最多 64 MB、1,000 条连接和 50,000 个模型。',
-            'Split the backup into files of up to 64 MB, 1,000 connections and 50,000 models.'
-          )
+          tr('uiFileTooLargeSplitBackup')
         )
       } else {
         setError(
           locked
-            ? tr(
-                '口令不正确或备份已损坏，请重试。',
-                'Incorrect passphrase or damaged backup. Try again.'
-              )
-            : tr(
-                '无法解析文件。请选择本站 JSON、CC Switch SQL 或 Magpie 备份。',
-                'Choose a valid native JSON, CC Switch SQL or Magpie backup.'
-              )
+            ? tr('uiIncorrectPassphraseOrBackup')
+            : tr('uiCannotParseChooseSupportedBackup')
         )
       }
     } finally {
@@ -136,27 +127,16 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
           preview.assets.filter((_, i) => selected.includes(i))
         )
         const note = saved
-          ? tr('已保存到本机', 'Saved locally')
-          : tr(
-              '存储空间不足或不可用，部分数据仅本页有效',
-              'Storage unavailable. Some data is temporary.'
-            )
-        showToast(
-          tr(
-            '新增 ' + added + ' 条，合并 ' + merged + ' 条。',
-            added + ' added, ' + merged + ' merged. '
-          ) + note
-        )
+          ? tr('uiSavedLocally')
+          : tr('uiStorageUnavailableSomeDataTemporary')
+        showToast(tr('uiAddedAndMergedItems', { added, merged }) + ' ' + note)
       }
       close()
     } catch (reason) {
       setError(
         reason instanceof Error && reason.message.startsWith('passkey-')
           ? keyVaultErrorMessage(reason, locale)
-          : tr(
-              '处理失败，请检查文件和浏览器设置后重试。',
-              'Could not transfer assets. Check the file and browser settings.'
-            )
+            : tr('uiUnableToTransferAssets')
       )
     } finally {
       setBusy(false)
@@ -180,10 +160,7 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
             setSnapshot(list)
             if (list.length !== useSettings.getState().connections.length) {
               setError(
-                tr(
-                  '已跳过没有公开地址的托管连接。',
-                  'Skipped managed connections without a public URL.'
-                )
+                tr('uiNoPublicAddressManagedConnection')
               )
             }
           })()
@@ -191,16 +168,13 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
               setError(
                 reason instanceof Error && reason.message.startsWith('passkey-')
                   ? keyVaultErrorMessage(reason, locale)
-                  : tr(
-                      '处理失败，请检查文件和浏览器设置后重试。',
-                      'Could not transfer assets. Check the file and browser settings.'
-                    )
+                : tr('uiUnableToTransferAssets')
               )
             )
             .finally(() => setBusy(false))
         }}
       >
-        {tr('导出模型', 'Export models')}
+        {tr('uiExportModels')}
       </Button>
       <Button
         variant="outlined"
@@ -208,7 +182,7 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
         disabled={disabled}
         onClick={() => input.current?.click()}
       >
-        {tr('导入模型', 'Import models')}
+        {tr('uiImportModels')}
       </Button>
       <input
         hidden
@@ -237,7 +211,7 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
           footer={
             <>
               <Button size="m" variant="outlined" disabled={busy} onClick={close}>
-                {tr('取消', 'Cancel')}
+                {tr('uiCancel')}
               </Button>
               <Button
                 size="m"
@@ -250,12 +224,12 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
                 onClick={() => void confirm()}
               >
                 {busy
-                  ? tr('处理中…', 'Working…')
+                  ? tr('uiWorking')
                   : locked
-                    ? tr('解密并预览', 'Unlock preview')
+                    ? tr('uiUnlockPreview')
                     : exporting
-                      ? tr('下载文件', 'Download')
-                      : tr('确认导入', 'Import')}
+                      ? tr('uiDownload')
+                      : tr('uiImport')}
               </Button>
             </>
           }
@@ -265,7 +239,7 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
               {exporting && (
                 <>
                   <label>
-                    {tr('导出格式', 'File format')}
+                    {tr('uiFileFormat')}
                     <select
                       value={format}
                       disabled={busy}
@@ -286,22 +260,13 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
                   </label>
                   {format === 'cc-switch' ? (
                     <div className={s.warning}>
-                      {tr(
-                        '导入 SQL 会替换整个数据库，包括提示词和 MCP 设置。请先备份 CC Switch。仅导出已启用模型，OpenAI Chat 需开启本地代理。',
-                        'Back up CC Switch first. SQL replaces its entire database, including prompts and MCP settings. Only enabled models transfer. OpenAI Chat needs the local proxy.'
-                      )}
+                      {tr('uiBackUpCCSwitch')}
                     </div>
                   ) : (
                     <small>
                       {magpie
-                        ? tr(
-                            '仅导出提供商。Magpie 会更新相同 ID 的提供商。',
-                            'Only providers are exported. Magpie updates matching provider IDs.'
-                          )
-                        : tr(
-                            '保留完整模型目录、勾选、别名、默认模型和自定义参数。',
-                            'Includes the full catalog, selections, aliases, defaults and custom settings.'
-                          )}
+                        ? tr('uiOnlyProvidersAreExported')
+                        : tr('uiIncludesTheFullCatalog')}
                     </small>
                   )}
                 </>
@@ -310,17 +275,11 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
                 <>
                   <b>{preview.format === 'magpie' ? 'Magpie' : formats[preview.format]}</b>
                   <small>
-                    {tr(
-                      '请核对地址。相同地址、协议和密钥的连接将合并，保留已有设置。导入不会发起 API 请求。',
-                      'Review addresses. Matching URLs, protocols and keys merge without overwriting local settings. Import makes no API requests.'
-                    )}
+                    {tr('uiReviewAddressesMatchingURLs')}
                   </small>
                   {preview.skipped > 0 && (
                     <div className={s.warning}>
-                      {tr(
-                        '已跳过 ' + preview.skipped + ' 条不支持、已停用或无效的配置。',
-                        preview.skipped + ' unsupported, disabled or invalid entries skipped.'
-                      )}
+                      {tr('uiSkippedInvalidConfigurationCount', { count: preview.skipped })}
                     </div>
                   )}
                 </>
@@ -328,7 +287,7 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
               {(locked || magpie) && (
                 <div className={magpie ? s.grid : s.stack}>
                   <label>
-                    {tr('Magpie 备份口令', 'Magpie passphrase')}
+                    {tr('uiMagpiePassphrase')}
                     <input
                       type="password"
                       value={pass}
@@ -342,7 +301,7 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
                   </label>
                   {magpie && (
                     <label>
-                      {tr('再次输入口令', 'Repeat passphrase')}
+                      {tr('uiRepeatPassphrase')}
                       <input
                         type="password"
                         value={repeat}
@@ -355,7 +314,7 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
                 </div>
               )}
               {mismatch && repeat && (
-                <small role="alert">{tr('两次口令不一致', 'Passphrases do not match')}</small>
+                <small role="alert">{tr('uiPassphrasesDoNotMatch')}</small>
               )}
               {error && <small role="alert">{error}</small>}
             </div>
@@ -379,33 +338,21 @@ export function ModelAssetActions({ disabled }: { disabled: boolean }) {
                           onChange={(e) => setIncludeKeys(e.target.checked)}
                         />
                         {magpie
-                          ? tr('加密导出 API Key', 'Include encrypted API keys')
-                          : tr(
-                              '以明文导出 API Key，请妥善保管文件',
-                              'Include plaintext API keys. Keep this file private.'
-                            )}
+                          ? tr('uiIncludeEncryptedAPIKeys')
+                          : tr('uiIncludePlaintextAPIKeys')}
                       </label>
                     )}
                     {snapshot.some((c, i) => c.managed && selected.includes(i)) && (
                       <small>
-                        {tr(
-                          '本机托管连接只导出地址和模型配置，需在目标工具补填密钥。',
-                          'Managed keys stay on the server. Enter them in the destination app.'
-                        )}
+                        {tr('uiManagedConnectionTargetKeyWarning')}
                       </small>
                     )}
                   </>
                 ) : (
                   <small>
                     {useSettings.getState().saveKeysInBrowser
-                      ? tr(
-                          '连接和目录保存在本机。密钥由 Passkey 保护，导出或使用前需要验证。',
-                          'Connections and models are saved locally. Passkey-protected keys require verification before export or use.'
-                        )
-                      : tr(
-                          '连接和目录保存在本机，密钥只在当前标签页有效。可在「模型与 API」补填密钥或刷新目录。',
-                          'Connections and models are saved locally. Keys stay in this tab. Add missing keys or refresh in Models & API.'
-                        )}
+                      ? tr('uiConnectionsAndModelsAre')
+                      : tr('uiConnectionsAndModelsAre2')}
                   </small>
                 )}
               </div>
@@ -442,7 +389,7 @@ function usePages(total: number, rowHeight: number, max: number) {
     <div className={s.pager}>
       <IconButton
         icon={<IconChevronRightOutline14 />}
-        aria-label={tr('上一页', 'Previous page')}
+        aria-label={tr('uiPreviousPage')}
         disabled={!page}
         onClick={() => setAnchor(start - size)}
       />
@@ -451,7 +398,7 @@ function usePages(total: number, rowHeight: number, max: number) {
       </small>
       <IconButton
         icon={<IconChevronRightOutline14 />}
-        aria-label={tr('下一页', 'Next page')}
+        aria-label={tr('uiNextPage')}
         disabled={page + 1 >= pages}
         onClick={() => setAnchor(start + size)}
       />
@@ -482,7 +429,7 @@ function AssetList({
     <>
       <div className={s.head}>
         <b>
-          {tr('已选', 'Selected')} {selected.length} / {rows.length}
+          {tr('uiSelected')} {selected.length} / {rows.length}
         </b>
         {pager}
         <button
@@ -490,7 +437,7 @@ function AssetList({
           disabled={busy}
           onClick={() => onChange(all ? [] : rows.map((_, i) => i))}
         >
-          {all ? tr('取消全选', 'Select none') : tr('全选', 'Select all')}
+          {all ? tr('uiSelectNone') : tr('uiSelectAll')}
         </button>
       </div>
       <div className={s.pages} ref={ref} style={style}>
@@ -526,21 +473,21 @@ function AssetList({
                             : 'Responses'}{' '}
                       ·{' '}
                       {a.key && a.key !== '@local'
-                        ? tr('有密钥', 'Has key')
-                        : tr('需补填密钥', 'Key needed')}
+                        ? tr('uiHasKey')
+                        : tr('uiKeyNeeded')}
                     </small>
                   </span>
                 </label>
                 <div className={s.assetInfo}>
                   {merging && (
-                    <small>{merging.has(i) ? tr('合并', 'Merge') : tr('新增', 'New')}</small>
+                    <small>{merging.has(i) ? tr('uiMerge') : tr('uiNew')}</small>
                   )}
                   <button
                     className={s.link}
                     disabled={busy}
                     onClick={() => setDetails({ ...a, baseUrl: address })}
                   >
-                    {tr(models + ' 个模型', models + ' models')} <IconChevronRightOutline14 />
+                    {tr('uiModelCountLabel', { count: models })} <IconChevronRightOutline14 />
                   </button>
                 </div>
               </div>
@@ -559,7 +506,7 @@ function AssetDetails({ asset, close }: { asset: Asset; close: () => void }) {
   const enabled = new Set(asset.enabledModels ?? asset.models)
   return (
     <Modal
-      title={tr('模型目录', 'Model catalog')}
+      title={tr('uiModelCatalog')}
       closable
       onClose={close}
       className={s.transfer}
@@ -573,7 +520,7 @@ function AssetDetails({ asset, close }: { asset: Asset; close: () => void }) {
         </div>
         <div className={s.head}>
           <b>
-            {tr('已启用', 'Enabled')} {enabled.size} / {asset.models.length}
+            {tr('uiEnabled')} {enabled.size} / {asset.models.length}
           </b>
           {pager}
         </div>
@@ -582,7 +529,7 @@ function AssetDetails({ asset, close }: { asset: Asset; close: () => void }) {
             {asset.models.slice(start, start + size).map((id) => (
               <div key={id} className={s.assetModel}>
                 <span title={id}>{id}</span>
-                {!enabled.has(id) && <small>{tr('未启用', 'Disabled')}</small>}
+                {!enabled.has(id) && <small>{tr('uiDisabled')}</small>}
               </div>
             ))}
           </div>

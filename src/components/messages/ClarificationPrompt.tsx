@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { ensureApiKey } from '../settings/settingsDialogState.js'
 import { sendMessage } from '../../services/chat/store.js'
 import { setDraftText } from '../../services/chat/drafts.js'
+import { useTranslate } from '../../i18n/index.js'
 import type { AppMode } from '../../services/settings.js'
 import type { ClarificationRequest, ClarificationStep } from './clarification.js'
 import styles from './ClarificationPrompt.module.css'
@@ -41,6 +42,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
   const [open, setOpen] = useState(true)
   const [stepIndex, setStepIndex] = useState(0)
   const [answers, setAnswers] = useState(() => emptyAnswers(request))
+  const t = useTranslate()
   const titleId = useId()
   const step = request.steps[stepIndex]
   const answer = answers[stepIndex]
@@ -103,12 +105,12 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
             <section className={styles.dialog} role="dialog" aria-labelledby={titleId}>
               <header className={styles.header}>
                 <div className={styles.heading}>
-                  <p className={styles.eyebrow}>AI 需要你的确认</p>
+                  <p className={styles.eyebrow}>{t('uiAINeedsYourConfirmation')}</p>
                   <h2 id={titleId} className={styles.title}>
                     {request.title}
                   </h2>
                 </div>
-                <button type="button" className={styles.close} aria-label="关闭" onClick={dismiss}>
+                <button type="button" className={styles.close} aria-label={t('close')} onClick={dismiss}>
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
                     <path
                       d="m4 4 8 8M12 4l-8 8"
@@ -121,7 +123,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
               </header>
               <div className={styles.body}>
                 <div className={styles.stepMeta}>
-                  <span>{step.eyebrow || '澄清问题'}</span>
+                  <span>{step.eyebrow || t('uiClarificationQuestion')}</span>
                   <span className={styles.progress}>
                     {stepIndex + 1} / {request.steps.length}
                   </span>
@@ -144,7 +146,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
                             <span className={styles.optionLabel}>
                               {option.label}
                               {option.recommended ? (
-                                <span className={styles.recommended}>推荐</span>
+                                <span className={styles.recommended}>{t('uiRecommended')}</span>
                               ) : null}
                             </span>
                             {option.description ? (
@@ -161,7 +163,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
                   <input
                     className={styles.input}
                     value={answer.custom}
-                    placeholder={step.placeholder || '输入你的答案'}
+                    placeholder={step.placeholder || t('uiEnterYourAnswer')}
                     onChange={(event) => setAnswer({ custom: event.target.value })}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
@@ -175,7 +177,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
               <footer className={styles.footer}>
                 <div className={styles.footerLeft}>
                   <button type="button" className={styles.footerButton} onClick={dismiss}>
-                    跳过
+                    {t('uiSkip')}
                   </button>
                 </div>
                 <div className={styles.footerRight}>
@@ -185,7 +187,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
                       className={styles.footerButton}
                       onClick={() => setStepIndex((current) => current - 1)}
                     >
-                      上一步
+                      {t('uiPreviousStep')}
                     </button>
                   ) : null}
                   <button
@@ -194,7 +196,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
                     disabled={!canAdvance}
                     onClick={next}
                   >
-                    {stepIndex === request.steps.length - 1 ? '提交' : '下一题'}
+                    {stepIndex === request.steps.length - 1 ? t('uiSubmit') : t('uiNextQuestion')}
                   </button>
                 </div>
               </footer>
@@ -209,7 +211,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
       {panel}
       {!open ? (
         <button type="button" className={styles.reopen} onClick={() => setOpen(true)}>
-          继续回答 AI 的问题
+          {t('uiContinueAnsweringTheAIQuestion')}
         </button>
       ) : null}
     </>

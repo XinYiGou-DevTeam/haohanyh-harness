@@ -1,3 +1,5 @@
+import { translate } from '../../i18n/index.js'
+
 export type ClarificationOption = {
   label: string
   description?: string
@@ -98,7 +100,7 @@ const normalizeRequest = (value: unknown): ClarificationRequest | null => {
     return null
   }
   return {
-    title: text(item.title || item.heading) || 'AI 想先确认几件事',
+    title: text(item.title || item.heading) || translate('uiAINeedsYourConfirmation'),
     steps,
   }
 }

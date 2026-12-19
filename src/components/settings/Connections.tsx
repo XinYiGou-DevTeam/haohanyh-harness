@@ -60,18 +60,18 @@ function Provider({
         <div className={s.identity}>
           <b>{c.name}</b>
           {c.managed ? (
-            <small>{tr('来自本机 .env', 'From local .env')}</small>
+            <small>{tr('uiFromLocalEnv')}</small>
           ) : !c.key ? (
-            <small>{tr('需补填密钥', 'Key required')}</small>
+            <small>{tr('uiKeyRequired')}</small>
           ) : !saveKeysInBrowser ? (
-            <small>{tr('密钥仅此标签页', 'Key in this tab')}</small>
+            <small>{tr('uiKeyInThisTab')}</small>
           ) : null}
           <small role="status" className={c.status === 'ok' ? s.ok : s.state}>
             {busy
-              ? tr('检测中…', 'Checking…')
+              ? tr('uiChecking')
               : c.status
-                ? tr(...statuses[c.status])
-                : tr('待检测', 'Unchecked')}
+                ? tr(statuses[c.status])
+                : tr('uiUnchecked')}
           </small>
         </div>
         <div className={settings.actionGroup} role="group" aria-label={c.name}>
@@ -81,7 +81,7 @@ function Provider({
             disabled={busy || detecting || !c.key}
             onClick={() => void refresh()}
           >
-            {tr('刷新', 'Refresh')}
+            {tr('uiRefresh')}
           </Button>
           <Button
             variant="outlined"
@@ -90,8 +90,8 @@ function Provider({
             onClick={() => (c.models.length ? setPicking(c) : void refresh(true))}
           >
             {c.models.length
-              ? tr('选择模型', 'Select models')
-              : tr('获取可用模型', 'Fetch available models')}
+              ? tr('uiSelectModels')
+              : tr('uiFetchAvailableModels')}
           </Button>
           <Button
             variant="outlined"
@@ -99,7 +99,7 @@ function Provider({
             disabled={busy || detecting}
             onClick={lockedKeyIds && !c.managed ? openKeyDialog : edit}
           >
-            {tr('编辑', 'Edit')}
+            {tr('uiEdit')}
           </Button>
           <Button
             variant="dangerOutlined"
@@ -107,44 +107,35 @@ function Provider({
             disabled={busy || detecting}
             onClick={() => setRemove(true)}
           >
-            {tr('删除', 'Delete')}
+            {tr('uiDelete')}
           </Button>
         </div>
       </div>
       {!c.key && (
         <small>
-          {tr(
-            '请点击「编辑」补填 API Key 后使用。',
-            'Edit this connection to add an API key before use.'
-          )}
+          {tr('uiSelectEditToAddKey')}
         </small>
       )}
       {remove && (
         <Modal
-          title={tr('删除提供商', 'Delete provider')}
+          title={tr('uiDeleteProvider')}
           className={settings.deleteConfirm}
           onClose={() => setRemove(false)}
           footer={
             <div className={settings.deleteActions}>
               <Button variant="outlined" autoFocus onClick={() => setRemove(false)}>
-                {tr('取消', 'Cancel')}
+                {tr('uiCancel')}
               </Button>
               <Button variant="danger" onClick={() => removeConnection(c)}>
-                {tr('确认删除', 'Confirm deletion')}
+                {tr('uiConfirmDeletion')}
               </Button>
             </div>
           }
         >
-          {tr(`确定要删除「${c.name}」吗？`, `Delete “${c.name}”?`)}
+          {tr('uiDeleteProviderQuestion', { name: c.name })}
           {c.managed
-            ? tr(
-                '仅从当前浏览器移除，可在提供商列表下方恢复。',
-                ' This only removes it from this browser. You can restore it below the provider list.'
-              )
-            : tr(
-                '此操作会清除该连接及其在浏览器中保存的密钥。',
-                ' This removes the connection and any key saved for it in this browser.'
-              )}
+            ? tr('uiProviderRemovedAndRestorable')
+            : tr('uiProviderAndKeyAreRemoved')}
         </Modal>
       )}
       {c.error && <small role="alert">{c.error}</small>}
@@ -164,7 +155,7 @@ function Provider({
         onToggle={(e) => onExpandedChange(e.currentTarget.open)}
       >
         <summary>
-          {tr('模型目录', 'Model catalog')} ({models.length}
+          {tr('uiModelCatalog')} ({models.length}
           {models.length !== c.models.length && ' / ' + c.models.length})
         </summary>
         {expanded && !!c.models.length && (
@@ -188,12 +179,12 @@ function Provider({
           }}
         >
           <input
-            placeholder={tr('模型别名 / ID', 'Model alias / ID')}
+            placeholder={tr('uiModelAliasID')}
             value={alias}
             onChange={(e) => setAlias(e.target.value)}
           />
           <Button type="submit" size="s" variant="outlined" disabled={!alias.trim() || busy}>
-            {tr('添加', 'Add')}
+            {tr('uiAdd')}
           </Button>
         </form>
       </details>
@@ -226,7 +217,7 @@ function AddProvider() {
         })
       }}
     >
-      {tr('＋ 添加提供商', '＋ Add provider')}
+      {tr('uiAddProvider')}
     </Button>
   )
 }
@@ -240,7 +231,7 @@ function RemovedProviders() {
   return (
     <details>
       <summary>
-        {tr('已移除的提供商', 'Removed providers')} ({removed.length})
+        {tr('uiRemovedProviders')} ({removed.length})
       </summary>
       <div className={s.stack}>
         {removed.map((profile) => (
@@ -255,7 +246,7 @@ function RemovedProviders() {
                 void restoreManaged(profile).finally(() => setRestoring(undefined))
               }}
             >
-              {restoring === profile.id ? tr('恢复中…', 'Restoring…') : tr('恢复', 'Restore')}
+              {restoring === profile.id ? tr('uiRestoring') : tr('uiRestore')}
             </Button>
           </div>
         ))}
@@ -284,9 +275,9 @@ export function Connections() {
   const selected = connections.find((c) => c.id === detail?.id && !isLocked(c))
   const vaultActions = locked && (
     <div className={settings.actionGroup}>
-      <small>{tr('浏览器密钥库已锁定', 'Browser key vault locked')}</small>
+      <small>{tr('uiBrowserKeyVaultLocked')}</small>
       <Button variant="outlined" size="m" onClick={openKeyDialog}>
-        {tr('使用 Passkey 解锁', 'Unlock with passkey')}
+        {tr('uiUnlockWithPasskey')}
       </Button>
     </div>
   )
@@ -296,19 +287,10 @@ export function Connections() {
       {storageError && (
         <small role="alert">
           {storageError === 'local'
-            ? tr(
-                '浏览器存储不可用或空间不足，提供商更改未保存。请检查站点存储后重试。',
-                'Provider changes were not saved. Check site storage permissions and free space, then retry.'
-              )
+            ? tr('uiProviderStorageUnavailable')
             : storageError === 'session'
-              ? tr(
-                  '标签页存储不可用，刷新后需要重新填写临时密钥。',
-                  'Tab storage is unavailable. Enter temporary keys again after refreshing.'
-                )
-              : tr(
-                  '密钥未能保存到浏览器。请检查密钥库和站点存储后重试。',
-                  'Keys could not be saved. Check the vault and site storage, then retry.'
-                )}
+              ? tr('uiTabStorageUnavailableEnterKey')
+              : tr('uiKeyCouldNotBeSaved')}
         </small>
       )}
       {edit ? (
@@ -324,7 +306,7 @@ export function Connections() {
       ) : (
         <div className={s.stack}>
           <div className={s.head}>
-            <h3>{tr('模型提供商', 'Model providers')}</h3>
+            <h3>{tr('uiModelProviderHeader')}</h3>
             {vaultActions}
           </div>
           {connections.map((c) =>
@@ -332,7 +314,7 @@ export function Connections() {
               <div className={s.card} key={c.id}>
                 <div className={s.identity}>
                   <b>***</b>
-                  <small>{tr('密钥已锁定', 'Key locked')}</small>
+                  <small>{tr('uiKeyLocked')}</small>
                 </div>
               </div>
             ) : (
@@ -356,10 +338,7 @@ export function Connections() {
           <AddProvider />
           <RemovedProviders />
           <small>
-            {tr(
-              '展开模型目录即可调整设置。点模型名进入高级设置，点右侧协议单独检测。刷新只读取目录。',
-              'Expand a catalog to edit models. Select a name for advanced settings or a protocol to test it. Refresh only lists models.'
-            )}
+            {tr('uiExpandCatalogInstructions')}
           </small>
         </div>
       )}
