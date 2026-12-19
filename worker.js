@@ -110,7 +110,11 @@ async function proxyToumingren(request, url) {
       status: upstream.status,
       headers: responseHeaders,
     })
-  } catch {
+  } catch (error) {
+    const detail = error instanceof Error
+      ? { name: error.name, message: error.message.replaceAll(secret, '[redacted]') }
+      : { name: 'UnknownError', message: 'Unknown upstream connection error' }
+    console.error('Toumingren upstream request failed', detail)
     return errorResponse(502, '无法连接透明人中转站，请检查网络后重试')
   }
 }
