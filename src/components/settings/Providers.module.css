@@ -1,5 +1,6 @@
 .root,
 .stack,
+.modelDetails,
 .panel,
 .card,
 .meta {
@@ -18,11 +19,11 @@
   overflow-wrap: anywhere;
   container-type: inline-size;
 }
-.stack > .card {
+.stack[data-provider-list] > .card {
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
-.stack > :last-child {
+.stack[data-provider-list] > :last-child {
   scroll-snap-align: end;
   scroll-snap-stop: always;
 }
@@ -852,11 +853,28 @@
     --model-row-height: 40px;
   }
 }
+.modelDetails {
+  gap: 8px;
+}
+.modelDetails > .actions {
+  margin-top: 0;
+}
+@media (min-width: 900px) and (max-height: 840px) {
+  .root:has(> .modelDetails) {
+    padding-block: 8px;
+  }
+  .modelDetails {
+    gap: 6px;
+  }
+  .modelDetails > .grid:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .facts {
-  padding-block: 12px;
+  padding-block: 8px;
   border-block: 1px solid var(--dsw-alias-border-l2);
   font-size: 13px;
-  gap: 6px;
+  gap: 4px;
   color: var(--dsw-alias-label-secondary);
 }
 .facts b {

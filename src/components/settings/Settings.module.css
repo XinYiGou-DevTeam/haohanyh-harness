@@ -80,7 +80,7 @@
   }
 }
 
-.models {
+.models:has([data-provider-list]) {
   scroll-padding-block: 8px;
   scroll-snap-type: y mandatory;
 }

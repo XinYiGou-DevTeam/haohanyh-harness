@@ -304,7 +304,7 @@ export function Connections() {
           close={() => setDetail(undefined)}
         />
       ) : (
-        <div className={s.stack}>
+        <div className={s.stack} data-provider-list>
           <div className={s.head}>
             <h3>{tr('uiModelProviderHeader')}</h3>
             {vaultActions}

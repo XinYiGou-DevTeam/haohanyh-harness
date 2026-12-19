@@ -176,6 +176,21 @@ def check_accordion(browser, url):
         panel.get_by_role('button', name='刷新', exact=True).nth(1).click()
     expect(catalogs.nth(1).locator('summary')).to_have_text('模型目录 (1 / 2)')
     assert_open(1)
+
+    expect(panel).to_have_css('scroll-snap-type', 'y mandatory')
+    opened.get_by_role('button', name='gpt-5 · 高级设置').click()
+    expect(panel).to_have_css('scroll-snap-type', 'none')
+    back = panel.get_by_role('button', name='‹ 返回')
+    expect(back).to_be_in_viewport(ratio=1)
+    for width, height in [(1440, 900), (1280, 720)]:
+        page.set_viewport_size({'width': width, 'height': height})
+        assert panel.evaluate('p => p.scrollHeight === p.clientHeight'), (width, height)
+    panel.locator('summary').click()
+    expect(back).to_be_in_viewport(ratio=1)
+    panel.evaluate('p => p.scrollTop = 120')
+    expect(panel).to_have_js_property('scrollTop', 120)
+    back.click()
+    expect(panel).to_have_css('scroll-snap-type', 'y mandatory')
     assert len(calls) == 4, calls
     assert not errors, errors
     page.close()

@@ -158,7 +158,7 @@ export function ModelDetails({
     </label>
   )
   return (
-    <div className={s.stack}>
+    <div className={s.modelDetails}>
       <div className={s.head}>
         <button className={s.link} onClick={close}>
           {tr('uiBack')}
