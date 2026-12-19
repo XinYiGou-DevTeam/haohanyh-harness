@@ -1,6 +1,6 @@
 import { streamChat, listModels, probeImage } from './api/openai.js'
 import { ApiError, streamMessage } from './api/client.js'
-import { providerBaseUrl } from './api/providerUrl.js'
+import { isLoopback, providerBaseUrl } from './api/providerUrl.js'
 import { identify } from './models/registry.js'
 import { modelIdentity, resolveModel } from './models/capabilities.js'
 import { chatProtocolFor, chatProtocolsFor } from './models/detection.js'
@@ -837,8 +837,12 @@ export async function initConnections() {
       if (!response.ok || !Array.isArray(profiles)) {
         throw new Error('Profiles unavailable')
       }
-      // A static build can opt into a detected same-origin Worker relay. Never downgrade a local build.
-      if (response.headers.get('X-Haohanyh-Proxy') === '1') {
+      // A static build can opt into a detected gateway. Never downgrade a local build.
+      if (
+        location.protocol === 'http:' &&
+        isLoopback(location.hostname) &&
+        response.headers.get('X-Haohanyh-Proxy') === '1'
+      ) {
         useSettings.setState({ customProxy: true })
       }
       const revisions = JSON.parse(response.headers.get('X-Profile-Revisions') || '{}') as Record<
