@@ -11,6 +11,7 @@ import {
 } from './storage.js'
 import {
   hasKeyVault,
+  clearAllKeyVaultSessionResumes,
   readVaultPolicy,
   vaultPolicyKey,
   vaultStorageKey,
@@ -692,7 +693,8 @@ export const setVaultPolicy = (change: Partial<VaultPolicy>) => {
 }
 
 /** Remove only this application's settings from the current origin. */
-export const clearLocalSettings = () => {
+export const clearLocalSettings = async () => {
+  await clearAllKeyVaultSessionResumes()
   removeStorageKey(storageKey('profiles-v2'))
   removeStorageKey(storageKey('connections'))
   removeStorageKey(vaultStorageKey)

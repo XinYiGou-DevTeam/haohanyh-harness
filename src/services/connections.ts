@@ -589,8 +589,8 @@ export function bindBrowserKeySession() {
   let salt: string | undefined
   let close: (() => void) | undefined
   let timer: number | undefined
-  const forgetKeys = (lockedKeyIds?: ReadonlySet<string>) => {
-    lockKeyVault()
+  const forgetKeys = (lockedKeyIds?: ReadonlySet<string>, preserveSessionResume = false) => {
+    lockKeyVault(preserveSessionResume)
     const state = useSettings.getState()
     const connections = state.connections.map(
       (c): Connection =>
@@ -668,7 +668,9 @@ export function bindBrowserKeySession() {
       close?.()
       close = undefined
       salt = undefined
-      forgetKeys()
+      // pagehide fires for reloads too. Keep the browser-scoped resume ticket so
+      // this tab can restore its unlock after the document is recreated.
+      forgetKeys(keyVaultInfo()?.ids, true)
     }
   }
   sync()

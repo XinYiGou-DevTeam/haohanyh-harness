@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { webcrypto } from 'node:crypto'
 import { test } from 'node:test'
+import 'fake-indexeddb/auto'
+import { openDB } from 'idb'
 import type { Connection, ModelCheck } from '../src/services/settings.ts'
 
 const storage = new Map<string, string>()
@@ -24,6 +26,14 @@ Object.defineProperties(globalThis, {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
       removeItem: (key: string) => storage.delete(key),
+    },
+    configurable: true,
+  },
+  sessionStorage: {
+    value: {
+      getItem: (key: string) => storage.get('session:' + key) ?? null,
+      setItem: (key: string, value: string) => storage.set('session:' + key, value),
+      removeItem: (key: string) => storage.delete('session:' + key),
     },
     configurable: true,
   },
@@ -61,6 +71,81 @@ test('passkey PRF wraps an encrypted vault and its key remains exportable to des
   prfValue = new Uint8Array(32).fill(20)
   await assert.rejects(unlockKeyVault(), /passkey-unlock-failed/)
 })
+
+test(
+  'browser-scoped vault restores after a reload without another passkey prompt',
+  { timeout: 5000 },
+  async (t) => {
+    storage.clear()
+    const { useSettings } = await import('../src/services/settings.ts')
+    const initialSettings = useSettings.getState()
+    let unbind: (() => void) | undefined
+    let sessionDb: Awaited<ReturnType<typeof openDB>> | undefined
+    t.after(() => {
+      unbind?.()
+      sessionDb?.close()
+      Reflect.deleteProperty(globalThis, 'window')
+      Reflect.deleteProperty(globalThis, 'top')
+      vault.removeKeyVault()
+      useSettings.setState(initialSettings, true)
+      storage.clear()
+    })
+    storage.set(vault.vaultPolicyKey, JSON.stringify({ minutes: '12', scope: 'browser' }))
+    await enableKeyVault({ demo: 'fixture-reload-key' })
+    const vaultInfo = vault.keyVaultInfo()
+    assert.ok(vaultInfo)
+    const salt = vaultInfo.salt
+    const { storageKey } = await import('../src/services/storage.ts')
+    const ticket = storage.get('session:' + storageKey(`vault-session-ticket:${salt}`))
+    assert.ok(ticket)
+    const resumeTicket = ticket
+    if (!resumeTicket) {
+      throw new Error('missing resume ticket')
+    }
+    sessionDb = await openDB('haohanyh-key-vault-session', 1)
+    const savedSession = await sessionDb.get('sessions', resumeTicket)
+    assert.ok(savedSession?.key)
+    assert.equal(savedSession.key.extractable, false)
+    assert.doesNotMatch(JSON.stringify(savedSession), /fixture-reload-key/)
+    const { browserKeyPreference } = await import('../src/services/settings.ts')
+    storage.set(browserKeyPreference, 'true')
+    const { bindBrowserKeySession } = await import('../src/services/connections.ts')
+    const events = Object.assign(new EventTarget(), {
+      setTimeout,
+      clearTimeout,
+      isSecureContext: true,
+      top: undefined as unknown,
+    })
+    events.top = events
+    Object.defineProperties(globalThis, {
+      window: { value: events, configurable: true },
+      top: { value: events, configurable: true },
+    })
+    unbind = bindBrowserKeySession()
+    events.dispatchEvent(new Event('pagehide'))
+    const verify = t.mock.method(credentials, 'get')
+    const reloaded: typeof vault = await import(
+      new URL('../src/services/keyVault.ts?reload-resume', import.meta.url).href
+    )
+    const hydrated = new Promise<Record<string, string>>((resolve) => {
+      const close = reloaded.shareKeyVault(salt, resolve)
+      if (close) {
+        t.after(close)
+      }
+    })
+    assert.deepEqual(await hydrated, { demo: 'fixture-reload-key' })
+    assert.equal(verify.mock.callCount(), 0)
+    assert.equal(reloaded.isKeyVaultUnlocked(), true)
+    assert.deepEqual(await reloaded.readKeyVaultRecords(), { demo: 'fixture-reload-key' })
+    await reloaded.clearAllKeyVaultSessionResumes()
+    assert.equal(reloaded.isKeyVaultUnlocked(), false)
+    assert.equal(
+      storage.get('session:' + storageKey(`vault-session-ticket:${salt}`)),
+      undefined
+    )
+    assert.equal(await sessionDb.count('sessions'), 0)
+  }
+)
 
 test(
   'the same vault unlocks waiting and newly opened tabs with one verification',
@@ -212,7 +297,7 @@ test('vault policy changes apply immediately without verification and expiry cle
   assert.equal(useSettings.getState().apiKey, '')
   assert.ok(useSettings.getState().lockedKeyIds)
   assert.equal(storage.get(vault.vaultStorageKey), encrypted)
-  clearLocalSettings()
+  await clearLocalSettings()
   assert.equal(storage.has(vault.vaultPolicyKey), false)
 })
 

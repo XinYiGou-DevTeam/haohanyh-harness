@@ -1,4 +1,11 @@
-import { readStorage, removeStorageKey, storageKey, writeStorage } from './storage.js'
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import {
+  getStorageArea,
+  readStorage,
+  removeStorageKey,
+  storageKey,
+  writeStorage,
+} from './storage.js'
 import { translateMessageFor } from '../i18n/messages.js'
 
 /**
@@ -17,6 +24,11 @@ export const vaultMinutes = ['5', '15', '30', '60', '240', '720', '0'] as const
 export type VaultPolicy = {
   minutes: (typeof vaultMinutes)[number]
   scope: 'page' | 'browser'
+}
+
+type StoredVaultSession = { salt: string; ticket: string; unlockedAt: number; key: CryptoKey }
+interface VaultSessionDB extends DBSchema {
+  sessions: { key: string; value: StoredVaultSession }
 }
 
 // Preferences never contain a session, key material or an unlock timestamp.
@@ -66,10 +78,175 @@ let session: { salt: string; key: CryptoKey; unlockedAt: number } | undefined
 let lockVersion = 0
 let channel: BroadcastChannel | undefined
 let recordWriteQueue: Promise<void> = Promise.resolve()
+let sessionDbPromise: Promise<IDBPDatabase<VaultSessionDB>> | undefined
+let sessionStoreQueue: Promise<void> = Promise.resolve()
+
+const sessionTicketKey = (salt: string) => storageKey(`vault-session-ticket:${salt}`)
+const getSessionDB = () =>
+  (sessionDbPromise ??= openDB<VaultSessionDB>('haohanyh-key-vault-session', 1, {
+    upgrade(db) {
+      if (!db.objectStoreNames.contains('sessions')) {
+        db.createObjectStore('sessions', { keyPath: 'ticket' })
+      }
+    },
+  }).catch((error: unknown) => {
+    sessionDbPromise = undefined
+    throw error
+  }))
+
+function enqueueSessionStore(operation: () => Promise<void>) {
+  const result = sessionStoreQueue.then(operation)
+  sessionStoreQueue = result.catch(() => {})
+  return result
+}
+
+function readSessionTicket(salt: string) {
+  try {
+    return getStorageArea('session')?.getItem(sessionTicketKey(salt)) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+function writeSessionTicket(salt: string, ticket: string) {
+  try {
+    const area = getStorageArea('session')
+    if (!area) {
+      return false
+    }
+    area.setItem(sessionTicketKey(salt), ticket)
+    return area.getItem(sessionTicketKey(salt)) === ticket
+  } catch {
+    return false
+  }
+}
+
+function removeSessionTicket(salt: string, ticket?: string) {
+  try {
+    const area = getStorageArea('session')
+    const key = sessionTicketKey(salt)
+    if (area && (!ticket || area.getItem(key) === ticket)) {
+      area.removeItem(key)
+    }
+  } catch {
+    // Session storage is optional.
+  }
+}
+
+async function persistSession() {
+  const current = session
+  const version = lockVersion
+  if (!current || readVaultPolicy().scope !== 'browser' || !isKeyVaultUnlocked()) {
+    return
+  }
+  const ticket =
+    readSessionTicket(current.salt) ?? encodeBase64Url(crypto.getRandomValues(new Uint8Array(24)))
+  try {
+    await enqueueSessionStore(async () => {
+      const db = await getSessionDB()
+      await db.put('sessions', {
+        salt: current.salt,
+        ticket,
+        unlockedAt: current.unlockedAt,
+        key: current.key,
+      })
+      if (version !== lockVersion || session !== current || readVaultPolicy().scope !== 'browser') {
+        await db.delete('sessions', ticket)
+        removeSessionTicket(current.salt, ticket)
+        return
+      }
+      if (!writeSessionTicket(current.salt, ticket)) {
+        await db.delete('sessions', ticket)
+        return
+      }
+    }).catch(() => {})
+  } catch {
+    // Persistence is optional. The in-memory session remains usable.
+  }
+}
+
+function clearSavedSession(salt: string, allTabs = false) {
+  const ticket = readSessionTicket(salt)
+  removeSessionTicket(salt, ticket)
+  return enqueueSessionStore(async () => {
+    const db = await getSessionDB()
+    if (ticket) {
+      const saved = await db.get('sessions', ticket)
+      if (saved?.salt === salt) {
+        await db.delete('sessions', ticket)
+      }
+    }
+    if (allTabs) {
+      const saved = await db.getAll('sessions')
+      await Promise.all(
+        saved
+          .filter((entry) => entry.salt === salt)
+          .map((entry) => db.delete('sessions', entry.ticket))
+      )
+    }
+  }).catch(() => {})
+}
+
+async function restoreSavedSession(
+  salt: string,
+  hydrate: (records: Record<string, string>) => void
+) {
+  if (readVaultPolicy().scope !== 'browser' || session) {
+    return
+  }
+  const ticket = readSessionTicket(salt)
+  if (!ticket) {
+    return
+  }
+  const version = lockVersion
+  try {
+    const saved = await (await getSessionDB()).get('sessions', ticket)
+    const vault = readVault()
+    if (
+      !saved ||
+      saved.ticket !== ticket ||
+      saved.salt !== salt ||
+      !isValidVaultKey(saved.key) ||
+      !Number.isSafeInteger(saved.unlockedAt) ||
+      remainingTime(saved.unlockedAt, readVaultPolicy()) === 0 ||
+      !vault ||
+      vault.salt !== salt ||
+      vault.rpId !== currentRpId()
+    ) {
+      removeSessionTicket(salt, ticket)
+      if (saved) {
+        await (await getSessionDB()).delete('sessions', ticket)
+      }
+      return
+    }
+    const records = await decryptRecords(vault, saved.key)
+    assertCurrent(vault, version)
+    if (session || readSessionTicket(salt) !== ticket || readVaultPolicy().scope !== 'browser') {
+      return
+    }
+    session = { salt, key: saved.key, unlockedAt: saved.unlockedAt }
+    hydrate(records)
+    sendSession()
+  } catch {
+    removeSessionTicket(salt, ticket)
+    void clearSavedSession(salt)
+  }
+}
 
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder()
 const bufferSource = (bytes: Uint8Array) => bytes.slice().buffer as ArrayBuffer
+
+function isValidVaultKey(value: unknown): value is CryptoKey {
+  return (
+    typeof CryptoKey !== 'undefined' &&
+    value instanceof CryptoKey &&
+    !value.extractable &&
+    value.algorithm.name === 'AES-GCM' &&
+    value.usages.includes('encrypt') &&
+    value.usages.includes('decrypt')
+  )
+}
 
 function encodeBase64(bytes: Uint8Array) {
   let binary = ''
@@ -317,13 +494,50 @@ export function isPasskeyVaultAvailable() {
   }
 }
 
-export function lockKeyVault() {
+export function lockKeyVault(preserveSessionResume = false, clearAllTabs = false) {
+  const previous = session
   lockVersion++
   session = undefined
+  if (
+    previous &&
+    (!preserveSessionResume || readVaultPolicy().scope !== 'browser' || clearAllTabs)
+  ) {
+    void clearSavedSession(previous.salt, clearAllTabs)
+  }
 }
 
-// Structured cloning preserves the non-extractable CryptoKey. Never put the PRF,
-// raw key bytes or decrypted connection records on the channel or in storage.
+export function clearKeyVaultSessionResumeFor(salt: string) {
+  void clearSavedSession(salt, true)
+}
+
+export async function clearAllKeyVaultSessionResumes() {
+  lockKeyVault(false, true)
+  try {
+    await enqueueSessionStore(async () => {
+      const db = await getSessionDB()
+      await db.clear('sessions')
+    })
+  } catch {
+    // Session storage is optional.
+  }
+  try {
+    const area = getStorageArea('session')
+    if (!area) {
+      return
+    }
+    const keys = Array.from({ length: area.length }, (_, index) => area.key(index))
+    for (const key of keys) {
+      if (key?.startsWith(storageKey('vault-session-ticket:'))) {
+        area.removeItem(key)
+      }
+    }
+  } catch {
+    // Session storage is optional.
+  }
+}
+
+// Broadcast only non-extractable session keys, never the page-scoped resume
+// ticket, PRF bytes, or decrypted connection records.
 function sendSession() {
   if (session && readVaultPolicy().scope === 'browser' && isKeyVaultUnlocked()) {
     try {
@@ -335,8 +549,11 @@ function sendSession() {
 }
 
 export function shareKeyVault(salt: string, hydrate: (records: Record<string, string>) => void) {
+  if (readVaultPolicy().scope === 'page') {
+    void clearSavedSession(salt, true)
+    return
+  }
   if (
-    readVaultPolicy().scope !== 'browser' ||
     typeof window === 'undefined' ||
     window.top !== window ||
     !window.isSecureContext ||
@@ -395,6 +612,7 @@ export function shareKeyVault(salt: string, hydrate: (records: Record<string, st
       if (channel === peer && !session && canReceive()) {
         session = { salt, key, unlockedAt }
         hydrate(records)
+        void persistSession()
       }
     } catch {
       // Ignore stale or unauthenticated replies. Leave the manual prompt available.
@@ -405,6 +623,7 @@ export function shareKeyVault(salt: string, hydrate: (records: Record<string, st
     sendSession()
   } else {
     peer.postMessage('request')
+    void restoreSavedSession(salt, hydrate)
   }
   return () => {
     peer.close()
@@ -438,6 +657,7 @@ export async function enableKeyVault(keys: Record<string, string>) {
   }
   writeVault(vault)
   session = { salt: vault.salt, key, unlockedAt: Date.now() }
+  await persistSession()
 }
 
 export async function unlockKeyVault() {
@@ -466,6 +686,7 @@ export async function unlockKeyVault() {
         const records = await decryptRecords(vault, key)
         assertCurrent(vault, version)
         session = { salt: vault.salt, key, unlockedAt: Date.now() }
+        await persistSession()
         sendSession()
         return records
       }
@@ -559,13 +780,19 @@ export async function readKeyVaultRecords() {
 }
 
 export function removeKeyVault() {
+  const salt = readVault()?.salt
   lockKeyVault()
+  if (salt) {
+    void clearSavedSession(salt, true)
+  }
   removeStorageKey(vaultStorageKey)
 }
 
 export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US') {
-  const t = (key: Parameters<typeof translateMessageFor>[1], params?: Record<string, string | number>) =>
-    translateMessageFor(language, key, params)
+  const t = (
+    key: Parameters<typeof translateMessageFor>[1],
+    params?: Record<string, string | number>
+  ) => translateMessageFor(language, key, params)
   if (
     error instanceof Error &&
     error.name === 'SecurityError' &&

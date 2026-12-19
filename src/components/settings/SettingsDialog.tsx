@@ -361,8 +361,8 @@ const ClearLocalData = ({ disabled }: { disabled: boolean }) => {
                 onClick={() => {
                   setBusy(true)
                   void clearHistory()
-                    .then(() => {
-                      clearLocalSettings()
+                    .then(async () => {
+                      await clearLocalSettings()
                       location.reload()
                     })
                     .catch((reason) => {

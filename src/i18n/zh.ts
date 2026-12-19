@@ -432,7 +432,8 @@ export const zh = {
   uiNoTimeLimit: '不限时',
   uiMinutes: ' 分钟',
   uiEachTabUnlocksSeparately: '各标签页独立解锁。刷新或重新打开此页面时需再次验证。',
-  uiTabsOnThisSite: '同一浏览器的本站标签页共享解锁。关闭最后一个本站标签页后也会锁定。',
+  uiTabsOnThisSite:
+    '同一浏览器的本站标签页共享解锁。刷新会保留解锁；关闭最后一个本站标签页后会锁定。',
   uiBrowserExitOrShutdown: '关闭浏览器或关机',
   uiClosingThisPage: '关闭当前页面',
   uiClearAllLocalData: '清空全部本地数据',

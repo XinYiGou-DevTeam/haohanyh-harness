@@ -440,7 +440,8 @@ export const en = {
   uiNoTimeLimit: 'No time limit',
   uiMinutes: ' minutes',
   uiEachTabUnlocksSeparately: 'Each tab unlocks separately. Reloading or reopening this page requires verification.',
-  uiTabsOnThisSite: 'Tabs on this site share access in this browser. Closing the last tab for this site also locks the vault.',
+  uiTabsOnThisSite:
+    'Tabs on this site share access in this browser. Reloading keeps it unlocked. Closing the last tab for this site locks the vault.',
   uiBrowserExitOrShutdown: 'Browser exit or shutdown',
   uiClosingThisPage: 'Closing this page',
   uiClearAllLocalData: 'Clear all local data',
