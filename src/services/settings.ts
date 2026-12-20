@@ -1,5 +1,10 @@
 import { resolveModel } from './models/capabilities.js'
-import { chatProtocolFor, type ModelInfo, type ThinkingFormat } from './models/detection.js'
+import {
+  chatProtocolFor,
+  type EffortLevel,
+  type ModelInfo,
+  type ThinkingFormat,
+} from './models/detection.js'
 import { create } from 'zustand'
 import {
   getStorageArea,
@@ -150,16 +155,7 @@ export type ModelParameters = {
   maxOutputTokens: number
 }
 
-export type ThinkingLevel =
-  | 'none'
-  | 'minimal'
-  | 'low'
-  | 'medium'
-  | 'high'
-  | 'ultra'
-  | 'max'
-  | 'auto'
-  | 'on'
+export type ThinkingLevel = EffortLevel | 'auto' | 'on'
 export type ModelCapabilityOverride = {
   kind?: 'chat' | 'image'
   maxInputTokens?: number

@@ -6,7 +6,12 @@ import {
   updateConnections,
 } from '../../services/connections.js'
 import { resolveModel } from '../../services/models/capabilities.js'
-import { formats, type ThinkingFormat } from '../../services/models/detection.js'
+import {
+  formats,
+  openAIEfforts,
+  standardEfforts,
+  type ThinkingFormat,
+} from '../../services/models/detection.js'
 import { modelMatcher } from '../../services/models/registry.js'
 import {
   saveProfile,
@@ -203,7 +208,8 @@ function Parameters({
           supportsThinking: true,
           thinkingProtocol: format,
           reasoningEffortValues: effort
-            ? (current.gateway.reasoningEffortValues ?? ['low', 'medium', 'high'])
+            ? (current.gateway.reasoningEffortValues ??
+              [...(format === 'openai-effort' ? openAIEfforts : standardEfforts)])
             : undefined,
           reasoningEffortMap: undefined,
         },

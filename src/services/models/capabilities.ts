@@ -4,7 +4,15 @@ import type {
   ModelParameters,
   ThinkingLevel,
 } from '../settings.js'
-import { chatProtocolFor, formats, positive, testedKind } from './detection.js'
+import {
+  chatProtocolFor,
+  formats,
+  isEffortLevel,
+  openAIEfforts,
+  positive,
+  standardEfforts,
+  testedKind,
+} from './detection.js'
 import { modelLimits } from './modelLimits.js'
 import { identify, lookup, suggestedReasoning } from './registry.js'
 const minimum = (...values: unknown[]) => {
@@ -35,6 +43,22 @@ export function modelIdentity(c: Connection, id: string, manual?: Caps) {
   }
 }
 
+// Older catalogs and profiles stored xhigh under the internal name ultra.
+function normalizeEfforts(source: Caps): Caps {
+  const values = source.reasoningEffortValues
+  const map = source.reasoningEffortMap
+  if (!Array.isArray(values) || map?.ultra !== 'xhigh' || values.includes('xhigh')) {
+    return source
+  }
+  const next = { ...map }
+  delete next.ultra
+  return {
+    ...source,
+    reasoningEffortValues: values.map((level) => (level === 'ultra' ? 'xhigh' : level)),
+    reasoningEffortMap: next,
+  }
+}
+
 export function resolveModel(
   c: Connection,
   id: string,
@@ -48,7 +72,7 @@ export function resolveModel(
     ...(c.managed && protocol === 'openai' && c.visionModels?.includes(id)
       ? { supportsVision: true }
       : {}),
-    ...info?.capabilities,
+    ...normalizeEfforts(info?.capabilities ?? {}),
   }
   // Cached catalogs and imported files may still contain provider length fields.
   delete gateway.contextWindow
@@ -83,7 +107,7 @@ export function resolveModel(
     ...suggested,
     ...native,
     ...gateway,
-    ...manual,
+    ...normalizeEfforts(manual),
   }
   if (verified && !image && manual.supportsStreaming !== false) {
     cap.supportsStreaming = true
@@ -113,12 +137,23 @@ export function resolveModel(
     cap.supportsThinking = true
     cap.supportsThinkingBudget = format === 'anthropic-budget' || format === 'gemini-budget'
     const ceiling = gateway.reasoningEffortValues ?? native.reasoningEffortValues
-    const candidates = cap.reasoningEffortValues ?? cap.thinkingLevels
+    // The old catalog shortcut saved exactly these three levels without a custom map.
+    const legacyDefault =
+      !ceiling &&
+      manual.thinkingProtocol === 'openai-effort' &&
+      manual.supportsThinking &&
+      !manual.reasoningEffortMap &&
+      Array.isArray(manual.reasoningEffortValues) &&
+      manual.reasoningEffortValues.length === standardEfforts.length &&
+      standardEfforts.every((level, index) => manual.reasoningEffortValues?.[index] === level)
+    const candidates = legacyDefault
+      ? openAIEfforts
+      : (cap.reasoningEffortValues ?? cap.thinkingLevels)
     const efforts = [...new Set(Array.isArray(candidates) ? candidates : [])].filter(
       (l) =>
         (!ceiling || ceiling.includes(l)) &&
         (!native.reasoningEffortValues || native.reasoningEffortValues.includes(l)) &&
-        ['none', 'minimal', 'low', 'medium', 'high', 'ultra', 'max'].includes(l)
+        isEffortLevel(l)
     )
     cap.reasoningEffortValues = efforts
     if (ceiling) {
@@ -134,8 +169,21 @@ export function resolveModel(
     cap.supportsThinking = false
     cap.thinkingProtocol = 'none'
   }
+  const selected = params.thinkingLevel
+  // Only migrate the old alias on profiles that used it. A new, unsupported Ultra
+  // selection should return to auto just like any other unavailable effort.
+  const legacyXHigh =
+    selected === 'ultra' &&
+    (manual.reasoningEffortMap?.ultra === 'xhigh' ||
+      info?.capabilities?.reasoningEffortMap?.ultra === 'xhigh' ||
+      native.reasoningEffortValues?.includes('xhigh') ||
+      suggested?.reasoningEffortValues?.includes('xhigh'))
   const thinkingLevel =
-    params.thinkingLevel && levels.includes(params.thinkingLevel) ? params.thinkingLevel : 'auto'
+    selected && levels.includes(selected)
+      ? selected
+      : legacyXHigh && levels.includes('xhigh')
+        ? 'xhigh'
+        : 'auto'
   const limits = image ? undefined : modelLimits(c, id, thinkingLevel === 'none')
   cap.contextWindow = minimum(limits?.context, manual.contextWindow)
   cap.maxInputTokens = minimum(limits?.input, manual.maxInputTokens)

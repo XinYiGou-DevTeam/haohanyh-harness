@@ -1,4 +1,5 @@
 import type { ChatProtocol, ModelCapabilityOverride as Caps, ThinkingLevel } from '../settings.js'
+import { standardEfforts as standard } from './detection.js'
 
 // These pairs are application spending targets, never claims of model capacity.
 const families: Array<[string, RegExp, number, number]> = [
@@ -126,12 +127,10 @@ export const presets: Array<[string, string, ChatProtocol]> = [
   ['Qwen', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'openai'],
   ['GLM', 'https://api.z.ai/api/paas/v4', 'openai'],
 ]
-const standard: ThinkingLevel[] = ['low', 'medium', 'high']
-const effort = (values: ThinkingLevel[] = standard): Caps => ({
+const effort = (values: ThinkingLevel[] = [...standard]): Caps => ({
   supportsThinking: true,
   thinkingProtocol: 'openai-effort',
   reasoningEffortValues: values,
-  reasoningEffortMap: { max: 'max', ultra: 'xhigh' },
 })
 const vision: Caps = { supportsVision: true, supportsStreaming: true, supportsTools: true }
 const toggle: Caps = { supportsThinking: true, thinkingProtocol: 'deepseek-toggle' }
@@ -148,7 +147,7 @@ const miniMax: Omit<RecordEntry, 'ids'> = {
   cap: {
     ...vision,
     outputTokenField: 'max_completion_tokens',
-    ...effort([...standard, 'ultra', 'max']),
+    ...effort([...standard, 'xhigh', 'max']),
   },
 }
 type RecordEntry = {
@@ -170,7 +169,7 @@ const records: RecordEntry[] = [
     ids: ['gpt-5.2'],
     context: 400000,
     output: 128000,
-    cap: { ...reasoning, ...effort(['none', ...standard, 'ultra']) },
+    cap: { ...reasoning, ...effort(['none', ...standard, 'xhigh']) },
   },
   {
     ...openai,
@@ -186,7 +185,7 @@ const records: RecordEntry[] = [
     input: 922000,
     context: 1050000,
     output: 128000,
-    cap: { ...reasoning, ...effort([...standard, 'ultra', 'max']) },
+    cap: { ...reasoning, ...effort([...standard, 'xhigh', 'max']) },
   },
   {
     host: /^api\.z\.ai$/,

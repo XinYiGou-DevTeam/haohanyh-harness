@@ -7,7 +7,12 @@ import {
   updateConnections,
 } from '../../services/connections.js'
 import { resolveModel } from '../../services/models/capabilities.js'
-import { formats, type ThinkingFormat } from '../../services/models/detection.js'
+import {
+  formats,
+  openAIEfforts,
+  standardEfforts,
+  type ThinkingFormat,
+} from '../../services/models/detection.js'
 import { protocols } from '../../services/models/registry.js'
 import {
   saveProfile,
@@ -54,6 +59,10 @@ export function ModelDetails({
   const presets = contextPresets(current.family)
   const fixedProtocol =
     auto.origin('thinkingProtocol') === 'recommended' ? undefined : auto.cap.thinkingProtocol
+  const editableEfforts: ThinkingLevel[] =
+    cap.thinkingProtocol === 'openai-effort'
+      ? ['minimal', ...openAIEfforts]
+      : ['minimal', ...standardEfforts, 'xhigh', 'max']
   const detection = useProtocolDetection(c, (results) => applyDetection(c, results))
   const unknown = tr('uiUnknown'),
     recommended = tr('uiRecommended'),
@@ -382,7 +391,9 @@ export function ModelDetails({
                         reasoningEffortValues:
                           f === auto.cap.thinkingProtocol
                             ? (auto.cap.reasoningEffortValues ?? [])
-                            : [],
+                            : f === 'openai-effort'
+                              ? [...openAIEfforts]
+                              : [],
                         reasoningEffortMap:
                           f === auto.cap.thinkingProtocol ? auto.cap.reasoningEffortMap : undefined,
                       })
@@ -405,7 +416,7 @@ export function ModelDetails({
                   cap.thinkingProtocol ?? ''
                 ) && (
                   <div className={s.grid}>
-                    {(['minimal', 'low', 'medium', 'high', 'ultra', 'max'] as const).map((l) => (
+                    {editableEfforts.map((l) => (
                       <label key={l} className={s.check}>
                         <input
                           type="checkbox"
@@ -417,11 +428,7 @@ export function ModelDetails({
                               reasoningEffortValues: e.target.checked
                                 ? [...(cap.reasoningEffortValues ?? []), l]
                                 : cap.reasoningEffortValues?.filter((x) => x !== l),
-                              reasoningEffortMap: {
-                                ultra: 'xhigh',
-                                max: 'max',
-                                ...manual.reasoningEffortMap,
-                              },
+                              reasoningEffortMap: { ...cap.reasoningEffortMap },
                             })
                           }
                         />

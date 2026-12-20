@@ -1,6 +1,5 @@
 import type {
   ModelCapabilityOverride as Caps,
-  ThinkingLevel,
   ChatProtocol,
   Connection,
   ModelProtocol,
@@ -25,6 +24,13 @@ export const thinkFormats = [
   'automatic',
 ] as const
 export type ThinkingFormat = (typeof thinkFormats)[number]
+export const standardEfforts = ['low', 'medium', 'high'] as const
+export const openAIEfforts = [...standardEfforts, 'xhigh', 'max', 'ultra'] as const
+export const effortLevels = ['none', 'minimal', ...openAIEfforts] as const
+export type EffortLevel = (typeof effortLevels)[number]
+export const isEffortLevel = (value: unknown): value is EffortLevel =>
+  effortLevels.some((level) => level === value)
+
 export const formats: Record<ChatProtocol, ThinkingFormat[]> = {
   openai: ['deepseek-toggle', 'openai-effort', 'deepseek-effort', 'qwen-toggle'],
   responses: ['openai-effort', 'deepseek-effort'],
@@ -210,11 +216,7 @@ export function parseListing(
     const levels =
       c.reasoningEffortValues ?? r.reasoning_efforts ?? c.reasoning_efforts ?? c.thinkingLevels
     if (Array.isArray(levels)) {
-      const allowed = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
-      cap.reasoningEffortValues = levels.flatMap((v): ThinkingLevel[] =>
-        allowed.includes(v) ? [v === 'xhigh' ? 'ultra' : v] : []
-      )
-      cap.reasoningEffortMap = { ultra: 'xhigh', max: 'max' }
+      cap.reasoningEffortValues = levels.filter(isEffortLevel)
     }
     const protocols = declaredProtocols(
       r.protocol,

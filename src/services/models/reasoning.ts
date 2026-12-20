@@ -1,5 +1,6 @@
 import type { ModelCapabilityOverride as Caps, ThinkingLevel } from '../settings.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
+import { isEffortLevel } from './detection.js'
 
 export function mapThinking(
   _model: string,
@@ -13,9 +14,10 @@ export function mapThinking(
   }
   const off = level === 'none'
   const toggle = { type: off ? 'disabled' : 'enabled' }
-  const mapped =
-    cap.reasoningEffortMap?.[level] ?? (['max', 'ultra', 'on'].includes(level) ? undefined : level)
-  const effort = cap.reasoningEffortValues?.includes(level) ? mapped : undefined
+  const effort =
+    isEffortLevel(level) && cap.reasoningEffortValues?.includes(level)
+      ? (cap.reasoningEffortMap?.[level] ?? level)
+      : undefined
   switch (cap.thinkingProtocol) {
     case 'deepseek-toggle':
       return { thinking: toggle }

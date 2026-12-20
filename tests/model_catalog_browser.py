@@ -60,7 +60,7 @@ def check_local_limits(browser, url):
     with page.expect_response(api + 'models'):
         button('刷新目录').click()
     expect(output).to_have_value('393216')
-    selector = panel.get_by_label('Model ID')
+    selector = panel.get_by_label('模型 ID')
     selector.select_option(label='Qwen/Qwen3-32B')
     expect(output).to_have_value('16384')
     expect(panel).to_contain_text('内置参考输出上限')
@@ -99,6 +99,84 @@ def check_local_limits(browser, url):
     expect(page.get_by_text('LOCAL_OK', exact=True)).to_be_visible()
     assert len(requests) == 1 and requests[0]['model'] == model
     assert requests[0]['max_tokens'] == 393216, requests
+    assert not errors, errors
+    page.close()
+
+
+def check_openai_efforts(browser, url):
+    page = browser.new_page(locale='zh-CN', reduced_motion='reduce')
+    page.set_default_timeout(5000)
+    errors, requests = [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    api = url + '/_hm/fixture/v1/'
+    model = 'gpt-custom'
+
+    def fixture(route):
+        req = route.request
+        if req.url == url + '/_hm/profiles':
+            route.fulfill(json=[{'id': 'fixture', 'name': 'Fixture'}],
+                          headers={'X-Profile-Revisions': '{"fixture":"test"}'})
+        elif req.url == api + 'models':
+            route.fulfill(json={'data': [{'id': model}]})
+        elif req.url == api + 'chat/completions':
+            requests.append(req.post_data_json)
+            route.fulfill(content_type='text/event-stream',
+                          body='data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n')
+        elif req.url == url + '/' or req.url.startswith(url + '/static/'):
+            route.continue_()
+        else:
+            errors.append('Unexpected request: ' + req.url)
+            route.abort()
+
+    page.route('**/*', fixture)
+    page.goto(url)
+    trigger = page.locator('button[class*=modelPicker]').first
+    panel = page.get_by_role('tabpanel')
+
+    def open_catalog():
+        trigger.wait_for()
+        page.get_by_role('button', name='设置', exact=True).click()
+        page.get_by_role('tab', name='模型与 API').click()
+        panel.locator('summary').first.click()
+
+    open_catalog()
+    row = panel.locator('[data-model="gpt-custom"]')
+    effort = row.get_by_role('combobox')
+    effort.select_option(label='OpenAI 强度档位')
+    labels = ['自动', '低', '中', '高', '极高', '最高', 'Ultra']
+    expect(effort.locator(':scope > option')).to_have_text(labels)
+    # Simulate an older three-level preset saved from this same dropdown.
+    page.evaluate("""() => {
+        const key = 'haohanyh-harness:model-overrides'
+        const profiles = JSON.parse(localStorage.getItem(key))
+        Object.values(profiles)[0].reasoningEffortValues = ['low', 'medium', 'high']
+        localStorage.setItem(key, JSON.stringify(profiles))
+    }""")
+    page.reload()
+    open_catalog()
+    expect(effort.locator(':scope > option')).to_have_text(labels)
+    effort.select_option(label='Ultra')
+    row.get_by_role('button', name=model + ' · 高级设置').click()
+    expect(panel.get_by_role('combobox', name='思考强度')).to_have_value('ultra')
+    panel.locator('summary').click()
+    advanced = list(zip(labels[-3:], ['xhigh', 'max', 'ultra']))
+    for label, value in advanced:
+        expect(panel.get_by_role('checkbox', name=label, exact=True)).to_be_checked()
+        expect(panel.get_by_role('textbox', name=label + ' · reasoning_effort', exact=True)).to_have_value(value)
+    page.reload()
+    expect(trigger).to_have_attribute('title', model + ' · Ultra')
+    for label, value in advanced:
+        trigger.click()
+        page.get_by_role('menuitem', name='推理等级').click()
+        expect(page.get_by_role('menuitemradio')).to_have_text(labels)
+        page.get_by_role('menuitemradio', name=label, exact=True).click()
+        expect(trigger).to_have_attribute('title', model + ' · ' + label)
+        editor = page.locator('#chat-input')
+        editor.fill('test ' + value)
+        with page.expect_request(api + 'chat/completions'):
+            editor.press('Enter')
+        expect(page.get_by_text('OK', exact=True)).to_have_count(len(requests))
+        assert requests[-1]['reasoning_effort'] == value
     assert not errors, errors
     page.close()
 
@@ -387,7 +465,7 @@ def check(browser, url):
     expect(panel).to_contain_text('OpenAI Chat Completions · 404')
     budget = panel.get_by_label('上下文预算')
     expect(budget).to_have_value('277000')
-    expect(budget.locator('option')).to_have_text(['自动推荐', '65535', '277K', '400K', '1M'])
+    expect(budget.locator('option')).to_have_text(['推荐', '65535', '277K', '400K', '1M'])
     expect(panel).to_contain_text('有效输入 · 252000')
     budget.select_option(label='400K')
     click(panel, '保存')
@@ -416,9 +494,11 @@ def check(browser, url):
     click(panel, '自动检测')
     confirm.get_by_label('文本模型并发数').select_option('1')
     click(confirm, '开始检测')
-    expect(panel.get_by_role('alert')).to_contain_text('提供商返回 402，无法确认协议')
-    expect(row('claude-test')).to_contain_text('402 · 请检查计费与额度')
-    expect(row('claude-test').get_by_role('switch', name='显示 claude-test')).not_to_be_checked()
+    expect(panel.get_by_role('alert')).to_contain_text('提供商返回 402，请检查账户余额、密钥额度和套餐')
+    # Batch detection skips verified models and stops at the first billing error.
+    expect(claude).to_contain_text('✓ Anthropic')
+    expect(row('glm-denied')).to_contain_text('402 · 请检查计费与额度')
+    expect(row('glm-denied').get_by_role('switch', name='显示 glm-denied')).not_to_be_checked()
     expect(row('deepseek-v4.1-flash-n')).to_contain_text('✓ Chat Completions')
     assert len(calls) == before + 1
     # Older builds persisted HTTP 402 as "unavailable". Reloading must also fix these labels.
@@ -432,7 +512,7 @@ def check(browser, url):
     }""")
     page.reload()
     open_catalog()
-    expect(row('claude-test')).to_contain_text('402 · 请检查计费与额度')
+    expect(row('glm-denied')).to_contain_text('402 · 请检查计费与额度')
     assert len(calls) == before + 1
     click(panel, '自动检测')
     expect(confirm.get_by_label('文本模型并发数')).to_have_value('1')
@@ -518,6 +598,8 @@ def check_passkey_unlock(browser, url):
     toggle = page.get_by_role('switch', name='是否密钥保存在浏览器内')
     toggle.locator('..').click()
     expect(toggle).to_be_checked()
+    click('重新解锁 Passkey 的条件')
+    page.get_by_role('option', name='关闭当前页面').click()
     page.reload()
     unlock = page.get_by_role('button', name='使用 Passkey 解锁', exact=True)
     expect(unlock).to_be_visible()
@@ -544,6 +626,7 @@ if __name__ == '__main__':
         try:
             with sync_playwright() as pw:
                 chrome = pw.chromium.launch(channel='chrome', headless=True)
+                check_openai_efforts(chrome, f'http://127.0.0.1:{server.server_port}')
                 check_local_limits(chrome, f'http://127.0.0.1:{server.server_port}')
                 check_accordion(chrome, f'http://127.0.0.1:{server.server_port}')
                 check_passkey_unlock(chrome, f'http://127.0.0.1:{server.server_port}')

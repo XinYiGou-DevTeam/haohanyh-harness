@@ -572,6 +572,78 @@ test('OpenAI Chat and Responses keep fields and reasoning formats separate', () 
     reasoning_effort: 'none',
   })
 })
+test('manual OpenAI effort presets keep xhigh, max and ultra distinct on both endpoints', () => {
+  const model = 'unknown-chat'
+  const manual = {
+    supportsThinking: true,
+    thinkingProtocol: 'openai-effort' as const,
+    reasoningEffortValues: ['low', 'medium', 'high'] as ThinkingLevel[],
+  }
+  const levels = ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+  for (const protocol of ['openai', 'responses'] as const) {
+    const c = connection('https://example.test/v1', protocol)
+    for (const thinkingLevel of ['xhigh', 'max', 'ultra'] as const) {
+      const r = resolveModel(c, model, manual, { thinkingLevel })
+      assert.deepEqual(r.levels, levels)
+      const req = {
+        model,
+        protocol,
+        capability: r.cap,
+        ...r.parameters,
+        thinking: r.thinking,
+        messages: [],
+      }
+      if (protocol === 'responses') {
+        assert.deepEqual(alternateBody(req).reasoning, { effort: thinkingLevel })
+      } else {
+        assert.equal(buildChatCompletionBody(req).reasoning_effort, thinkingLevel)
+      }
+    }
+  }
+  const restricted = { ...manual, reasoningEffortMap: {} }
+  assert.deepEqual(resolveModel(connection(), model, restricted).levels, levels.slice(0, 4))
+  const deepseek = { ...manual, thinkingProtocol: 'deepseek-effort' as const }
+  assert.deepEqual(resolveModel(connection(), model, deepseek).levels, levels.slice(0, 4))
+})
+test('gateway effort lists, custom mappings and legacy xhigh selections stay scoped', () => {
+  const model = 'my-model'
+  const catalog = parseListing(
+    { data: [{ id: model, reasoning_efforts: ['xhigh', 'max', 'ultra', 'ignored', 'ultra'] }] },
+    'openai'
+  )
+  const c = { ...connection(), catalog }
+  const r = resolveModel(c, model, {}, { thinkingLevel: 'ultra' })
+  assert.deepEqual(r.levels, ['auto', 'xhigh', 'max', 'ultra'])
+  assert.deepEqual(checkedThinking({ model, capability: r.cap, ...r.parameters, thinking: true }), {
+    reasoning_effort: 'ultra',
+  })
+  const manual = {
+    thinkingProtocol: 'openai-effort' as const,
+    reasoningEffortValues: ['high', 'ultra'] as ThinkingLevel[],
+    reasoningEffortMap: { ultra: 'custom' },
+  }
+  const custom = resolveModel(connection(), model, manual, { thinkingLevel: 'ultra' })
+  assert.deepEqual(
+    checkedThinking({ model, capability: custom.cap, ...custom.parameters, thinking: true }),
+    { reasoning_effort: 'custom' }
+  )
+  assert.deepEqual(resolveModel(c, model, manual).levels, ['auto', 'ultra'])
+  const limited = parseListing({ data: [{ id: model, reasoning_efforts: ['xhigh'] }] }, 'openai')
+  const removed = resolveModel({ ...c, catalog: limited }, model, {}, { thinkingLevel: 'ultra' })
+  assert.equal(removed.parameters.thinkingLevel, 'auto')
+  assert.equal(removed.thinking, false)
+  const legacy = { ...manual, reasoningEffortMap: { ultra: 'xhigh', max: 'max' } }
+  const cached = { ...connection(), catalog: [{ id: model, capabilities: legacy }] }
+  for (const resolved of [
+    resolveModel(connection(), model, legacy, { thinkingLevel: 'ultra' }),
+    resolveModel(cached, model, {}, { thinkingLevel: 'ultra' }),
+  ]) {
+    assert.deepEqual(resolved.levels, ['auto', 'high', 'xhigh'])
+    assert.equal(resolved.parameters.thinkingLevel, 'xhigh')
+  }
+  const native = resolveModel(connection('https://api.openai.com/v1'), 'gpt-5.2')
+  assert.deepEqual(native.levels, ['auto', 'none', 'low', 'medium', 'high', 'xhigh'])
+})
 test('Claude budget versus adaptive, invalid requests blocked', () => {
   const q = request('api.anthropic.com', 'claude-haiku-4-5', 'on', 'anthropic')
   assert.deepEqual(checkedThinking(q), { thinking: { type: 'enabled', budget_tokens: 8192 } })

@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { providerBaseUrl } from '../api/providerUrl.js'
-import { thinkFormats } from '../models/detection.js'
+import { effortLevels, thinkFormats } from '../models/detection.js'
 import { presets } from '../models/registry.js'
 import {
   normalizeBaseUrl,
@@ -51,7 +51,7 @@ const text = v.pipe(
   v.check((x) => ![...x].some((c) => c < ' '))
 )
 const number = v.pipe(v.number(), v.safeInteger(), v.minValue(1))
-const level = v.picklist(['none', 'minimal', 'low', 'medium', 'high', 'ultra', 'max', 'auto', 'on'])
+const level = v.picklist([...effortLevels, 'auto', 'on'])
 const kind = v.picklist(['chat', 'image'])
 const params = v.partial(
   v.object({

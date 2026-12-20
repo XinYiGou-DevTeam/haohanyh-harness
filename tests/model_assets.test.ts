@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, createDecipheriv, pbkdf2Sync } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import type { Connection } from '../src/services/settings.ts'
+import type { Connection, ModelCapabilityOverride } from '../src/services/settings.ts'
 
 const storage = new Map<string, string>()
 const session = new Map<string, string>()
@@ -141,6 +141,19 @@ test('native backup re-scopes profiles, restores catalog and selections without 
   assert.deepEqual(c.enabledModels, conn.enabledModels)
   assert.deepEqual(choices(c, 'image'), [])
   assert.deepEqual(choices(state.connections[1], 'chat'), [])
+})
+
+test('native backup preserves distinct advanced OpenAI effort levels', async () => {
+  const manual: ModelCapabilityOverride = {
+    thinkingProtocol: 'openai-effort',
+    reasoningEffortValues: ['xhigh', 'max', 'ultra'],
+    reasoningEffortMap: { xhigh: 'xhigh', max: 'max', ultra: 'ultra' },
+  }
+  const params = { thinkingLevel: 'xhigh' as const }
+  saveProfile(scopedKey(conn, 'gpt-5'), manual, params)
+  const { blob } = await exportAssets('native', [conn])
+  const { assets } = await parseAssets(blob)
+  assert.deepEqual(assets[0].profiles, [{ id: 'gpt-5', manual, params }])
 })
 
 test('keys are opt-in for export and stay in the current tab on import', async () => {

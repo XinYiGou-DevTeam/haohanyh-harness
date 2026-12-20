@@ -68,7 +68,7 @@
 
 | 场景 | 请求映射 |
 | --- | --- |
-| [OpenAI Chat / Responses](https://developers.openai.com/api/docs/guides/reasoning) | Chat 默认 `max_tokens`，明确要求的型号用 `max_completion_tokens`，推理字段为 `reasoning_effort`。Responses 使用 `input`、`max_output_tokens` 和 `reasoning.effort`。标准档为 low、medium、high。GPT-5 / mini 增加 minimal，5.2 增加 none 和 xhigh，Astra 增加 xhigh 和 max。内部 ultra 对应 xhigh。 |
+| [OpenAI Chat / Responses](https://developers.openai.com/api/docs/guides/reasoning) | Chat 默认 `max_tokens`，明确要求的型号用 `max_completion_tokens`，推理字段为 `reasoning_effort`。Responses 使用 `input`、`max_output_tokens` 和 `reasoning.effort`。手动选择“OpenAI 强度档位”时，低、中、高、极高、最高、Ultra 分别发送 low、medium、high、xhigh、max、ultra。已声明档位的模型仍按各自范围显示，例如 GPT-5 / mini 支持 minimal，5.2 支持 none 和 xhigh，Astra 支持 xhigh 和 max。 |
 | [DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode) | Chat 用 `thinking.type` enabled / disabled，启用后可附 low、high、max 的 `reasoning_effort`。Responses 用 `reasoning.effort`，关闭为 none。 |
 | [Anthropic Extended](https://platform.claude.com/docs/en/build-with-claude/extended-thinking.md) | Messages 输出为 `max_tokens`。预算模式用 `thinking.type=enabled` 和 `thinking.budget_tokens`，关闭用 disabled。 |
 | [Anthropic Adaptive](https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking.md) | `thinking.type=adaptive` 与 `output_config.effort`，标准三档，Opus 4.6 另有 max。 |

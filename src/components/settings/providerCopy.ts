@@ -32,6 +32,7 @@ export const efforts: Record<ThinkingLevel, TranslationKey> = {
   low: 'uiEffortLow',
   medium: 'uiEffortMedium',
   high: 'uiEffortHigh',
+  xhigh: 'uiEffortXHigh',
   ultra: 'uiEffortUltra',
   max: 'uiEffortMax',
 }
