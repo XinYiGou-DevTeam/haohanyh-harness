@@ -337,6 +337,32 @@ export function applyDetection(original: Connection, results: ModelCheck[]) {
   updateConnections(connections.map((c) => (c === active ? withDetection(c, results) : c)))
 }
 
+// A picker can stay in the background while ordinary chat or image requests
+// record newer outcomes. A retest still supersedes older routes for its model.
+export function keepNewerChecks(draft: Connection, current: Connection) {
+  if (
+    !current.checks?.length ||
+    current.checks === draft.checks ||
+    current.key !== draft.key ||
+    scopedKey(current, '') !== scopedKey(draft, '')
+  ) {
+    return draft
+  }
+  const checks = draft.checks ?? []
+  const latest = new Map<string, number>()
+  for (const check of checks) {
+    latest.set(check.id, Math.max(latest.get(check.id) ?? 0, check.time))
+  }
+  const newer = current.checks.filter((check) => check.time > (latest.get(check.id) ?? 0))
+  if (!newer.length) {
+    return draft
+  }
+  const retained = checks.filter(
+    (m) => !newer.some((n) => n.id === m.id && n.protocol === m.protocol)
+  )
+  return { ...draft, checks: [...newer, ...retained] }
+}
+
 type Selection = { chatId: string; imageId: string; chatModel: string; imageModel: string }
 export function recordOutcome(
   original: Connection | undefined,

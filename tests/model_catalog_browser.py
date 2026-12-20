@@ -534,6 +534,141 @@ def check(browser, url):
     page.close()
 
 
+def check_background_detection(browser, url):
+    page = browser.new_page(locale='zh-CN', reduced_motion='reduce')
+    page.set_default_timeout(5000)
+    pending, calls, errors = [], [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    api = url + '/_hm/fixture/v1/'
+    custom = url + '/_hm/custom/'
+    images = ['gpt-image-2', 'Z-Image']
+
+    def fixture(route):
+        req = route.request
+        if req.url == url + '/_hm/profiles':
+            route.fulfill(json=[{'id': 'fixture', 'name': 'Images'}],
+                          headers={'X-Haohanyh-Proxy': '1', 'X-Profile-Revisions': '{"fixture":"test"}'})
+        elif req.url in (api + 'models', custom + 'models'):
+            route.fulfill(json={'data': images})
+        elif req.url in (api + 'images/generations', custom + 'images/generations'):
+            calls.append(req.post_data_json['model'])
+            pending.append(route)
+        elif req.url == url + '/' or req.url.startswith(url + '/static/'):
+            route.continue_()
+        else:
+            errors.append(req.url)
+            route.abort()
+
+    page.route('**/*', fixture)
+    page.goto(url)
+    panel = page.get_by_role('tabpanel')
+    picker = page.get_by_role('dialog', name='选择模型', exact=True)
+    confirm = page.get_by_role('dialog', name='自动检测协议', exact=True)
+
+    def click(name, root=page):
+        root.get_by_role('button', name=name, exact=True).click()
+
+    def settings():
+        click('设置')
+        page.get_by_role('tab', name='模型与 API').click()
+
+    def outside(dialog):
+        page.mouse.click(4, 4)
+        expect(dialog).to_be_hidden()
+
+    def start(base):
+        click('自动检测', picker)
+        with page.expect_request(base + 'images/generations'):
+            click('开始检测', confirm)
+        expect(picker).to_contain_text('停止 0 / 2')
+
+    settings()
+    click('选择模型')
+    click('自动检测', picker)
+    outside(confirm)
+    assert not calls
+    start(api)
+    outside(picker)
+    expect(panel).to_contain_text('后台检测中 0 / 2')
+    outside(panel)
+    # Only the first request was in flight when both dialogs closed.
+    with page.expect_request(api + 'images/generations'):
+        pending.pop(0).fulfill(json={'data': [{'url': 'https://example.invalid/image'}]})
+    settings()
+    click('选择模型')
+    expect(picker).to_contain_text('停止 1 / 2')
+    expect(picker.get_by_role('checkbox', name=images[0])).to_be_checked()
+    expect(picker.get_by_role('button', name='更新列表')).to_be_disabled()
+    page.keyboard.press('Escape')
+    expect(picker).to_be_hidden()
+    pending.pop(0).fulfill(json={'data': []})
+    expect(panel.locator('summary')).to_have_text('模型目录 (2)')
+    click('查看检测结果')
+    expect(picker).to_contain_text('检测完成 2 / 2 · 通过 1 · 未通过 1')
+    expect(picker).to_contain_text('未返回图片')
+    outside(picker)
+    click('选择模型')
+    expect(picker).to_contain_text('检测完成 2 / 2 · 通过 1 · 未通过 1')
+    expect(picker.get_by_role('checkbox', name=images[0])).to_be_checked()
+    click('更新列表', picker)
+    expect(panel.locator('summary')).to_have_text('模型目录 (1 / 2)')
+    assert calls == images
+
+    # Catalog checks commit directly even after the catalog unmounts.
+    panel.locator('summary').click()
+    click('检测协议 Z-Image')
+    with page.expect_request(api + 'images/generations'):
+        click('开始检测', confirm)
+    panel.locator('summary').click()
+    expect(panel).to_contain_text('后台检测中 0 / 1')
+    pending.pop(0).fulfill(json={'data': [{'url': 'https://example.invalid/image'}]})
+    expect(panel.locator('summary')).to_have_text('模型目录 (2)')
+
+    # New providers have no saved connection ID. Resume the original editor and
+    # keep its key and selections in memory until the user explicitly saves.
+    click('＋ 添加提供商')
+    page.get_by_label('连接名称').fill('Unsaved images')
+    page.locator('input[type=url]').fill('https://fixture.invalid')
+    page.get_by_label('API Key', exact=True).fill('test-token')
+    click('获取可用模型')
+    start(custom)
+    outside(picker)
+    click('获取可用模型')
+    expect(picker).to_contain_text('停止 0 / 2')
+    click('后台检测', picker)
+    outside(panel)
+    settings()
+    expect(panel).to_contain_text('Unsaved images')
+    click('后台检测中 0 / 2')
+    click('停止 0 / 2', picker)
+    expect(picker).to_contain_text('已停止 0 / 2')
+    expect(picker.locator('input:checked')).to_have_count(0)
+    click('取消', picker)
+    expect(page.get_by_label('连接名称')).to_have_value('Unsaved images')
+    assert calls == [*images, images[1], images[0]]
+    # Release the intercepted route after the page has stopped the batch.
+    pending.pop(0).abort('aborted')
+    click('获取可用模型')
+    start(custom)
+    outside(picker)
+    outside(panel)
+    with page.expect_request(custom + 'images/generations'):
+        pending.pop(0).fulfill(json={'data': []})
+    settings()
+    expect(panel).to_contain_text('后台检测中 1 / 2')
+    pending.pop(0).fulfill(json={'data': [{'url': 'https://example.invalid/image'}]})
+    click('查看检测结果')
+    expect(picker.get_by_role('checkbox', name=images[1])).to_be_checked()
+    click('更新列表', picker)
+    expect(page.get_by_label('连接名称')).to_have_value('Unsaved images')
+    click('保存', panel)
+    expect(panel.locator('summary').last).to_have_text('模型目录 (1 / 2)')
+    expect(panel.get_by_role('group', name='Unsaved images')).to_be_visible()
+    assert calls == [*images, images[1], images[0], *images]
+    assert not errors, errors
+    page.close()
+
+
 def check_passkey_unlock(browser, url):
     page = browser.new_page(locale='zh-CN', reduced_motion='reduce')
     page.set_default_timeout(5000)
@@ -629,6 +764,7 @@ if __name__ == '__main__':
                 check_openai_efforts(chrome, f'http://127.0.0.1:{server.server_port}')
                 check_local_limits(chrome, f'http://127.0.0.1:{server.server_port}')
                 check_accordion(chrome, f'http://127.0.0.1:{server.server_port}')
+                check_background_detection(chrome, f'http://127.0.0.1:{server.server_port}')
                 check_passkey_unlock(chrome, f'http://127.0.0.1:{server.server_port}')
                 check(chrome, f'http://127.0.0.1:{server.server_port}')
                 chrome.close()

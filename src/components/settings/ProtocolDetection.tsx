@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { imageModelFor } from '../../services/connections.js'
 import {
-  detectBatch,
+  startDetection,
+  useDetectionJob,
+  type DetectionEditor,
+  type DetectionJob,
+} from '../../services/models/detectionJobs.js'
+import {
   pendingDetectionPlan,
   type DetectionPlan,
   type DetectionProgress,
@@ -28,6 +33,33 @@ const shortNames: Record<ModelProtocol, string> = {
   anthropic: 'Anthropic',
   images: 'Images',
   gemini: 'Gemini',
+}
+
+export function BackgroundDetection({
+  job,
+  reopen,
+}: {
+  job: DetectionJob
+  reopen: () => void
+}) {
+  const tr = useCopy()
+  return (
+    <div className={s.batchProgress}>
+      <button type="button" className={s.link} onClick={reopen}>
+        {job.progress
+          ? tr('uiDetectionInBackground', {
+              completed: job.progress.completed,
+              total: job.progress.total,
+            })
+          : tr('uiReviewDetection')}
+      </button>
+      {job.controller && (
+        <button type="button" className={s.link} onClick={() => job.controller?.abort()}>
+          {tr('uiStop')}
+        </button>
+      )}
+    </div>
+  )
 }
 
 export function ProtocolNote({
@@ -124,18 +156,31 @@ export function ProtocolNote({
   )
 }
 
-export function useProtocolDetection(c: Connection, onResult: (checks: ModelCheck[]) => void) {
+export function useProtocolDetection(c: Connection, selection?: { editor?: DetectionEditor }) {
   const tr = useCopy()
   const [plan, setPlan] = useState<DetectionPlan>()
   const [concurrency, setConcurrency] = useState(4)
   const [includeImages, setIncludeImages] = useState(false)
-  const [progress, setProgress] = useState<DetectionProgress>()
-  const [summary, setSummary] = useState('')
-  const [error, setError] = useState('')
-  const controller = useRef<AbortController>()
-  useEffect(() => () => controller.current?.abort(), [])
+  const job = useDetectionJob(selection?.editor?.owner ?? c.id)
+  const { progress, result, failed, controller } = job && !!job.draft === !!selection ? job : {}
+  const error = failed
+    ? tr('uiModelAutoDetectStopped')
+    : result?.blocked === 'billing'
+      ? tr('replyInsufficientBalance')
+      : result?.blocked === 'limited'
+        ? tr('uiModelDetectionRateLimitStopped')
+        : ''
+  const summary =
+    result && result.total > 1 &&
+    tr('uiModelDetectionSummaryPassed', {
+      result: result.completed === result.total ? tr('uiFinished') : tr('uiStopped'),
+      completed: result.completed,
+      total: result.total,
+      passed: result.passed,
+      failed: result.completed - result.passed,
+    })
   function request(ids: string[], retest = false) {
-    if (!c.key || controller.current || !ids.length) {
+    if (!c.key || job?.controller || !ids.length) {
       return
     }
     const chat: string[] = [],
@@ -153,49 +198,16 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
     setConcurrency(detectionConcurrency(c.id))
     setPlan({ ...pending, retest })
   }
-  async function run() {
-    if (controller.current || !plan) {
+  function run() {
+    if (job?.controller || !plan) {
       return
     }
     setPlan(undefined)
-    setError('')
-    setSummary('')
     if (plan.chat.length > 1) {
       saveDetectionConcurrency(c.id, concurrency)
     }
-    const job = new AbortController()
-    controller.current = job
-    try {
-      const { blocked, completed, passed, total } = await detectBatch(
-        c,
-        { ...plan, image: includeImages ? plan.image : [] },
-        { concurrency, signal: job.signal, onResult, onProgress: setProgress }
-      )
-      if (blocked === 'billing') {
-        setError(tr('replyInsufficientBalance'))
-      } else if (blocked === 'limited') {
-        setError(tr('uiModelDetectionRateLimitStopped'))
-      }
-      if (total > 1) {
-        const result = completed === total ? tr('uiFinished') : tr('uiStopped')
-        setSummary(
-          tr('uiModelDetectionSummaryPassed', {
-            result,
-            completed,
-            total,
-            passed,
-            failed: completed - passed,
-          })
-        )
-      }
-    } catch {
-      if (!job.signal.aborted) {
-        setError(tr('uiModelAutoDetectStopped'))
-      }
-    } finally {
-      controller.current = undefined
-      setProgress(undefined)
-    }
+    const confirmed = { ...plan, image: includeImages ? plan.image : [] }
+    void startDetection(c, confirmed, concurrency, selection)
   }
   const confirmation = plan && (
     <Modal
@@ -207,7 +219,7 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
           <Button size="s" variant="outlined" autoFocus onClick={() => setPlan(undefined)}>
             {tr('uiCancel')}
           </Button>
-          <Button size="s" onClick={() => void run()}>
+          <Button size="s" onClick={run}>
             {tr('uiStartDetection')}
           </Button>
         </>
@@ -262,14 +274,14 @@ export function useProtocolDetection(c: Connection, onResult: (checks: ModelChec
           </label>
         )}
         <span>
-          {tr('uiRequestsMayIncurCharges')}
+          {tr('uiRequestsMayIncurCharges')} {tr('uiDetectionContinues')}
         </span>
       </div>
     </Modal>
   )
   const control = (ids: string[], allowRetest = false) =>
     progress ? (
-      <button type="button" className={s.link} onClick={() => controller.current?.abort()}>
+      <button type="button" className={s.link} onClick={() => controller?.abort()}>
         {tr('uiStop')} {progress.completed} / {progress.total}
       </button>
     ) : (

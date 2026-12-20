@@ -5,34 +5,50 @@ import {
   defaultModel,
   discover,
   enabledModels,
+  keepNewerChecks,
   sortedModelIds,
   updateConnections,
 } from '../../services/connections.js'
 import { presets, protocols } from '../../services/models/registry.js'
+import { dismissDetection, newProvider, useDetectionJob } from '../../services/models/detectionJobs.js'
 import { useSettings, type ChatProtocol, type Connection } from '../../services/settings.js'
 import { isToumingrenBase } from '../../services/api/providerUrl.js'
 import { Button } from '../base/Button.js'
 import { ModelLabel } from '../base/ModelLabel.js'
 import { ModelSelection } from './ModelSelection.js'
+import { BackgroundDetection } from './ProtocolDetection.js'
 import { useCopy, statuses } from './providerCopy.js'
 import s from './Providers.module.css'
 
-export function ProviderEditor({ item, close }: { item: Connection; close: () => void }) {
+export function ProviderEditor({
+  item,
+  close,
+  resume,
+}: {
+  item: Connection
+  close: () => void
+  resume?: boolean
+}) {
   const tr = useCopy(),
     customProxy = useSettings((state) => state.customProxy),
     deploymentProxy = useSettings((state) => state.deploymentProxy),
     existing = useSettings((state) => state.connections.some((c) => c.id === item.id))
-  const [draft, set] = useState(item),
-    [key, setKey] = useState(''),
+  const owner = existing ? item.id : newProvider
+  const job = useDetectionJob(owner)
+  const editor = job?.editor
+  const [draft, set] = useState(editor?.draft ?? item),
+    [key, setKey] = useState(editor?.key ?? ''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const toumingrenProxy = deploymentProxy && isToumingrenBase(draft.baseUrl)
-  const [preview, setPreview] = useState<Connection>()
-  const [picking, setPicking] = useState<Connection>()
+  const [preview, setPreview] = useState(editor?.preview)
+  const [picking, setPicking] = useState(resume ? job?.draft : undefined)
   const active = useRef(true)
   const probeVersion = useRef(0)
   const probeTimer = useRef<ReturnType<typeof setTimeout>>()
-  const autoProbeSignature = useRef('')
+  const autoProbeSignature = useRef(
+    editor && job.draft ? [job.draft.baseUrl, job.draft.key, job.draft.protocol].join('\0') : ''
+  )
   useEffect(() => {
     active.current = true
     return () => {
@@ -110,7 +126,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
       }
     }
   }, [draft.baseUrl, draft.name, draft.providerId, draft.protocol, key, item, existing, preview])
-  const [alias, setAlias] = useState('')
+  const [alias, setAlias] = useState(editor?.alias ?? '')
   function change(patch: Partial<Connection>) {
     set({ ...draft, ...patch })
     if ('baseUrl' in patch || 'protocol' in patch) {
@@ -119,6 +135,10 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
     setError('')
   }
   async function submit(action: 'test' | 'select' | 'save') {
+    if (editor) {
+      setPicking(job.draft)
+      return
+    }
     if (probeTimer.current) {
       clearTimeout(probeTimer.current)
       probeTimer.current = undefined
@@ -186,7 +206,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
       const next = id ? addModelAlias(connection, id) : connection
       const { connections, chatId, imageId } = useSettings.getState()
       const list = existing
-        ? connections.map((c) => (c.id === item.id ? next : c))
+        ? connections.map((c) => (c.id === item.id ? keepNewerChecks(next, c) : c))
         : [...connections, next]
       updateConnections(list, {
         ...(chatId === item.id && changed
@@ -214,6 +234,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
       {picking && (
         <ModelSelection
           connection={picking}
+          editor={{ owner, draft, key, alias, preview }}
           onClose={() => setPicking(undefined)}
           onUpdate={(next) => {
             setPreview(next)
@@ -233,7 +254,7 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
             ? tr('uiEditConnection')
             : tr('uiAddModelProvider')}
         </h3>
-        <fieldset disabled={busy} className={s.stack}>
+        <fieldset disabled={busy || !!editor} className={s.stack}>
           {!existing && (
             <label>
               {tr('uiProvider')}
@@ -335,19 +356,24 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
               </small>
             </>
           )}
-          <div className={s.head}>
-            <span className={s.identity}>
-              {tr('uiModelCatalog')}
-              {listed && !!listed.models.length && (
-                <small>
-                  {tr('uiSelected')} {models?.length} / {listed.models.length}
-                </small>
-              )}
-            </span>
-            <Button size="s" variant="outlined" onClick={() => void submit('select')}>
-              {tr('uiFetchAvailableModels')}
-            </Button>
-          </div>
+        </fieldset>
+        <div className={s.head}>
+          <span className={s.identity}>
+            {tr('uiModelCatalog')}
+            {listed && !!listed.models.length && (
+              <small>
+                {tr('uiSelected')} {models?.length} / {listed.models.length}
+              </small>
+            )}
+          </span>
+          <Button size="s" variant="outlined" disabled={busy} onClick={() => void submit('select')}>
+            {tr('uiFetchAvailableModels')}
+          </Button>
+        </div>
+        {job?.draft && !picking && (
+          <BackgroundDetection job={job} reopen={() => setPicking(job.draft)} />
+        )}
+        <fieldset disabled={busy || !!editor} className={s.stack}>
           {!!models?.length && (
             <div className={s.preview}>
               {models.map((id) => (
@@ -386,7 +412,12 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
         )}
         {error && <small role="alert">{error}</small>}
         <div className={s.actions}>
-          <Button size="s" variant="outlined" disabled={busy} onClick={() => void submit('test')}>
+          <Button
+            size="s"
+            variant="outlined"
+            disabled={busy || !!editor}
+            onClick={() => void submit('test')}
+          >
             {busy ? tr('uiChecking') : tr('uiTestConnection')}
           </Button>
           <Button
@@ -394,12 +425,13 @@ export function ProviderEditor({ item, close }: { item: Connection; close: () =>
             variant="outlined"
             onClick={() => {
               active.current = false
+              dismissDetection(owner)
               close()
             }}
           >
-            {tr('uiCancel')}
+            {job?.controller ? tr('uiRunInBackground') : tr('uiCancel')}
           </Button>
-          <Button size="s" type="submit" disabled={busy}>
+          <Button size="s" type="submit" disabled={busy || !!editor}>
             {tr('uiSave')}
           </Button>
         </div>

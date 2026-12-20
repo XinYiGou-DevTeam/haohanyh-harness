@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
-  applyDetection,
   enabledModels,
   sortedModelIds,
   updateConnections,
@@ -348,12 +347,10 @@ export function ModelCatalog({
   c,
   inspect,
   busy,
-  onDetecting,
 }: {
   c: Connection
   inspect: (id: string) => void
   busy: boolean
-  onDetecting: (value: boolean) => void
 }) {
   const tr = useCopy()
   const [query, setQuery] = useState('')
@@ -361,12 +358,8 @@ export function ModelCatalog({
   const names = new Map(c.catalog?.map((m) => [m.id, m.name]))
   const ids = sortedModelIds(c.models.filter((id) => matches(id) || matches(names.get(id) ?? '')))
   const enabled = new Set(enabledModels(c))
-  const detection = useProtocolDetection(c, (results) => applyDetection(c, results))
+  const detection = useProtocolDetection(c)
   const running = !!detection.progress
-  useEffect(() => {
-    onDetecting(running)
-    return () => onDetecting(false)
-  }, [running, onDetecting])
   function show(id: string, value: boolean) {
     if (value) {
       enabled.add(id)

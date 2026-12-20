@@ -3,17 +3,20 @@ import {
   addModelAlias,
   discover,
   enabledModels,
+  keepNewerChecks,
   removeConnection,
   restoreManaged,
   updateConnections,
 } from '../../services/connections.js'
 import { useSettings, type Connection } from '../../services/settings.js'
+import { newProvider, useDetectionJob } from '../../services/models/detectionJobs.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
 import { ModelCatalog } from './ModelCatalog.js'
 import { ProviderEditor } from './ProviderEditor.js'
 import { ModelDetails } from './ModelDetails.js'
 import { ModelSelection } from './ModelSelection.js'
+import { BackgroundDetection } from './ProtocolDetection.js'
 import { statuses, useCopy } from './providerCopy.js'
 import { openKeyDialog } from './settingsDialogState.js'
 import s from './Providers.module.css'
@@ -28,7 +31,7 @@ function Provider({
 }: {
   c: Connection
   inspect: (id: string, model: string) => void
-  edit: () => void
+  edit: (resume?: boolean) => void
   expanded: boolean
   onExpandedChange: (expanded: boolean) => void
 }) {
@@ -41,7 +44,18 @@ function Provider({
     [remove, setRemove] = useState(false),
     [alias, setAlias] = useState('')
   const models = enabledModels(c)
-  const [detecting, setDetecting] = useState(false)
+  const job = useDetectionJob(c.id)
+  const detecting = !!job?.controller
+  const pending = !!job?.draft
+  const openPicker = () => {
+    if (job?.editor) {
+      edit(true)
+    } else if (job?.draft || c.models.length) {
+      setPicking(job?.draft ?? c)
+    } else {
+      void refresh(true)
+    }
+  }
   const change = (next: Connection) =>
     updateConnections(useSettings.getState().connections.map((item) => (item === c ? next : item)))
   const refresh = async (pick = false) => {
@@ -78,7 +92,7 @@ function Provider({
           <Button
             variant="outlined"
             size="m"
-            disabled={busy || detecting || !c.key}
+            disabled={busy || detecting || pending || !c.key}
             onClick={() => void refresh()}
           >
             {tr('uiRefresh')}
@@ -86,8 +100,8 @@ function Provider({
           <Button
             variant="outlined"
             size="m"
-            disabled={busy || detecting || (!c.key && !c.models.length)}
-            onClick={() => (c.models.length ? setPicking(c) : void refresh(true))}
+            disabled={busy || (!pending && (detecting || (!c.key && !c.models.length)))}
+            onClick={openPicker}
           >
             {c.models.length
               ? tr('uiSelectModels')
@@ -96,8 +110,8 @@ function Provider({
           <Button
             variant="outlined"
             size="m"
-            disabled={busy || detecting}
-            onClick={lockedKeyIds && !c.managed ? openKeyDialog : edit}
+            disabled={busy || (!job?.editor && (detecting || pending))}
+            onClick={lockedKeyIds && !c.managed ? openKeyDialog : () => edit()}
           >
             {tr('uiEdit')}
           </Button>
@@ -111,6 +125,9 @@ function Provider({
           </Button>
         </div>
       </div>
+      {!picking && job && (pending || (detecting && !expanded)) && (
+        <BackgroundDetection job={job} reopen={pending ? openPicker : () => onExpandedChange(true)} />
+      )}
       {!c.key && (
         <small>
           {tr('uiSelectEditToAddKey')}
@@ -144,7 +161,7 @@ function Provider({
           connection={picking}
           onClose={() => setPicking(undefined)}
           onUpdate={(next) => {
-            change(next)
+            change(keepNewerChecks(next, c))
             setPicking(undefined)
           }}
         />
@@ -159,19 +176,16 @@ function Provider({
           {models.length !== c.models.length && ' / ' + c.models.length})
         </summary>
         {expanded && !!c.models.length && (
-          <ModelCatalog
-            c={c}
-            busy={busy}
-            onDetecting={setDetecting}
-            inspect={(id) => inspect(c.id, id)}
-          />
+          <fieldset disabled={pending}>
+            <ModelCatalog c={c} busy={busy} inspect={(id) => inspect(c.id, id)} />
+          </fieldset>
         )}
         <form
           className={s.head}
           onSubmit={(e) => {
             e.preventDefault()
             const id = alias.trim()
-            if (!id || c.models.includes(id)) {
+            if (pending || !id || c.models.includes(id)) {
               return
             }
             change(addModelAlias(c, id))
@@ -180,10 +194,16 @@ function Provider({
         >
           <input
             placeholder={tr('uiModelAliasID')}
+            disabled={pending}
             value={alias}
             onChange={(e) => setAlias(e.target.value)}
           />
-          <Button type="submit" size="s" variant="outlined" disabled={!alias.trim() || busy}>
+          <Button
+            type="submit"
+            size="s"
+            variant="outlined"
+            disabled={!alias.trim() || busy || pending}
+          >
             {tr('uiAdd')}
           </Button>
         </form>
@@ -194,9 +214,26 @@ function Provider({
 function AddProvider() {
   const tr = useCopy()
   const locked = useSettings((state) => !!state.lockedKeyIds)
+  const job = useDetectionJob(newProvider)
   const [draft, setDraft] = useState<Connection>()
+  const [resume, setResume] = useState(false)
   if (draft && !locked) {
-    return <ProviderEditor item={draft} close={() => setDraft(undefined)} />
+    return <ProviderEditor item={draft} resume={resume} close={() => setDraft(undefined)} />
+  }
+  if (job?.editor && !locked) {
+    const item = job.editor.draft
+    return (
+      <div className={s.card}>
+        <b>{item.name || tr('uiAddModelProvider')}</b>
+        <BackgroundDetection
+          job={job}
+          reopen={() => {
+            setResume(true)
+            setDraft(item)
+          }}
+        />
+      </div>
+    )
   }
   return (
     <Button
@@ -207,6 +244,7 @@ function AddProvider() {
           openKeyDialog()
           return
         }
+        setResume(false)
         setDraft({
           id: crypto.randomUUID(),
           baseUrl: '',
@@ -259,19 +297,19 @@ export function Connections() {
     connections = useSettings((st) => st.connections),
     locked = useSettings((st) => st.lockedKeyIds),
     storageError = useSettings((st) => st.connectionStorageError)
-  const [editId, setEditId] = useState<string>(),
+  const [editing, setEditing] = useState<{ id: string; resume: boolean }>(),
     [detail, setDetail] = useState<{ id: string; model: string }>(),
     [expandedId, setExpandedId] = useState<string>()
   const root = useRef<HTMLElement>(null)
   useEffect(() => {
     root.current?.parentElement?.scrollTo(0, 0)
-  }, [editId, detail])
+  }, [editing, detail])
   const inspect = (id: string, model: string) => {
     setExpandedId(undefined)
     setDetail({ id, model })
   }
   const isLocked = (c: Connection) => !c.managed && locked?.has(c.id)
-  const edit = connections.find((c) => c.id === editId && (!locked || c.managed))
+  const edit = connections.find((c) => c.id === editing?.id && (!locked || c.managed))
   const selected = connections.find((c) => c.id === detail?.id && !isLocked(c))
   const vaultActions = locked && (
     <div className={settings.actionGroup}>
@@ -294,7 +332,7 @@ export function Connections() {
         </small>
       )}
       {edit ? (
-        <ProviderEditor item={edit} close={() => setEditId(undefined)} />
+        <ProviderEditor item={edit} resume={editing?.resume} close={() => setEditing(undefined)} />
       ) : selected && detail ? (
         <ModelDetails
           c={selected}
@@ -322,9 +360,9 @@ export function Connections() {
                 key={c.id}
                 c={c}
                 inspect={inspect}
-                edit={() => {
+                edit={(resume = false) => {
                   setExpandedId(undefined)
-                  setEditId(c.id)
+                  setEditing({ id: c.id, resume })
                 }}
                 expanded={expandedId === c.id}
                 onExpandedChange={(expanded) =>

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import {
   discover,
-  applyDetection,
   imageModelFor,
   sortedModelIds,
   updateConnections,
@@ -63,7 +62,7 @@ export function ModelDetails({
     cap.thinkingProtocol === 'openai-effort'
       ? ['minimal', ...openAIEfforts]
       : ['minimal', ...standardEfforts, 'xhigh', 'max']
-  const detection = useProtocolDetection(c, (results) => applyDetection(c, results))
+  const detection = useProtocolDetection(c)
   const unknown = tr('uiUnknown'),
     recommended = tr('uiRecommended'),
     custom = tr('uiCustom')

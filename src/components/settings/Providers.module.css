@@ -54,6 +54,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 .root fieldset {
+  min-width: 0;
   margin: 0;
   border: 0;
   padding: 0;
@@ -802,6 +803,11 @@
   min-width: 0;
   height: 6px;
   accent-color: var(--dsw-alias-brand-primary);
+}
+.batchProgress > button:first-child {
+  color: var(--dsw-alias-brand-primary);
+  flex: 0 1 auto;
+  text-align: start;
 }
 .imageNotice {
   display: flex;

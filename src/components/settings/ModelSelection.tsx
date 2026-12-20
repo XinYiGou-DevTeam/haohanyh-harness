@@ -1,5 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
-import { enabledModels, sortedModelIds, withDetection } from '../../services/connections.js'
+import { enabledModels, sortedModelIds } from '../../services/connections.js'
+import {
+  dismissDetection,
+  updateDetectionDraft,
+  useDetectionJob,
+  type DetectionEditor,
+} from '../../services/models/detectionJobs.js'
 import { ProtocolNote, useProtocolDetection } from './ProtocolDetection.js'
 import { modelMatcher } from '../../services/models/registry.js'
 import type { Connection } from '../../services/settings.js'
@@ -11,17 +17,19 @@ import s from './Providers.module.css'
 
 export function ModelSelection({
   connection,
+  editor,
   onUpdate,
   onClose,
 }: {
   connection: Connection
+  editor?: DetectionEditor
   onUpdate: (next: Connection) => void
   onClose: () => void
 }) {
   const tr = useCopy()
   const [query, setQuery] = useState('')
   // Only an explicit selection or a successful check should preselect a model here.
-  const [draft, setDraft] = useState<Connection>(() => ({
+  const [localDraft, setLocalDraft] = useState<Connection>(() => ({
     ...connection,
     enabledModels:
       connection.enabledModels ??
@@ -29,10 +37,11 @@ export function ModelSelection({
         connection.checks?.some((m) => m.id === id && m.status === 'ok' && m.protocol)
       ),
   }))
+  const owner = editor?.owner ?? connection.id
+  const job = useDetectionJob(owner)
+  const draft = job?.draft ?? localDraft
   const checked = useMemo(() => new Set(enabledModels(draft)), [draft])
-  const detection = useProtocolDetection(draft, (results) =>
-    setDraft((current) => withDetection(current, results))
-  )
+  const detection = useProtocolDetection(draft, { editor })
   const list = useRef<HTMLUListElement>(null)
   const models = useMemo(() => sortedModelIds(connection.models), [connection.models])
   const catalog = useMemo(
@@ -55,7 +64,12 @@ export function ModelSelection({
         next.delete(id)
       }
     }
-    setDraft({ ...draft, enabledModels: connection.models.filter((id) => next.has(id)) })
+    const updated = { ...draft, enabledModels: connection.models.filter((id) => next.has(id)) }
+    if (job?.draft) {
+      updateDetectionDraft(owner, updated)
+    } else {
+      setLocalDraft(updated)
+    }
   }
   const search = tr('uiSearchModels2')
   return (
@@ -70,18 +84,28 @@ export function ModelSelection({
           <span className={s.count} role="status">
             {tr('uiSelected')} {checked.size} / {connection.models.length}
           </span>
-          <Button size="s" variant="outlined" onClick={onClose}>
-            {tr('uiCancel')}
+          <Button
+            size="s"
+            variant="outlined"
+            onClick={() => {
+              if (job?.draft && !detection.progress) {
+                dismissDetection(owner)
+              }
+              onClose()
+            }}
+          >
+            {detection.progress ? tr('uiRunInBackground') : tr('uiCancel')}
           </Button>
           <Button
             size="s"
             disabled={!!detection.progress || (!checked.size && !draft.checks?.length)}
-            onClick={() =>
+            onClick={() => {
+              dismissDetection(owner)
               onUpdate({
                 ...draft,
                 enabledModels: connection.models.filter((id) => checked.has(id)),
               })
-            }
+            }}
           >
             {tr('uiUpdateList')}
           </Button>

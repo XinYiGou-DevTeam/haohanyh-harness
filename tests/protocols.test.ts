@@ -24,6 +24,7 @@ const {
   classifyError,
   detectProtocols,
   initConnections,
+  keepNewerChecks,
   recordOutcome,
   selectModel,
   updateConnections,
@@ -216,6 +217,26 @@ test('failed retests remove stale success, preserve other models and isolate cre
   assert.equal(resolveModel(next, 'c').verified, true)
   assert.deepEqual(next.enabledModels, ['c'])
   assert.equal(useSettings.getState().chatModel, 'c')
+})
+
+test('applying a background selection preserves newer calls without reviving old routes', () => {
+  const draft = withDetection(provider, [
+    { id: 'a', protocol: 'openai', status: 'unavailable', time: 20 },
+    { id: 'a', protocol: 'responses', status: 'ok', time: 21 },
+  ])
+  const current: Connection = {
+    ...provider,
+    checks: [
+      { id: 'b', protocol: 'openai', status: 'ok', time: 33 },
+      { id: 'a', protocol: 'responses', status: 'limited', time: 30 },
+      { id: 'a', protocol: 'anthropic', status: 'ok', time: 10 },
+    ],
+  }
+  const merged = keepNewerChecks(draft, current)
+  assert.deepEqual(merged.checks?.map((check) => check.time), [33, 30, 20])
+  assert.deepEqual(merged.enabledModels, draft.enabledModels)
+  assert.equal(keepNewerChecks(draft, { ...current, key: 'other' }), draft)
+  assert.equal(keepNewerChecks(draft, { ...current, revision: 'new' }), draft)
 })
 
 test('image detection requests one generation, validates the result and does not retry errors', async (t) => {
