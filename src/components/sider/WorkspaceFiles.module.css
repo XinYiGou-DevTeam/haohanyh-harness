@@ -34,17 +34,23 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.arrow, .icon {
+.arrow,
+.icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 13px;
   color: var(--dsw-alias-label-tertiary);
 }
 
+.arrow {
+  width: 14px;
+}
+
 .icon {
-  font-size: 14px;
+  width: 16px;
+  margin-right: 3px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .name {
@@ -55,8 +61,25 @@
 }
 
 .note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 5px 10px;
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
   line-height: 16px;
+}
+
+.reauthorize {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-brand-text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
 }

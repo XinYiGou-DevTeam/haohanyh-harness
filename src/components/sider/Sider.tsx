@@ -2,11 +2,20 @@ import { BrandMark } from '../base/Brand.js'
 import clsx from 'clsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { IconPanelLeftOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
+import {
+  IconChevronDownOutline14,
+  IconChevronRightOutline14,
+  IconFolderAddOutline16,
+  IconFolderCloseOutline16,
+  IconPanelLeftOutline16,
+  IconSettingsOutline16,
+  NewChatIcon,
+} from '../base/icons.js'
 import { setSiderCollapsed } from '../../services/settings.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
-import { newChat, removeSession, useChatStore } from '../../services/chat/store.js'
+import { newChat, removeSession, setSessionWorkspace, useChatStore } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
+import { addWorkspace, canPickDirectory, setActiveWorkspace, useWorkspace } from '../../services/workspace/store.js'
 import { Button } from '../base/Button.js'
 import { IconButton } from '../base/IconButton.js'
 import { Modal } from '../base/Modal.js'
@@ -15,9 +24,7 @@ import { openSettings } from '../settings/settingsDialogState.js'
 import { CollapsedSider } from './CollapsedSider.js'
 import { closeMobileSider, useMobileSider } from './mobileSiderState.js'
 import { SessionItem } from './SessionItem.js'
-import { WorkspacePicker } from '../chatInput/WorkspacePicker.js'
 import { WorkspaceFiles } from './WorkspaceFiles.js'
-import { canPickDirectory } from '../../services/workspace/store.js'
 import { useSessionActivity } from './SessionActivity.js'
 import styles from './Sider.module.css'
 
@@ -55,13 +62,53 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
   const t = useTranslate()
   const sessions = useChatStore((state) => state.sessions)
   const activeId = useChatStore((state) => state.activeId)
+  const workspaces = useWorkspace((state) => state.workspaces)
+  const activeWorkspaceId = useWorkspace((state) => state.activeId)
   const activity = useSessionActivity()
   const [now, setNow] = useState(Date.now)
-  const groups = useMemo(() => groupSessions(sessions, now, t), [sessions, now, t])
+  const groups = useMemo(() => groupSessions(sessions, workspaces, t), [sessions, workspaces, t])
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [deletePending, setDeletePending] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const latestId = sessions[0]?.id
+
+  const toggleGroup = (key: string) =>
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) {
+        next.delete(key)
+      } else {
+        next.add(key)
+      }
+      return next
+    })
+  const onWorkspaceError = (error: unknown) => {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      showToast(t('workspaceOpenFailed'))
+    }
+  }
+  // 与输入框的选择器一致：切换后当前会话归入所选工作区。
+  const saveSelection = (selected: boolean) => {
+    const id = useChatStore.getState().activeId
+    if (selected && id) {
+      setSessionWorkspace(id, useWorkspace.getState().name)
+    }
+  }
+  const activateWorkspace = (id: string) => {
+    setCollapsedGroups((prev) => {
+      if (!prev.has(id)) {
+        return prev
+      }
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
+    if (id === activeWorkspaceId) {
+      return
+    }
+    void setActiveWorkspace(id, true).then(saveSelection).catch(onWorkspaceError)
+  }
 
   useLayoutEffect(() => {
     if (listRef.current && latestId && latestId === useChatStore.getState().activeId) {
@@ -124,27 +171,84 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
         {t('newChat')}
       </button>
       {canPickDirectory() ? (
-        <div className={styles.workspaceSection}>
-          <WorkspacePicker placement="sidebar" sessionId={activeId} />
-          <WorkspaceFiles />
-        </div>
+        <>
+          <div className={styles.workspaceHeader}>
+            <span className={styles.workspaceLabel}>{t('workspaceLabel')}</span>
+            <IconButton
+              size="xs"
+              icon={<IconFolderAddOutline16 />}
+              tooltip={t('workspaceAdd')}
+              onClick={() => void addWorkspace().then(saveSelection).catch(onWorkspaceError)}
+            />
+          </div>
+          <div className={styles.workspaceFiles}>
+            <WorkspaceFiles />
+          </div>
+        </>
       ) : null}
       <div className={styles.listWrap}>
         <div className={styles.list} ref={listRef}>
-          {groups.map((group) => (
-            <div key={group.key} className={styles.section}>
-              <div className={styles.sectionHeader}>{group.label}</div>
-              {group.sessions.map((session) => (
-                <SessionItem
-                  key={session.id}
-                  session={session}
-                  active={session.id === activeId}
-                  activity={activity.get(session.id)}
-                  onDelete={setDeleting}
-                />
-              ))}
-            </div>
-          ))}
+          {groups.map((group) => {
+            const { workspaceId } = group
+            const collapsed = collapsedGroups.has(group.key)
+            return (
+              <div key={group.key} className={styles.group}>
+                <div
+                  className={clsx(
+                    styles.groupHeader,
+                    workspaceId !== undefined && workspaceId === activeWorkspaceId && styles.groupActive
+                  )}
+                >
+                  <button
+                    type="button"
+                    className={styles.groupToggle}
+                    aria-expanded={!collapsed}
+                    aria-label={t(collapsed ? 'sessionGroupExpand' : 'sessionGroupCollapse', { name: group.label })}
+                    onClick={() => toggleGroup(group.key)}
+                  >
+                    {collapsed ? <IconChevronRightOutline14 /> : <IconChevronDownOutline14 />}
+                  </button>
+                  {workspaceId ? (
+                    <button
+                      type="button"
+                      className={styles.groupName}
+                      title={group.label}
+                      onClick={() => activateWorkspace(workspaceId)}
+                    >
+                      <IconFolderCloseOutline16 />
+                      <span className={styles.groupTitle}>{group.label}</span>
+                      <span className={styles.groupCount} aria-hidden>
+                        ({group.sessions.length})
+                      </span>
+                    </button>
+                  ) : (
+                    <span className={clsx(styles.groupName, styles.groupStatic)}>
+                      <span className={styles.groupTitle}>{group.label}</span>
+                      <span className={styles.groupCount} aria-hidden>
+                        ({group.sessions.length})
+                      </span>
+                    </span>
+                  )}
+                </div>
+                {collapsed
+                  ? null
+                  : group.sessions.length ? (
+                      <div className={styles.groupSessions}>
+                        {group.sessions.map((session) => (
+                          <SessionItem
+                            key={session.id}
+                            session={session}
+                            active={session.id === activeId}
+                            activity={activity.get(session.id)}
+                            now={now}
+                            onDelete={setDeleting}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+              </div>
+            )
+          })}
         </div>
       </div>
       <div className={styles.bottom}>

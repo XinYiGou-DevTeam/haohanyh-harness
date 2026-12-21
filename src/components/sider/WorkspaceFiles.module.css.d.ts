@@ -5,5 +5,6 @@ declare const styles: {
   readonly icon: string
   readonly name: string
   readonly note: string
+  readonly reauthorize: string
 }
 export = styles

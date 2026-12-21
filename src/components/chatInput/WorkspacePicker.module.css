@@ -2,26 +2,11 @@
   position: relative;
   display: flex;
   align-items: center;
+  flex: 0 1 auto;
   min-width: 0;
   gap: 6px;
   color: var(--dsw-alias-label-secondary);
   cursor: default;
-}
-
-.composer {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.sidebar {
-  min-height: 34px;
-  padding: 0 4px 0 8px;
-}
-
-.heading {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 500;
 }
 
 .hint {
@@ -49,10 +34,6 @@
   line-height: 20px;
   font-weight: 500;
   cursor: pointer;
-}
-
-.sidebar .trigger {
-  max-width: min(165px, 52vw);
 }
 
 .trigger > svg {

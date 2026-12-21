@@ -1,33 +1,33 @@
 import { translate } from '../../i18n/index.js'
-import { monthKey } from '../../utils/format.js'
 import type { SessionSummary } from './types.js'
 
-const DAY = 86_400_000
+export type SessionGroup = {
+  key: string
+  label: string
+  sessions: SessionSummary[]
+  /** 工作区分组的 id；"未分组"没有。 */
+  workspaceId?: string
+}
 
-const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0)
-
-/** 分组：今天 / 昨天 / 7 天内 / 30 天内 / 按月 */
-export const groupSessions = (sessions: SessionSummary[], now: number, t = translate) => {
-  const groups: { key: string; label: string; sessions: SessionSummary[] }[] = []
-  for (const session of sessions) {
-    const diff = Math.floor((now - startOfDay(session.updatedAt)) / DAY)
-    const key =
-      diff <= 0
-        ? 'sessionHistoryTimelineLabelToday'
-        : diff <= 1
-          ? 'sessionHistoryTimelineLabelYesterday'
-          : diff < 7
-            ? 'sessionHistoryTimelineLabel7days'
-            : diff < 30
-              ? 'sessionHistoryTimelineLabel30days'
-              : null
-    const groupKey = key ?? monthKey(session.updatedAt) ?? ''
-    const last = groups.at(-1)
-    if (last?.key === groupKey) {
-      last.sessions.push(session)
-    } else {
-      groups.push({ key: groupKey, label: key ? t(key) : groupKey, sessions: [session] })
+/** 分组：每个工作区一组（含没有会话的工作区）；未选择过工作区或工作区已移除的会话归入"未分组"。 */
+export const groupSessions = (
+  sessions: SessionSummary[],
+  workspaces: readonly { id: string; name: string }[],
+  t = translate
+): SessionGroup[] => {
+  const groups: SessionGroup[] = []
+  // 同名文件夹的会话归入先添加的那个。
+  const byName = new Map<string, SessionGroup>()
+  for (const workspace of workspaces) {
+    const group: SessionGroup = { key: workspace.id, label: workspace.name, workspaceId: workspace.id, sessions: [] }
+    groups.push(group)
+    if (!byName.has(workspace.name)) {
+      byName.set(workspace.name, group)
     }
   }
-  return groups
+  const ungrouped: SessionGroup = { key: 'ungrouped', label: t('sessionGroupUngrouped'), sessions: [] }
+  for (const session of sessions) {
+    (byName.get(session.workspaceName ?? '') ?? ungrouped).sessions.push(session)
+  }
+  return ungrouped.sessions.length ? [...groups, ungrouped] : groups
 }

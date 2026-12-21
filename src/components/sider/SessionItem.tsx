@@ -12,6 +12,7 @@ import {
 } from '../base/icons.js'
 import { renameSession, selectSession } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
+import { relativeTime } from '../../utils/format.js'
 import { useWorkspace } from '../../services/workspace/store.js'
 import { IconButton } from '../base/IconButton.js'
 import { Menu } from '../base/Menu.js'
@@ -62,19 +63,22 @@ export const SessionItem = memo(function SessionItem({
   session,
   active,
   activity,
+  now,
   onDelete,
 }: {
   session: SessionSummary
   active: boolean
   activity?: SessionActivity
+  now: number
   onDelete: (session: SessionSummary) => void
 }) {
   const t = useTranslate()
   const locale = useSettings((state) => state.locale)
-  // 旧会话可能没有工作区记录。仅当前会话可借用选择器显示的目录名。
-  const workspaceName = useWorkspace(
-    (state) => session.workspaceName ?? (active ? state.name : undefined)
-  )
+  // 只显示仍在列表中的工作区，与侧栏分组一致；旧会话可借用当前选择器的目录名。
+  const workspaceName = useWorkspace((state) => {
+    const known = state.workspaces.some((workspace) => workspace.name === session.workspaceName)
+    return known ? session.workspaceName : active ? state.name : undefined
+  })
   const anchorRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const { open, setOpen, schedule, cancel } = useDelayedOpen()
@@ -134,27 +138,8 @@ export const SessionItem = memo(function SessionItem({
     }
   }, [open, updatePosition])
 
-  const relativeLastChat = () => {
-    const deltaMinutes = Math.max(0, Math.floor((Date.now() - session.updatedAt) / 60_000))
-    if (deltaMinutes < 1) {
-      return t('sessionJustNow')
-    }
-    const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
-    if (deltaMinutes < 60) {
-      return relative.format(-deltaMinutes, 'minute')
-    }
-    const hours = Math.floor(deltaMinutes / 60)
-    if (hours < 24) {
-      return relative.format(-hours, 'hour')
-    }
-    const days = Math.floor(hours / 24)
-    if (days < 30) {
-      return relative.format(-days, 'day')
-    }
-    return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
-      session.updatedAt
-    )
-  }
+  const relativeLastChat = () =>
+    relativeTime(session.updatedAt, now, locale, t('sessionJustNow')) ?? ''
 
   if (editingTitle !== null) {
     const finish = (title: string) => {
@@ -233,6 +218,7 @@ export const SessionItem = memo(function SessionItem({
             {icon && <ActivityIcon activity={icon} />}
           </span>
           <span className={styles.title}>{displayTitle}</span>
+          <span className={styles.time}>{relativeLastChat()}</span>
         </button>
         <div className={styles.action}>
           <Menu

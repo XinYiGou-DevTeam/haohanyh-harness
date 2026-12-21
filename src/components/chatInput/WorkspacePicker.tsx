@@ -27,11 +27,9 @@ import styles from './WorkspacePicker.module.css'
 
 export function WorkspacePicker({
   sessionId,
-  placement = 'composer',
   unsupported = false,
 }: {
   sessionId: string | null
-  placement?: 'composer' | 'sidebar'
   unsupported?: boolean
 }) {
   const t = useTranslate()
@@ -41,7 +39,7 @@ export function WorkspacePicker({
     HTMLButtonElement,
     HTMLDivElement
   >(open, {
-    side: placement === 'composer' ? 'top' : 'bottom',
+    side: 'top',
     align: 'start',
     maxHeightAlign: 'start',
     offset: 4,
@@ -73,10 +71,7 @@ export function WorkspacePicker({
   }
   const activeName = name || t('workspaceChoose')
   return (
-    <div className={clsx(styles.root, styles[placement])}>
-      {placement === 'sidebar' ? (
-        <span className={styles.heading}>{t('workspaceLabel')}</span>
-      ) : null}
+    <div className={styles.root}>
       <button
         ref={anchorRef}
         type="button"

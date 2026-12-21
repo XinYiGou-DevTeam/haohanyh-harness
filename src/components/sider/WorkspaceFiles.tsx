@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { useWorkspace } from '../../services/workspace/store.js'
+import { checkWorkspace, useWorkspace } from '../../services/workspace/store.js'
 import type { Entry } from '../../services/workspace/fileSystem.js'
+import {
+  IconChevronDownOutline14,
+  IconChevronRightOutline14,
+  IconFileOutline16,
+  IconFolderCloseOutline16,
+} from '../base/icons.js'
+import { showToast } from '../base/toastState.js'
 import styles from './WorkspaceFiles.module.css'
 
 async function readDirectory(path: string[], fs: NonNullable<ReturnType<typeof useWorkspace.getState>['fs']>, signal: AbortSignal) {
@@ -41,7 +48,24 @@ export function WorkspaceFiles() {
     return null
   }
   if (!fs) {
-    return <div className={styles.note}>{t('workspaceUnavailable')}</div>
+    return (
+      <div className={styles.note}>
+        <span>{t('workspaceUnavailable')}</span>
+        <button
+          type="button"
+          className={styles.reauthorize}
+          onClick={() =>
+            void checkWorkspace(true).catch((error: unknown) => {
+              if (!(error instanceof DOMException && error.name === 'AbortError')) {
+                showToast(t('workspaceOpenFailed'))
+              }
+            })
+          }
+        >
+          {t('workspaceReauthorize')}
+        </button>
+      </div>
+    )
   }
   if (failed) {
     return <div className={styles.note}>{t('workspaceLoadFailed')}</div>
@@ -110,18 +134,24 @@ function WorkspaceEntry({ entry, path, depth }: { entry: Entry; path: string[]; 
         role="treeitem"
         aria-expanded={entry.type === 'directory' ? expanded : undefined}
         title={path.join('/')}
-        style={{ paddingLeft: (8 + depth * 13) + 'px' }}
+        style={{ paddingLeft: (8 + depth * 16) + 'px' }}
         onClick={toggle}
       >
-        <span className={styles.arrow} aria-hidden>{entry.type === 'directory' ? expanded ? '⌄' : '›' : ''}</span>
-        <span className={styles.icon} aria-hidden>{entry.type === 'directory' ? '▱' : '·'}</span>
+        <span className={styles.arrow} aria-hidden>
+          {entry.type === 'directory' ? (
+            expanded ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />
+          ) : null}
+        </span>
+        <span className={styles.icon} aria-hidden>
+          {entry.type === 'directory' ? <IconFolderCloseOutline16 /> : <IconFileOutline16 />}
+        </span>
         <span className={styles.name}>{entry.name}</span>
       </button>
       {expanded && entry.type === 'directory' ? (
-        failed ? <div className={styles.note} style={{ paddingLeft: (28 + depth * 13) + 'px' }}>{t('workspaceLoadFailed')}</div>
+        failed ? <div className={styles.note} style={{ paddingLeft: (30 + depth * 16) + 'px' }}>{t('workspaceLoadFailed')}</div>
           : entries ? entries.length ? entries.map((child) => <WorkspaceEntry key={child.name} entry={child} path={[...path, child.name]} depth={depth + 1} />)
-            : <div className={styles.note} style={{ paddingLeft: (28 + depth * 13) + 'px' }}>{t('workspaceEmpty')}</div>
-            : <div className={styles.note} style={{ paddingLeft: (28 + depth * 13) + 'px' }}>{t('workspaceLoading')}</div>
+            : <div className={styles.note} style={{ paddingLeft: (30 + depth * 16) + 'px' }}>{t('workspaceEmpty')}</div>
+            : <div className={styles.note} style={{ paddingLeft: (30 + depth * 16) + 'px' }}>{t('workspaceLoading')}</div>
       ) : null}
     </>
   )

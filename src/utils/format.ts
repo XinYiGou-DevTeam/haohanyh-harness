@@ -16,7 +16,32 @@ export const formatDate = (
   return [pad(date.getFullYear(), 4), pad(date.getMonth() + 1), pad(date.getDate())].join(separator)
 }
 
-export const monthKey = (value: string | number | Date): string | null => {
+/** 会话列表的相对时间：刚刚 / N 分钟前 / N 小时前 / N 天前，30 天以上显示日期时间。 */
+export const relativeTime = (
+  value: string | number | Date,
+  now: number,
+  locale: string,
+  justNow: string
+): string | null => {
   const date = toDate(value)
-  return date ? `${date.getFullYear()}-${pad(date.getMonth() + 1)}` : null
+  if (!date) {
+    return null
+  }
+  const minutes = Math.max(0, Math.floor((now - date.getTime()) / 60_000))
+  if (minutes < 1) {
+    return justNow
+  }
+  const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  if (minutes < 60) {
+    return relative.format(-minutes, 'minute')
+  }
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) {
+    return relative.format(-hours, 'hour')
+  }
+  const days = Math.floor(hours / 24)
+  if (days < 30) {
+    return relative.format(-days, 'day')
+  }
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }

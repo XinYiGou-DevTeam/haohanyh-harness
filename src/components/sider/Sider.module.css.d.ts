@@ -5,10 +5,20 @@ declare const styles: {
   readonly appName: string
   readonly newChat: string
   readonly newChatIcon: string
+  readonly workspaceHeader: string
+  readonly workspaceLabel: string
+  readonly workspaceFiles: string
   readonly listWrap: string
   readonly list: string
-  readonly section: string
-  readonly sectionHeader: string
+  readonly group: string
+  readonly groupHeader: string
+  readonly groupActive: string
+  readonly groupToggle: string
+  readonly groupName: string
+  readonly groupStatic: string
+  readonly groupSessions: string
+  readonly groupTitle: string
+  readonly groupCount: string
   readonly bottom: string
   readonly settings: string
   readonly settingsIcon: string
