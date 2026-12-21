@@ -775,6 +775,11 @@ export const zh = {
   workspacePermissionAsk: '每次询问',
   workspacePermissionFull: '完全权限',
   workspacePermissionFullHint: 'AI 可以直接修改工作区里的文件，不需要确认。',
+  fullAccessConfirmTitle: '确认启用完全权限？',
+  fullAccessWarning:
+    '启用完全权限后，智能体将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任当前任务时使用。',
+  fullAccessAcknowledge: '我已了解风险，并愿意继续',
+  fullAccessEnable: '启用完全权限',
   workspaceStep: '正在执行第 {step} 步',
   workspaceWaiting: '等待确认',
   workspaceDone: '已完成',

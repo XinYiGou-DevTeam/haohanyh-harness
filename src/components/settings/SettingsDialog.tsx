@@ -26,7 +26,7 @@ import { Connections } from './Connections.js'
 import { ModelAssetActions } from './ModelAssetActions.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { canPickDirectory } from '../../services/workspace/store.js'
-import type { PermissionMode } from '../../services/tools/registry.js'
+import { PermissionSelect } from './PermissionSelect.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
 import {
   CODE_FONT_SIZE,
@@ -745,14 +745,9 @@ const PermissionSetting = () => {
       ].filter(Boolean).join(' ')}
       status={null}
       action={
-        <Select<PermissionMode>
-          ariaLabel={t('settingsPermission')}
+        <PermissionSelect
           className={styles.permissionSelect}
           value={permission}
-          options={[
-            { value: 'ask', label: t('workspacePermissionAsk') },
-            { value: 'full', label: t('workspacePermissionFull') },
-          ]}
           onChange={setDefaultPermissionMode}
         />
       }

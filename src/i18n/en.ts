@@ -783,6 +783,11 @@ export const en = {
   workspacePermissionAsk: 'Ask every time',
   workspacePermissionFull: 'Full access',
   workspacePermissionFullHint: 'AI can directly change files in the workspace without asking.',
+  fullAccessConfirmTitle: 'Enable full access?',
+  fullAccessWarning:
+    'With full access, the agent will ask for confirmation less often. It can perform sensitive actions, change files, or run external commands without asking. Only enable full access if you trust the current task.',
+  fullAccessAcknowledge: 'I understand the risks and want to continue',
+  fullAccessEnable: 'Enable full access',
   workspaceStep: 'Running step {step}',
   workspaceWaiting: 'Waiting for approval',
   workspaceDone: 'Completed',

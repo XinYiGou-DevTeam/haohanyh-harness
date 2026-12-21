@@ -1,0 +1,57 @@
+.dialog {
+  width: 440px;
+  max-height: calc(100dvh - 32px);
+  padding: 23px 24px;
+  overflow-y: auto;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  svg {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    color: var(--dsw-static-amber-500);
+  }
+}
+
+.acknowledge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  cursor: pointer;
+
+  input {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    cursor: pointer;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+
+  button {
+    border-radius: 9px;
+  }
+
+  .enable {
+    min-width: 136px;
+    --dsw-alias-button-primary-fill: var(--dsw-alias-label-primary);
+    --dsw-alias-button-primary-hover: var(--dsw-alias-label-secondary);
+    --dsw-alias-label-primary-foreground: var(--dsw-alias-bg-base);
+
+    &:disabled {
+      opacity: 0.4;
+    }
+  }
+}

@@ -38,6 +38,7 @@ tests/*
 !tests/gateway_model_protocols.test.ts
 !tests/workspace.test.ts
 !tests/workspace_browser.py
+!tests/permission_confirmation_browser.py
 
 # Python 缓存与虚拟环境
 __pycache__/

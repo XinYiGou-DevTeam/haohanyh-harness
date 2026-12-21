@@ -44,8 +44,7 @@ import { canPickDirectory, useWorkspace } from '../../services/workspace/store.j
 import { useImageStore } from '../../services/images/store.js'
 import { ImageParameters } from './ImageParameters.js'
 import { ModelPicker } from './ModelPicker.js'
-import { Select } from '../base/Select.js'
-import type { PermissionMode } from '../../services/tools/registry.js'
+import { PermissionSelect } from '../settings/PermissionSelect.js'
 
 type ChatInputProps = { sessionId: string | null; lockedMode?: AppMode }
 
@@ -353,16 +352,14 @@ const PermissionControl = ({sessionId, supported}: {sessionId: string | null; su
   const permission = useChatStore(state => sessionId === null ? state.draftPermissionMode ?? defaultMode : state.sessionCache[sessionId]?.permissionMode ?? 'ask')
   return (
     <div className={styles.workspaceControls}>
-      <Select<PermissionMode>
+      <PermissionSelect
         className={styles.permissionButton}
         icon={<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" aria-hidden>
           <path d="M8 1.3 14 3.5V7c0 4-3 6.3-6 7.7C5 13.3 2 11 2 7V3.5Z" />
           <path d="m5.2 7.5 1.9 1.9 3.8-4" />
         </svg>}
-        ariaLabel={t('settingsPermission')}
         value={permission}
-        options={[{value:'ask',label:t('workspacePermissionAsk')},{value:'full',label:t('workspacePermissionFull')}]}
-        onChange={(value) => setSessionPermissionMode(sessionId,value)}
+        onChange={(value) => setSessionPermissionMode(sessionId, value)}
       />
       {workspaceName && !supported ? <small className={styles.workspaceHint}>{t('workspaceUnsupportedModel')}</small> : null}
     </div>
