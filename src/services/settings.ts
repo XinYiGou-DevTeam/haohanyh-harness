@@ -215,7 +215,6 @@ const KEYS = {
   thinking: storageKey('thinking'),
   thinkingLevel: storageKey('thinking-level'),
   thinkingBudget: storageKey('thinking-budget'),
-  search: storageKey('search'),
   siderCollapsed: storageKey('sider-collapsed'),
   saveKeysInBrowser: storageKey('save-keys-in-browser'),
   vaultPolicy: vaultPolicyKey,
@@ -281,8 +280,10 @@ const initialThemePreference = (): ThemePreference => {
   return saved === 'light' || saved === 'dark' ? saved : 'system'
 }
 
-// Remove the retired preference without touching unrelated data.
+// Remove the retired preferences without touching unrelated data.
 write(storageKey('tts-voice'), null)
+write(storageKey('thinking'), null)
+write(storageKey('search'), null)
 
 const initialProtocol = (): ChatProtocol => {
   const p = read(KEYS.chatProtocol)
@@ -353,18 +354,18 @@ export const useSettings = create<Settings>(() => ({
     TERMINAL_FONT_SIZE.max,
     TERMINAL_FONT_SIZE.default
   ),
-  thinking: read(KEYS.thinking) === 'true',
+  thinking: false,
   transcriptView: readTranscriptView(read(KEYS.transcriptView)),
   collapseTiming: COLLAPSE_TIMINGS.find((value) => value === read(KEYS.collapseTiming)) ?? 'completion',
   foldedReplies: FOLDED_REPLIES.find((value) => value === read(KEYS.foldedReplies)) ?? 'all',
   thinkingLevel: 'auto',
   thinkingBudget: clampInt(read(KEYS.thinkingBudget), 256, 32768, 4096),
-  search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
   modelOverrides: readJson<Record<string, ModelCapabilityOverride>>(KEYS.modelOverrides, {}),
   contextBudget: clampInt(read(KEYS.contextBudget), 1024, 1000000, 32768),
   maxOutputTokens: clampInt(read(KEYS.maxOutputTokens), 128, Number.MAX_SAFE_INTEGER, 4096),
   modelParameters: readJson<Record<string, Partial<ModelParameters>>>(KEYS.modelParameters, {}),
+  search: false,
 }))
 
 function readJson<T>(key: string, fallback: T): T {
@@ -700,15 +701,6 @@ export const clearLocalSettings = async () => {
   }
 }
 
-export const setThinking = (enabled: boolean) => {
-  const { levels } = getChatModelContext(useSettings.getState())
-  const level = enabled
-    ? (levels.find((x) => x === 'medium') ?? levels.find((x) => x !== 'auto' && x !== 'none'))
-    : levels.includes('none')
-      ? 'none'
-      : 'auto'
-  updateModelParameters({ thinkingLevel: level ?? 'auto' })
-}
 export const setThinkingLevel = (thinkingLevel: ThinkingLevel, state = useSettings.getState()) => {
   const defaults = useSettings.getState()
   if (state.chatId === defaults.chatId && state.chatModel === defaults.chatModel) {
@@ -745,10 +737,6 @@ export const restoreModelParameters = () => {
     { key } = getChatModelContext(state)
   saveProfile(key, state.modelOverrides[key] ?? {}, {})
 }
-export const setSearch = (search: boolean) => {
-  write(KEYS.search, String(search))
-  useSettings.setState({ search })
-}
 
 export const setSiderCollapsed = (siderCollapsed: boolean) => {
   write(KEYS.siderCollapsed, String(siderCollapsed))
@@ -782,15 +770,7 @@ export const connectionSettings = (
 
 export const applyConnections = (...args: Parameters<typeof connectionSettings>) => {
   const change = connectionSettings(...args)
-  const { chatId, chatModel, imageModel, chatProtocol, baseUrl } = change
-  const state = useSettings.getState()
-  if (
-    state.chatId !== chatId ||
-    state.chatModel !== chatModel ||
-    state.chatProtocol !== chatProtocol
-  ) {
-    setSearch(false)
-  }
+  const { chatModel, imageModel, chatProtocol, baseUrl } = change
   write(KEYS.apiKey, null)
   persist(KEYS.baseUrl, baseUrl)
   persist(KEYS.chatProtocol, chatProtocol)

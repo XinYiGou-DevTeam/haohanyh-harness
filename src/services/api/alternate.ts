@@ -23,9 +23,6 @@ function parts(content: unknown, gemini: boolean) {
   })
 }
 export function alternateBody(r: ChatRequest) {
-  if (r.search) {
-    throw new ApiError('protocol', translateCurrentMessage('uiErrorSearchNotEnabled'))
-  }
   const fields = checkedThinking(r)
   if (r.protocol === 'gemini') {
     const system = r.messages

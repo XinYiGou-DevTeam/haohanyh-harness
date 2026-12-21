@@ -106,7 +106,6 @@ export type ChatRequest = {
   thinking?: boolean
   thinkingLevel?: ThinkingLevel
   thinkingBudget?: number
-  search?: boolean
   capability?: ModelCapabilityOverride
   maxOutputTokens?: number
   temperature?: number
@@ -128,12 +127,6 @@ export const buildChatCompletionBody = (request: ChatRequest): Record<string, un
     messages: request.messages,
     stream: true,
     ...checkedThinking(request),
-  }
-  if (request.search) {
-    throw new ApiError(
-      'protocol',
-      translateCurrentMessage('uiErrorChatCompletionsSearchUnverified')
-    )
   }
   if (request.maxOutputTokens !== undefined) {
     body[request.capability?.outputTokenField ?? 'max_tokens'] = request.maxOutputTokens

@@ -61,13 +61,20 @@ function resolveConnection(settings: Settings, kind: Kind, selected: SessionMode
   return matches.length === 1 ? matches[0].id : ''
 }
 
+/** 联网搜索没有用户开关：Anthropic 协议且模型声明支持 DeepSeek 扩展与搜索时始终声明搜索工具。 */
+export const searchEnabled = (
+  protocol: Settings['chatProtocol'],
+  cap: ReturnType<typeof getChatModelContext>['cap']
+) => protocol === 'anthropic' && !!cap.supportsDeepseekExtensions && !!cap.supportsSearch
+
 /** 输入框与请求共用同一份选择，不改写新对话的默认设置。 */
 export function settingsForModels(
   models?: SessionModels,
   defaults = useSettings.getState()
 ): Settings {
   if (!models) {
-    return defaults
+    const { cap } = getChatModelContext(defaults)
+    return { ...defaults, search: searchEnabled(defaults.chatProtocol, cap) }
   }
   const { chat, image } = models
   const selected = connectionSettings(
@@ -79,12 +86,7 @@ export function settingsForModels(
   )
   const settings = { ...defaults, ...selected }
   const { parameters, thinking, cap } = getChatModelContext(settings)
-  // 搜索开关可能来自另一个模型，不能把不支持的工具带进当前请求。
-  const search =
-    settings.search &&
-    !!cap.supportsSearch &&
-    (settings.chatProtocol === 'anthropic' ? !!cap.supportsDeepseekExtensions : !!cap.supportsTools)
-  return { ...settings, ...parameters, thinking, search }
+  return { ...settings, ...parameters, thinking, search: searchEnabled(settings.chatProtocol, cap) }
 }
 
 export const hasRequiredModels = (mode: AppMode, settings: Settings) =>

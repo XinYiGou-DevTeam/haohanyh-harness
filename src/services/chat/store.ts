@@ -45,6 +45,7 @@ import {
   hasRequiredModels,
   modelsForTurn,
   restoreSessionModels,
+  searchEnabled,
   settingsForModels,
 } from './sessionModels.js'
 import {
@@ -101,7 +102,7 @@ const FILE_RETRY_LIMIT = 2
 /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
 const FILE_RETRY_BASE_DELAY = 1000
 
-/** 阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。 */
+/** 阅读链接始终开启；模型与协议支持时另行声明搜索工具（含边想边搜）。 */
 const serverTools = (search: boolean): NonNullable<CreateMessageRequest['tools']> => {
   const tools: NonNullable<CreateMessageRequest['tools']> = [
     { type: 'deepseek_read_url', name: 'deepseek_read_url' },
@@ -309,7 +310,7 @@ export const bindChatPersistence = () => {
   }
 }
 
-/** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制 deepseek_web_search。 */
+/** 按当前设置创建回复：thinking 对应推理强度，search 由模型能力决定。 */
 const createReply = (mode: AppMode, settings: Settings): AssistantMessage => {
   const { thinking, thinkingLevel, search } = settings
   const protocol = settings.chatProtocol
@@ -1496,18 +1497,6 @@ const streamReply = async (
             translateCurrentMessage('uiErrorThinkingEffortNotAllowed')
           )
         }
-        if (
-          initial.search &&
-          (!capability.supportsSearch ||
-            (protocol !== 'anthropic'
-              ? !capability.supportsTools
-              : !capability.supportsDeepseekExtensions))
-        ) {
-          throw new ApiError(
-            'protocol',
-            translateCurrentMessage('uiErrorModelSearchUnconfigured')
-          )
-        }
         const contextBudget = initial.contextBudget ?? settings.contextBudget
         const outputBudget = initial.maxOutputTokens ?? settings.maxOutputTokens
         if (capability.contextWindow && outputBudget >= capability.contextWindow) {
@@ -1564,7 +1553,6 @@ const streamReply = async (
                 thinking: initial.thinking,
                 thinkingLevel: initial.thinkingLevel,
                 thinkingBudget: initial.thinkingBudget,
-                search: initial.search,
                 capability,
                 maxOutputTokens: Math.min(
                   initial.maxOutputTokens ?? settings.maxOutputTokens,
@@ -1601,7 +1589,7 @@ const streamReply = async (
                   ...(capability.supportsDeepseekExtensions
                     ? {
                         safety_check: SAFETY_CHECK,
-                        tools: serverTools(Boolean(initial.search && capability.supportsSearch)),
+                        tools: serverTools(searchEnabled(protocol, capability)),
                         ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
                       }
                     : {}),

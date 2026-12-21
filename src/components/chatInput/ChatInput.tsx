@@ -1,7 +1,6 @@
 import clsx from 'clsx'
 import { memo, useCallback, useMemo, useRef } from 'react'
 import {
-  IconGlobeLanguageOutline14,
   IconPaperclipOutline16,
   IconSendOutline16,
   IconStopFill16,
@@ -9,7 +8,6 @@ import {
 import {
   getChatModelContext,
   setMode,
-  setSearch,
   useSettings,
   type AppMode,
 } from '../../services/settings.js'
@@ -33,7 +31,6 @@ import {
   useDrafts,
 } from '../../services/chat/drafts.js'
 import { IconButton } from '../base/IconButton.js'
-import { Tooltip } from '../base/Tooltip.js'
 import { ensureApiKey } from '../settings/settingsDialogState.js'
 import { DragMask, useFileDrop } from './DragMask.js'
 import { showToast } from '../base/toastState.js'
@@ -47,7 +44,7 @@ import { ModelPicker } from './ModelPicker.js'
 
 type ChatInputProps = { sessionId: string | null; lockedMode?: AppMode }
 
-/** 输入框：自适应高度的文本框、模式切换、附件、能力开关和发送 / 停止 */
+/** 输入框：自适应高度的文本框、模式切换、附件和发送 / 停止 */
 export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
   // 切换目标时保留文字与附件草稿。
   return <Input key={props.sessionId === null ? 'new' : `session:${props.sessionId}`} {...props} />
@@ -71,7 +68,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
     sessionId === null ? undefined : state.sessionCache[sessionId]?.models
   )
   const settings = useMemo(() => settingsForModels(models, defaults), [models, defaults])
-  const { mode: newChatMode, chatProtocol, search } = settings
+  const { mode: newChatMode, chatProtocol } = settings
   const mode = lockedMode ?? newChatMode
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
@@ -253,22 +250,6 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       </div>
       <div className={styles.functionRow} data-mode={mode}>
         {lockedMode === undefined ? <ModeSwitch mode={mode} /> : null}
-        {mode !== 'image' &&
-        chatProtocol === 'anthropic' &&
-        capability.supportsSearch &&
-        capability.supportsDeepseekExtensions ? (
-          <Tooltip content={t('search')}>
-            <button
-              type="button"
-              className={clsx(styles.toggle, search && styles.selected)}
-              aria-label={t('search')}
-              aria-pressed={search}
-              onClick={() => setSearch(!search)}
-            >
-              <IconGlobeLanguageOutline14 />
-            </button>
-          </Tooltip>
-        ) : null}
         <div className={styles.right}>
           <IconButton
             size="m"
