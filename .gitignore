@@ -37,6 +37,7 @@ tests/*
 !tests/work_details_browser.py
 !tests/gateway_model_protocols.test.ts
 !tests/workspace.test.ts
+!tests/session-summary.test.ts
 !tests/workspace_browser.py
 !tests/permission_confirmation_browser.py
 

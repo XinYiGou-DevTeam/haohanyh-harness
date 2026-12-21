@@ -167,6 +167,7 @@ const getStreamController = (id: string) => {
 const sameSummary = (a: SessionSummary, b: SessionSummary) =>
   a.title === b.title &&
   a.titlePending === b.titlePending &&
+  a.workspaceName === b.workspaceName &&
   a.createdAt === b.createdAt &&
   a.updatedAt === b.updatedAt
 
@@ -1446,6 +1447,10 @@ const streamReply = async (
   const { fs, name } = useWorkspace.getState()
   const workspace = initial.mode !== 'image' && capability.supportsTools === true ? fs : undefined
   const tools = workspace ? toolDefinitions() : undefined
+  if (workspace && name && session?.workspaceName !== name) {
+    updateSession(sessionId, (current) => ({ ...current, workspaceName: name }))
+    persist(sessionId)
+  }
   const requestTitle = !!session && initial.mode !== 'image' && needsTitle(session)
   let inlineTitle = false
   let generatedTitle: string | undefined
