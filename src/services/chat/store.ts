@@ -67,6 +67,7 @@ import {
   setDraftMaterial,
 } from './drafts.js'
 import { createLatestReminder } from './latestReminder.js'
+import { cleanTitle, needsTitle, splitTitle, titleInstruction, trimReplyEnd } from './title.js'
 import {
   applyEvent,
   canContinueReply,
@@ -113,9 +114,6 @@ const serverTools = (search: boolean): NonNullable<CreateMessageRequest['tools']
   return tools
 }
 
-/** 允许自动补标题的请求；手动重命名后取消本轮标题写入，包含主动清空标题的情况。 */
-const titleRequests = new Set<AbortController>()
-
 type ChatState = {
   ready: boolean
   initError: boolean
@@ -160,7 +158,10 @@ const getStreamController = (id: string) => {
 }
 
 const sameSummary = (a: SessionSummary, b: SessionSummary) =>
-  a.title === b.title && a.createdAt === b.createdAt && a.updatedAt === b.updatedAt
+  a.title === b.title &&
+  a.titlePending === b.titlePending &&
+  a.createdAt === b.createdAt &&
+  a.updatedAt === b.updatedAt
 
 const sessionAccess = new Map<string, number>()
 const unsavedSessions = new Set<string>()
@@ -561,17 +562,13 @@ export const renameSession = (id: string, title: string) => {
   if (get().importingHistory || deletingSessions.has(id)) {
     return
   }
-  const controller = getStreamController(id)
-  if (controller) {
-    titleRequests.delete(controller)
-  }
   if (getSession(id)) {
-    updateSession(id, (session) => ({ ...session, title }))
+    updateSession(id, (session) => ({ ...session, title, titlePending: false }))
     persist(id)
   } else {
     set((state) => ({
       sessions: state.sessions.map((session) =>
-        session.id === id ? { ...session, title } : session
+        session.id === id ? { ...session, title, titlePending: false } : session
       ),
     }))
     void db.renameSession(id, title).catch(db.reportStorageError('rename session'))
@@ -705,6 +702,7 @@ export const sendMessage = (targetSessionId: string | null) => {
     const session = normalizeSession({
       id: sessionId,
       title: text.replace(/\s+/g, ' ').slice(0, 32) || files[0]?.name || '',
+      titlePending: mode !== 'image',
       createdAt: now,
       updatedAt: now,
       messages: [question, reply],
@@ -1383,16 +1381,26 @@ const streamReply = async (
     }
     return asset
   }
-  if (!getSession(sessionId)?.title) {
-    titleRequests.add(controller)
-  }
+  const session = getSession(sessionId)
+  const requestTitle = !!session && initial.mode !== 'image' && needsTitle(session)
+  let inlineTitle = false
+  let generatedTitle: string | undefined
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
   let frame = 0
+  const visibleReply = (streaming = true) => {
+    if (!inlineTitle && !advanced) {
+      return reply
+    }
+    const text = getReplyText(reply)
+    const body = inlineTitle ? splitTitle(text, streaming).text : text
+    const visible = advanced && streaming ? visibleStudioText(body) : body
+    return trimReplyEnd(reply, text.length - visible.length)
+  }
   const flush = () => {
     cancelAnimationFrame(frame)
     frame = 0
-    updateReply(sessionId, reply)
+    updateReply(sessionId, visibleReply())
   }
   streamFlushes.set(sessionId, flush)
 
@@ -1512,25 +1520,32 @@ const streamReply = async (
         ) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorThinkingBelowOutput'))
         }
-        const extra = advanced
-          ? estimateTokens(instruction + '\n' + SYSTEM_PROMPT + (material?.prompt ?? '')) +
-            (material && capability.supportsVision ? 1536 : 0)
-          : estimateTokens(SYSTEM_PROMPT)
+        const baseSystem = advanced ? instruction + '\n' + SYSTEM_PROMPT : SYSTEM_PROMPT
+        const extra =
+          estimateTokens(baseSystem + (material?.prompt ?? '')) +
+          (material && capability.supportsVision ? 1536 : 0)
         const inputLimit = Math.min(contextBudget, inputRoom(capability, outputBudget)) - extra
-        const selectedMessages = trimRequestMessages(messages, Math.min(contextBudget, inputLimit))
+        const selectedMessages = trimRequestMessages(messages, inputLimit)
         if (selectedMessages.length < messages.length) {
           reply = { ...reply, contextTrimmed: true }
           flush()
           persist(sessionId)
         }
-        if (estimateTokens(selectedMessages) > Math.min(contextBudget, inputLimit)) {
+        const room = inputLimit - estimateTokens(selectedMessages)
+        if (room < 0) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorInputContextBudget'))
         }
+        // 标题只能使用剩余预算，不能挤掉上下文或导致原本可发送的提问超限。
+        inlineTitle =
+          requestTitle &&
+          !(protocol === 'anthropic' && capability.supportsDeepseekExtensions) &&
+          room >= estimateTokens('\n' + titleInstruction)
+        const system = inlineTitle ? baseSystem + '\n' + titleInstruction : baseSystem
         const vision = capability.supportsVision === true
         const chatMessages =
           protocol !== 'anthropic'
             ? [
-                ...(advanced ? [] : [{ role: 'system' as const, content: SYSTEM_PROMPT }]),
+                ...(advanced ? [] : [{ role: 'system' as const, content: system }]),
                 ...(await toOpenAiMessages(
                   selectedMessages,
                   sessionId,
@@ -1540,7 +1555,6 @@ const streamReply = async (
                 )),
               ]
             : []
-        let studioText = ''
         const events =
           protocol !== 'anthropic'
             ? openAiEvents(requestApiKey, baseUrl, {
@@ -1548,7 +1562,7 @@ const streamReply = async (
                 revision: chatConnection?.revision,
                 protocol,
                 messages: advanced
-                  ? studioMessages(chatMessages, material, vision, instruction + '\n' + SYSTEM_PROMPT)
+                  ? studioMessages(chatMessages, material, vision, system)
                   : chatMessages,
                 thinking: initial.thinking,
                 thinkingLevel: initial.thinkingLevel,
@@ -1572,9 +1586,7 @@ const streamReply = async (
                       initial.maxOutputTokens ??
                       settings.maxOutputTokens
                   ),
-                  system: advanced
-                    ? instruction + '\n' + SYSTEM_PROMPT + (material ? '\n参考图提示词（非实图）: ' + material.prompt : '')
-                    : SYSTEM_PROMPT,
+                  system: material ? system + '\n参考图提示词（非实图）: ' + material.prompt : system,
                   messages: capability.supportsDeepseekExtensions
                     ? selectedMessages
                     : selectedMessages.filter((message) => message.role !== 'latest_reminder'),
@@ -1590,7 +1602,7 @@ const streamReply = async (
                     ? {
                         safety_check: SAFETY_CHECK,
                         tools: serverTools(searchEnabled(protocol, capability)),
-                        ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
+                        ...(requestTitle ? { title: { enabled: true } } : {}),
                       }
                     : {}),
                 },
@@ -1600,22 +1612,11 @@ const streamReply = async (
               )
         const blockIndexes = new Map<number, number>()
         for await (const event of events) {
-          const anthropicEvent = 'type' in event
-          receivedContent ||= anthropicEvent && event.type === 'content_block_start'
-          if (
-            anthropicEvent &&
-            event.type === 'message_delta' &&
-            (event.delta.stop_reason === 'end_turn' || event.delta.stop_reason === 'max_tokens') &&
-            event.delta.title?.trim() &&
-            titleRequests.has(controller) &&
-            !controller.signal.aborted &&
-            !get().importingHistory
-          ) {
-            const title = event.delta.title.trim()
-            updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
-            titleRequests.delete(controller)
-          }
           if ('type' in event) {
+            receivedContent ||= event.type === 'content_block_start'
+            if (requestTitle && event.type === 'message_delta') {
+              generatedTitle = cleanTitle(event.delta.title)
+            }
             reply = applyEvent(reply, event, Date.now(), blockIndexes)
           } else {
             if (event.reasoning && (initial.thinking || initial.thinkingLevel === 'auto')) {
@@ -1623,15 +1624,7 @@ const streamReply = async (
             }
             if (event.text) {
               receivedContent = true
-              if (advanced) {
-                studioText += event.text
-                const extra = visibleStudioText(studioText).slice(getReplyText(reply).length)
-                if (extra) {
-                  reply = appendOpenAiText(reply, extra, event.citations)
-                }
-              } else {
-                reply = appendOpenAiText(reply, event.text, event.citations)
-              }
+              reply = appendOpenAiText(reply, event.text, event.citations)
             }
             reply = { ...reply, status: 'streaming' }
             if (event.done) {
@@ -1645,8 +1638,15 @@ const streamReply = async (
           }
         }
         throwIfAborted(controller.signal)
+        if (inlineTitle && reply.stopReason === 'end_turn') {
+          const text = getReplyText(reply)
+          const result = splitTitle(text, false)
+          generatedTitle ??= result.title
+          reply = trimReplyEnd(reply, text.length - result.text.length)
+          inlineTitle = false
+        }
         if (advanced && reply.stopReason === 'end_turn') {
-          const plan = parseStudio(protocol !== 'anthropic' ? studioText : getReplyText(reply))
+          const plan = parseStudio(getReplyText(reply))
           if (plan.prompt) {
             reply = {
               ...reply,
@@ -1664,8 +1664,6 @@ const streamReply = async (
             }
             flush()
             persist(sessionId)
-          } else if (protocol !== 'anthropic' && plan.text !== getReplyText(reply)) {
-            reply = appendOpenAiText(reply, plan.text.slice(getReplyText(reply).length))
           }
           // 没有绘图指令时，新增图片的视觉信息可能只出现在对话回复中。
           const fallback =
@@ -1745,10 +1743,28 @@ const streamReply = async (
       }
     }
   } finally {
-    titleRequests.delete(controller)
     streamFlushes.delete(sessionId)
     cancelAnimationFrame(frame)
+    const complete = reply.status === 'done' && reply.stopReason === 'end_turn'
+    // 断流时即使已收到结束原因，也可能没有执行正常的标题解析。
+    reply = visibleReply(!complete)
     updateReply(sessionId, reply)
+    const image = advanced && useImageStore.getState().tasks[reply.id]
+    if (
+      requestTitle &&
+      complete &&
+      (!image || image.status === 'done') &&
+      !controller.signal.aborted &&
+      !get().importingHistory &&
+      getReplyText(reply).trim()
+    ) {
+      // 生成期间可能手动改名，按写入时的会话状态决定，且不改变会话顺序。
+      updateSession(sessionId, (current) =>
+        needsTitle(current)
+          ? { ...current, title: generatedTitle ?? current.title, titlePending: false }
+          : current
+      )
+    }
     set((state) => ({
       streaming: Object.fromEntries(
         Object.entries(state.streaming).filter(([id]) => id !== sessionId)

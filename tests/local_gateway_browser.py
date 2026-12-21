@@ -2,7 +2,7 @@
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Event, Thread
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -12,6 +12,7 @@ APP = 'http://127.0.0.1:' + str(int(os.environ.get('PORT', '8091')))
 
 def check(browser):
     calls = []
+    finish_reply = Event()
 
     # A separate origin deliberately serving neither CORS headers nor OPTIONS.
     class Provider(BaseHTTPRequestHandler):
@@ -34,8 +35,13 @@ def check(browser):
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             assert body['stream'] is True and body['model'] == 'gpt-5-mini'
             assert 'hello' in str(body['messages'][-1]['content'])
+            assert 'flow-mythos:title' in body['messages'][0]['content']
             self.respond('text/event-stream',
-                         b'data: {"choices":[{"delta":{"content":"gateway-ok"}}]}\n\ndata: [DONE]\n\n')
+                         b'data: {"choices":[{"delta":{"content":"gateway-ok\\n<!-- flow-mythos:ti"}}]}\n\n')
+            self.wfile.flush()
+            finish_reply.wait(10)
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"tle Gateway test -->"}}]}\n\n'
+                             b'data: [DONE]\n\n')
 
     page = browser.new_page(locale='zh-CN', reduced_motion='reduce')
     page.set_default_timeout(7000)
@@ -90,10 +96,28 @@ def check(browser):
             editor.fill('hello')
             editor.press('Enter')
             expect(page.get_by_text('gateway-ok', exact=True)).to_be_visible()
+            expect(page.locator('h1')).to_have_text('hello')
+            expect(page.locator('body')).not_to_contain_text('flow-mythos')
+            # Opening the rename field and leaving it untouched must not undo a title update.
+            page.get_by_role('button', name='hello', exact=True).hover()
+            click('更多')
+            page.get_by_role('menuitem', name='重命名').click()
+            rename = page.locator('input[class*=renameInput]')
+            expect(rename).to_have_value('hello')
+            finish_reply.set()
+            expect(page.locator('h1')).to_have_text('Gateway test')
+            rename.press('Tab')
+            expect(page).to_have_title('Gateway test - Haohanyh')
+            expect(page.get_by_role('button', name='Gateway test', exact=True)).to_be_visible()
+            page.reload()
+            click('Gateway test')
+            expect(page.locator('h1')).to_have_text('Gateway test')
+            expect(page.get_by_text('gateway-ok', exact=True)).to_be_visible()
             assert not errors, errors
             assert routes == ['/_hm/custom/models', '/_hm/custom/chat/completions'], routes
             assert calls == [('GET', '/custom/api/models'), ('POST', '/custom/api/chat/completions')], calls
         finally:
+            finish_reply.set()
             page.close()
             server.shutdown()
 

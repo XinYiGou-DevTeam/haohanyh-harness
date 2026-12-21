@@ -53,6 +53,8 @@ Import previews connections before saving and makes no provider requests. Matchi
 
 Choose Chat, Image or Advanced before sending your first message. Sending it locks the mode and displays it beside the conversation title. You can still change models and image settings. Select **New chat** to switch modes. Older conversations use the mode of the first turn, defaulting to Chat if that turn has no recorded mode.
 
+Chat and Advanced use the start of your first message or the attachment name as a temporary title. When the first turn completes successfully, the app saves the short title if the model returned one with its reply. This takes no extra request. Follow-up messages keep the existing title, and you can rename the chat even while the reply is streaming.
+
 Each conversation remembers its model and provider connection. Advanced mode remembers the chat and image models separately. Changing a model in an existing conversation saves the choice immediately for the next turn and leaves other conversations and new chat defaults unchanged. Older conversations use the last recorded model. If that model or connection is unavailable, choose another in the message box.
 
 - Chat streams replies with progressive Markdown rendering, branches, syntax highlighting, math and Mermaid. Press Enter to send or Shift + Enter for a new line.

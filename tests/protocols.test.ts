@@ -527,3 +527,134 @@ test('manual stop, 402 and 429 cancel the batch without marking unfinished model
     )
   }
 })
+
+test('chat titles follow the first completed reply and never override a manual rename', async (t) => {
+  await import('fake-indexeddb/auto')
+  const { applyConnections } = await import('../src/services/settings.ts')
+  const { setDraftText } = await import('../src/services/chat/drafts.ts')
+  const { loadSession, loadSessionSummaries } = await import('../src/services/chat/db.ts')
+  const { getReplyText } = await import('../src/services/chat/reply.ts')
+  const { initChat, sendMessage, stopReply, regenerateReply, renameSession, useChatStore } =
+    await import('../src/services/chat/store.ts')
+  const original = { settings: useSettings.getState(), fetch: globalThis.fetch }
+  Object.assign(globalThis, { document: { visibilityState: 'hidden' }, cancelAnimationFrame() {} })
+  t.after(() => {
+    globalThis.fetch = original.fetch
+    useSettings.setState(original.settings, true)
+    Reflect.deleteProperty(globalThis, 'document')
+    Reflect.deleteProperty(globalThis, 'cancelAnimationFrame')
+  })
+  await initChat()
+  const { getState, subscribe } = useChatStore
+  const send = (question: string, id: string | null = null) => {
+    setDraftText(id, question)
+    const sent = sendMessage(id)
+    assert.ok(sent)
+    return sent.sessionId
+  }
+  const finish = async (id: string) => {
+    if (getState().streaming[id]) {
+      await new Promise<void>((resolve) => {
+        const unsubscribe = subscribe((state) => {
+          if (!state.streaming[id]) {
+            unsubscribe()
+            resolve()
+          }
+        })
+      })
+    }
+    const session = await loadSession(id)
+    assert.ok(session)
+    assert.equal(session.title, getState().sessionCache[id].title)
+    assert.equal(session.title, (await loadSessionSummaries()).find((s) => s.id === id)?.title)
+    return session
+  }
+  const requests: string[] = []
+  const chunk = (content: string) => ({ choices: [{ delta: { content } }] })
+  const answer = () => sse(chunk('回答。\n<!-- flow-'), chunk('mythos:title 新标题 -->'), '[DONE]')
+  let response = answer
+  globalThis.fetch = async (_, init) => {
+    requests.push(String(init?.body))
+    return response()
+  }
+  const connection = { ...provider, models: ['gpt-5'], enabledModels: ['gpt-5'] }
+  applyConnections([connection], connection.id, '', 'gpt-5', '')
+  useSettings.setState({ mode: 'chat' })
+  const id = send('请分析这个问题')
+  assert.equal(getState().sessionCache[id].title, '请分析这个问题')
+  const first = await finish(id)
+  assert.equal(first.title, '新标题')
+  assert.match(requests[0], /flow-mythos:title/)
+  const reply = first.messages.at(-1)
+  assert.ok(reply?.role === 'assistant')
+  assert.equal(getReplyText(reply), '回答。')
+  response = () => sse(chunk('继续回答。'), '[DONE]')
+  assert.equal((await finish(send('追问', id))).title, '新标题')
+  assert.equal(requests.length, 2)
+  assert.doesNotMatch(requests[1], /flow-mythos:title|新标题/)
+  const fallback = await finish(send('没有返回标题'))
+  assert.equal(fallback.title, '没有返回标题')
+  assert.equal(fallback.titlePending, false)
+
+  for (const reason of ['length', 'content_filter', 'tool_calls']) {
+    const suffix = reason === 'length' ? '<!-- flow-mythos:ti' : '<!-- flow-mythos:title 不应写入 -->'
+    response = () =>
+      sse(
+        chunk('回答。\n' + suffix),
+        { choices: [{ delta: {}, finish_reason: reason }] },
+        '[DONE]'
+      )
+    const unfinished = await finish(send(reason))
+    assert.equal(unfinished.title, reason)
+    assert.equal(unfinished.titlePending, true)
+    assert.doesNotMatch(JSON.stringify(unfinished.messages), /flow-mythos/)
+  }
+  response = () => sse(chunk('回答。\n<!-- flow-mythos:title 意外中断 -->'))
+  const interrupted = await finish(send('连接断开'))
+  assert.equal(interrupted.title, '连接断开')
+  assert.doesNotMatch(JSON.stringify(interrupted.messages), /flow-mythos:title/)
+
+  response = answer
+  const manual = send('另一个问题')
+  renameSession(manual, '手动标题')
+  assert.equal((await finish(manual)).title, '手动标题')
+  const stopped = send('停止后重试')
+  stopReply(stopped)
+  assert.equal((await finish(stopped)).title, '停止后重试')
+  regenerateReply(stopped)
+  assert.equal((await finish(stopped)).title, '新标题')
+
+  const native = { ...connection, protocol: 'anthropic' as const }
+  useSettings.setState({
+    modelOverrides: { [scopedKey(native, 'gpt-5')]: { supportsDeepseekExtensions: true } },
+  })
+  applyConnections([native], native.id, '', 'gpt-5', '')
+  response = () =>
+    sse(
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '分析结果' } },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', title: '  原生标题  ' } },
+      { type: 'message_stop' }
+    )
+  const result = await finish(send('使用原生标题'))
+  assert.equal(result.title, '原生标题')
+  const body = JSON.parse(requests[requests.length - 1])
+  assert.deepEqual(body.title, { enabled: true })
+  assert.doesNotMatch(body.system, /flow-mythos:title/)
+
+  const models = ['gpt-5', 'gpt-image-2.6']
+  const studio = { ...connection, models, enabledModels: models }
+  applyConnections([studio], studio.id, studio.id, models[0], models[1])
+  useSettings.setState({ mode: 'advanced' })
+  const prompts: string[] = []
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith('/images/generations')) {
+      prompts.push(JSON.parse(String(init?.body)).prompt)
+      return Response.json({ data: [{ b64_json: 'AAAA' }] })
+    }
+    return sse(chunk('好了。\n<draw>blue circle</draw>\n<!-- flow-mythos:title 蓝色圆形 -->'), '[DONE]')
+  }
+  const drawing = await finish(send('画一个蓝色圆形'))
+  assert.deepEqual(prompts, ['blue circle'])
+  assert.equal(drawing.title, '蓝色圆形')
+  assert.doesNotMatch(JSON.stringify(drawing.messages), /flow-mythos:title|<draw>/)
+})

@@ -8,6 +8,7 @@ import {
   workDetailsPolicy,
 } from '../src/services/chat/presentation.ts'
 import type { AssistantMessage } from '../src/services/chat/types.ts'
+import { cleanTitle, splitTitle, trimReplyEnd } from '../src/services/chat/title.ts'
 import { buildReplyView } from '../src/services/chat/view.ts'
 
 const reply = (status: AssistantMessage['status'] = 'done'): AssistantMessage => ({
@@ -24,6 +25,34 @@ const reply = (status: AssistantMessage['status'] = 'done'): AssistantMessage =>
     { type: 'thinking', thinking: 'More reasoning.', elapsedSeconds: 2 },
     { type: 'text', text: 'Final answer.' },
   ],
+})
+
+test('title metadata stays separate from streaming text, citations and other commands', () => {
+  const directive = '<!-- flow-mythos:title 比较两个方案 -->'
+  const clarify = '<!-- flow-mythos:clarify {"steps":[{"question":"哪一个？"}]} -->'
+  const text = '需要确认。\n' + clarify
+  for (let i = 1; i < directive.length; i++) {
+    const result = splitTitle(text + '\n' + directive.slice(0, i), true)
+    assert.equal(result.text, text)
+    assert.equal(result.title, undefined)
+  }
+  assert.deepEqual(splitTitle(text + '\r\n' + directive + '\n', false), {
+    text,
+    title: '比较两个方案',
+  })
+  for (const normal of [text, '正文中的 ' + directive, directive + '\n示例结束', 'a\n<']) {
+    assert.equal(splitTitle(normal, false).text, normal)
+  }
+  assert.equal(cleanTitle('  Fix\n  sidebar\t layout '), 'Fix sidebar layout')
+  for (const invalid of [' ', '标题内容', 'a'.repeat(65), '<b>title</b>']) {
+    assert.equal(cleanTitle(invalid), undefined)
+  }
+  const message = reply()
+  message.blocks.push({ type: 'text', text: '\n<!-- flow-' }, { type: 'text', text: 'mythos:title 示例 -->' })
+  const visible = trimReplyEnd(message, '\n<!-- flow-mythos:title 示例 -->'.length)
+  assert.equal(replyText(buildReplyView(visible, false)), replyText(buildReplyView(reply(), false)))
+  assert.equal(visible.blocks[1], message.blocks[1])
+  assert.equal(visible.blocks[4], message.blocks[4])
 })
 
 test('work detail modes accept saved and legacy values with a standard default', () => {

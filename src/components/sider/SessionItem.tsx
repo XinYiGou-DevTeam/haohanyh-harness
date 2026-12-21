@@ -65,7 +65,7 @@ export const SessionItem = memo(function SessionItem({
   onDelete: (session: SessionSummary) => void
 }) {
   const t = useTranslate()
-  const [editing, setEditing] = useState(false)
+  const [editingTitle, setEditingTitle] = useState<string | null>(null)
   const [entering, setEntering] = useState(
     active && session.createdAt === session.updatedAt && activity === 'generating'
   )
@@ -77,17 +77,18 @@ export const SessionItem = memo(function SessionItem({
   const displayTitle = session.title || t('untitledChat')
   const label = activity && t(activityLabels[activity])
 
-  if (editing) {
+  if (editingTitle !== null) {
     const finish = (title: string) => {
-      setEditing(false)
-      if (title.trim() && title.trim() !== displayTitle) {
+      setEditingTitle(null)
+      // 输入期间可能收到自动标题。未编辑就失焦时保留新标题。
+      if (title.trim() && title.trim() !== editingTitle) {
         renameSession(session.id, title.trim())
       }
     }
     return (
       <input
         className={styles.renameInput}
-        defaultValue={displayTitle}
+        defaultValue={editingTitle}
         autoFocus
         onFocus={(event) => event.target.select()}
         onBlur={(event) => finish(event.target.value)}
@@ -95,7 +96,7 @@ export const SessionItem = memo(function SessionItem({
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             finish(event.currentTarget.value)
           } else if (event.key === 'Escape') {
-            setEditing(false)
+            setEditingTitle(null)
           }
         }}
       />
@@ -139,7 +140,7 @@ export const SessionItem = memo(function SessionItem({
               key: 'rename',
               label: t('sessionItemMenuRenameOption'),
               icon: <IconEditOutline16 />,
-              onSelect: () => setEditing(true),
+              onSelect: () => setEditingTitle(displayTitle),
             },
             {
               key: 'delete',

@@ -127,6 +127,8 @@ export type SessionModels = { chat?: SessionModel; image?: SessionModel }
 export type Session = {
   id: string
   title: string
+  /** 首次成功回复可替换临时标题。旧记录仅在标题为空时允许补齐。 */
+  titlePending?: boolean
   createdAt: number
   updatedAt: number
   /** 下一轮使用的模型，包含尚未发送的手动选择。 */
@@ -138,12 +140,16 @@ export type Session = {
 }
 
 /** 会话列表元数据；消息只在打开会话时加载。 */
-export type SessionSummary = Pick<Session, 'id' | 'title' | 'createdAt' | 'updatedAt'>
+export type SessionSummary = Pick<
+  Session,
+  'id' | 'title' | 'titlePending' | 'createdAt' | 'updatedAt'
+>
 
 /** 显式提取字段，避免将完整会话的消息带进列表。 */
 export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
   id: session.id,
   title: session.title,
+  titlePending: session.titlePending,
   createdAt: session.createdAt,
   updatedAt: session.updatedAt,
 })
