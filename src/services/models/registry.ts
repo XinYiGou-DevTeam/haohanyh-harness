@@ -306,7 +306,7 @@ const records: RecordEntry[] = [
     ids: ['glm-5.3-flash', 'glm-5.4'],
     context: 1000000,
     output: 128000,
-    cap: { supportsThinking: true, thinkingProtocol: 'automatic' },
+    cap: { supportsTools: true, supportsThinking: true, thinkingProtocol: 'automatic' },
   },
   { ...miniMax, ids: ['minimax-m4', 'minimax-m4-highspeed'], output: 262144 },
   { ...miniMax, ids: ['minimax-m3.1-flash'], output: 524288 },
@@ -314,7 +314,7 @@ const records: RecordEntry[] = [
     host: /^dashscope(-intl)?\.aliyuncs\.com$/,
     protocols: ['openai'],
     ids: ['qwen3-8b', 'qwen3-14b', 'qwen3-32b', 'qwen3-30b-a3b', 'qwen3-235b-a22b', 'qwen4-max'],
-    cap: { supportsThinking: true, thinkingProtocol: 'qwen-toggle' },
+    cap: { supportsTools: true, supportsThinking: true, thinkingProtocol: 'qwen-toggle' },
   },
   {
     host: /^generativelanguage\.googleapis\.com$/,

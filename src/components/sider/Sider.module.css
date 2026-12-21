@@ -99,6 +99,22 @@
   margin-right: 6px;
 }
 
+.workspaceSection {
+  flex: none;
+  max-height: min(32vh, 280px);
+  min-height: 0;
+  margin-top: 14px;
+  padding: 5px 0 7px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  scrollbar-color: var(--scroll-color) transparent;
+}
+
+.workspaceSection:empty {
+  display: none;
+}
+
 .listWrap {
   position: relative;
   flex: 1;
@@ -336,7 +352,7 @@
   max-width: calc(100vw - 48px);
 
   .listWrap {
-    margin-top: 16px;
+    margin-top: 12px;
   }
 
   .sectionHeader {

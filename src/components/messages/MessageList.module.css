@@ -49,7 +49,7 @@
   --dsw-font-s-strong-14: 500 calc(var(--chat-font-size) * 0.875) / calc(var(--chat-font-size) * 1.375) var(--chat-font-family);
   --dsw-font-xs-13: calc(var(--chat-font-size) * 0.8125) / calc(var(--chat-font-size) * 1.25) var(--chat-font-family);
   font-family: var(--chat-font-family);
-  width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
+  width: var(--content-column-width);
   max-width: calc(100% - 40px);
   margin: 0 auto;
   padding-bottom: 24px;

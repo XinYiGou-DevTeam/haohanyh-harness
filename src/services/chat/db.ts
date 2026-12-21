@@ -2,7 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { toSessionSummary, type Session, type SessionSummary } from './types.js'
 
 /** IndexedDB 存储结构版本；新增或调整存储、索引时递增。 */
-const DB_VERSION = 12
+const DB_VERSION = 13
 
 /** 文件原件按附件的本地 id 存储，所有引用同一 id 的消息共用一份；用于缩略图、打开查看，以及没有 serverId 时补传。 */
 export type StoredFile = {
@@ -16,6 +16,8 @@ type StoredSessionSummary = SessionSummary & { fileIds: string[] }
 interface ChatDB extends DBSchema {
   /** 目录句柄只能由浏览器结构化克隆，不参与历史替换或导出。 */
   workspace: { key: string; value: FileSystemDirectoryHandle }
+  /** 当前激活的工作区 ID；记录本身保存在 workspace 对象存储。 */
+  workspaceMeta: { key: string; value: string }
   /** 当前使用的会话，界面读写都在这里 */
   sessions: { key: string; value: Session }
   sessionSummaries: {
@@ -61,6 +63,9 @@ const getDB = () =>
       if (!db.objectStoreNames.contains('workspace')) {
         db.createObjectStore('workspace')
       }
+      if (!db.objectStoreNames.contains('workspaceMeta')) {
+        db.createObjectStore('workspaceMeta')
+      }
       // 初始化当前格式需要的存储与索引，不迁移旧消息。
       for (const name of ['sessions', 'files', 'sessionsStaging', 'filesStaging'] as const) {
         if (!db.objectStoreNames.contains(name)) {
@@ -81,6 +86,31 @@ const getDB = () =>
   }))
 
 export const loadWorkspace = async () => (await getDB()).get('workspace', 'root')
+
+/** 目录句柄保存在同一工作区表里，legacy root 也作为一条可选记录保留。 */
+export const loadWorkspaces = async () => {
+  const db = await getDB()
+  const [keys, handles] = await Promise.all([db.getAllKeys('workspace'), db.getAll('workspace')])
+  return keys.flatMap((key, index) =>
+    typeof key === 'string' && handles[index] ? [{ id: key, handle: handles[index] }] : []
+  )
+}
+
+export const saveWorkspaceHandle = async (id: string, handle: FileSystemDirectoryHandle) =>
+  (await getDB()).put('workspace', handle, id)
+
+export const removeWorkspaceHandle = async (id: string) => (await getDB()).delete('workspace', id)
+
+export const loadActiveWorkspaceId = async () => (await getDB()).get('workspaceMeta', 'active')
+
+export const saveActiveWorkspaceId = async (id?: string) => {
+  const db = await getDB()
+  if (id) {
+    await db.put('workspaceMeta', id, 'active')
+  } else {
+    await db.delete('workspaceMeta', 'active')
+  }
+}
 
 export const saveWorkspace = async (root?: FileSystemDirectoryHandle) => {
   const db = await getDB()

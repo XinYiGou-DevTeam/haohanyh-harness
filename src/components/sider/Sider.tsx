@@ -15,6 +15,9 @@ import { openSettings } from '../settings/settingsDialogState.js'
 import { CollapsedSider } from './CollapsedSider.js'
 import { closeMobileSider, useMobileSider } from './mobileSiderState.js'
 import { SessionItem } from './SessionItem.js'
+import { WorkspacePicker } from '../chatInput/WorkspacePicker.js'
+import { WorkspaceFiles } from './WorkspaceFiles.js'
+import { canPickDirectory } from '../../services/workspace/store.js'
 import { useSessionActivity } from './SessionActivity.js'
 import styles from './Sider.module.css'
 
@@ -120,6 +123,12 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
         </span>
         {t('newChat')}
       </button>
+      {canPickDirectory() ? (
+        <div className={styles.workspaceSection}>
+          <WorkspacePicker placement="sidebar" />
+          <WorkspaceFiles />
+        </div>
+      ) : null}
       <div className={styles.listWrap}>
         <div className={styles.list} ref={listRef}>
           {groups.map((group) => (

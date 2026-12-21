@@ -12,7 +12,7 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: calc(var(--message-list-max-width) - 64px);
+  width: calc(var(--content-column-width) + 32px);
   max-width: calc(100% - 32px);
   margin: 0 auto;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
@@ -20,6 +20,12 @@
 .inputContainer {
   flex: none;
   width: 100%;
+}
+.workspaceBar {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  margin: 0 8px 5px;
 }
 .intro {
   display: flex;

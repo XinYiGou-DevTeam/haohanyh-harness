@@ -59,7 +59,7 @@
   bottom: 0;
   z-index: 10;
   box-sizing: border-box;
-  width: calc(var(--message-list-max-width) - 64px);
+  width: calc(var(--content-column-width) + 32px);
   max-width: calc(100% - 32px);
   margin: auto auto 0;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
@@ -70,6 +70,13 @@
     var(--dsw-alias-bg-base) 30%,
     var(--dsw-alias-bg-base) 100%
   );
+}
+
+.workspaceBar {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  margin: 0 8px 5px;
 }
 
 @media not all and (min-width: 768px) {

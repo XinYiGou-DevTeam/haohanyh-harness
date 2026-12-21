@@ -3,6 +3,7 @@ declare const styles: {
   readonly session: string
   readonly home: string
   readonly inputExtras: string
+  readonly workspaceBar: string
   readonly attachments: string
   readonly attachment: string
   readonly remove: string
@@ -14,10 +15,8 @@ declare const styles: {
   readonly mirror: string
   readonly functionRow: string
   readonly workspaceControls: string
-  readonly workspaceButton: string
-  readonly workspaceName: string
-  readonly workspaceHint: string
   readonly permissionButton: string
+  readonly workspaceHint: string
   readonly modeSwitch: string
   readonly modeButton: string
   readonly modeSelected: string

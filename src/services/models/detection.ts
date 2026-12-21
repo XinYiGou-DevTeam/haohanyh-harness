@@ -209,6 +209,17 @@ export function parseListing(
     if (Array.isArray(modalities)) {
       cap.supportsVision ??= modalities.includes('image')
     }
+    const supportedParameters = [
+      r.supported_parameters,
+      r.supportedParameters,
+      c.supported_parameters,
+      c.supportedParameters,
+    ].find(Array.isArray)
+    if (Array.isArray(supportedParameters)) {
+      cap.supportsTools = supportedParameters.some(
+        (parameter) => typeof parameter === 'string' && parameter.toLowerCase() === 'tools'
+      )
+    }
     const field = c.outputTokenField ?? c.max_tokens_field
     if (field === 'max_tokens' || field === 'max_completion_tokens') {
       cap.outputTokenField = field

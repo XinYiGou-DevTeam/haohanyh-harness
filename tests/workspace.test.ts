@@ -137,18 +137,17 @@ test('permission mode asks before writes and a rejection leaves data untouched',
   assert.equal((await execute(fs, call('write_file', 'w2', { path: 'a.txt', content: 'change' }), 'full')).status, 'done')
 })
 
-test('tool loop executes at most 50 calls and records a result for every call in one reply', async () => {
+test('tool loop executes more than 50 calls and records a result for every call in one reply', async () => {
   const fs = new MemoryFS()
   const calls = Array.from({ length: 51 }, (_, i) => ({ ...call('list_dir', 'id-' + i, { path: '.' }), step: i + 1 }))
   let reply: AssistantMessage = { id: 'a', role: 'assistant', createdAt: 2, model: 'test', prefix: true, status: 'streaming', stopReason: 'tool_use', blocks: calls }
   let updates = 0
   const outcome = await runToolRound(reply, 0, context(fs, 'full'), next => { reply = next; updates++ })
-  assert.equal(outcome, 'limit')
+  assert.equal(outcome, 'continue')
   assert.equal(reply.blocks.filter(b => b.type === 'tool_result').length, 51)
-  assert.equal(reply.blocks.filter(b => b.type === 'tool_result' && b.status === 'done').length, 50)
-  assert.equal(reply.blocks.filter(b => b.type === 'tool_result' && b.status === 'failed').length, 1)
-  assert.ok(reply.blocks.some(b => b.type === 'text' && /50/.test(b.text)))
-  assert.ok(updates >= 51)
+  assert.equal(reply.blocks.filter(b => b.type === 'tool_result' && b.status === 'done').length, 51)
+  assert.equal(reply.blocks.filter(b => b.type === 'tool_result' && b.status === 'failed').length, 0)
+  assert.equal(updates, 51)
 })
 
 test('malformed tool calls still receive failed results', async () => {

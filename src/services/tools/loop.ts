@@ -26,7 +26,6 @@ export async function runToolRound(
     publish(reply)
     return 'invalid'
   }
-  let count = reply.blocks.filter((b) => b.type === 'tool_result').length
   const stopRemaining = (index: number) => {
     reply = {
       ...reply,
@@ -47,18 +46,9 @@ export async function runToolRound(
       stopRemaining(index)
       return 'stopped'
     }
-    if (count >= 50) {
-      for (const remaining of calls.slice(calls.indexOf(call))) {
-        reply = { ...reply, blocks: [...reply.blocks, { type: 'tool_result', tool_use_id: remaining.id, status: 'failed', content: t('workspaceMaxSteps') }] }
-      }
-      reply = { ...reply, blocks: [...reply.blocks, { type: 'text', text: t('workspaceMaxSteps') }] }
-      publish(reply)
-      return 'limit'
-    }
     const result = await executeTool(call, context)
     reply = { ...reply, blocks: [...reply.blocks, result] }
     publish(reply)
-    count++
     if (result.status === 'stopped') {
       stopRemaining(index + 1)
       return 'stopped'

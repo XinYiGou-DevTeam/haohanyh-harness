@@ -68,6 +68,11 @@ export function resolveModel(
 ) {
   const { info, family, defaults, image } = modelIdentity(c, id, manual)
   const { entry, cap: native, direct } = lookup(id, c.baseUrl, protocol)
+  // Exact registered releases share their explicit tool feature across compatible gateways.
+  const registeredTools: Caps =
+    !image && entry?.protocols.includes(protocol) && native.supportsTools === true
+      ? { supportsTools: true }
+      : {}
   const gateway: Caps = {
     ...(c.managed && protocol === 'openai' && c.visionModels?.includes(id)
       ? { supportsVision: true }
@@ -107,6 +112,7 @@ export function resolveModel(
   const cap: Caps = {
     ...suggested,
     ...native,
+    ...registeredTools,
     ...gateway,
     ...normalizeEfforts(manual),
   }
@@ -246,6 +252,9 @@ export function resolveModel(
     }
     if (gateway[field] !== undefined) {
       return 'gateway'
+    }
+    if (field === 'supportsTools' && registeredTools.supportsTools) {
+      return 'official'
     }
     if (native[field] !== undefined) {
       return direct ? 'official' : 'tested'

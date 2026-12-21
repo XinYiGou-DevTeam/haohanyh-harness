@@ -1,7 +1,6 @@
 import clsx from 'clsx'
 import { memo, useCallback, useMemo, useRef } from 'react'
 import {
-  IconCloseFill14,
   IconPaperclipOutline16,
   IconSendOutline16,
   IconStopFill16,
@@ -40,10 +39,11 @@ import { ACCEPT, useUploads } from '../../services/attachments.js'
 import { DraftAttachments } from './DraftAttachments.js'
 import { useTranslate } from '../../i18n/index.js'
 import styles from './ChatInput.module.css'
+import { WorkspacePicker } from './WorkspacePicker.js'
+import { canPickDirectory, useWorkspace } from '../../services/workspace/store.js'
 import { useImageStore } from '../../services/images/store.js'
 import { ImageParameters } from './ImageParameters.js'
 import { ModelPicker } from './ModelPicker.js'
-import { canPickDirectory, checkWorkspace, closeWorkspace, pickWorkspace, useWorkspace } from '../../services/workspace/store.js'
 import { Select } from '../base/Select.js'
 import type { PermissionMode } from '../../services/tools/registry.js'
 
@@ -78,6 +78,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const { cap: capability, levels } = getChatModelContext(settings)
+  const workspaceFs = useWorkspace((state) => state.fs)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const acceptFiles = (files: File[]) => {
@@ -162,7 +163,13 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
   }
 
   return (
-    <div
+    <>
+      {canPickDirectory() ? (
+        <div className={styles.workspaceBar}>
+          <WorkspacePicker unsupported={!!workspaceFs && capability.supportsTools !== true} />
+        </div>
+      ) : null}
+      <div
       className={clsx(styles.wrapper, sessionId === null ? styles.home : styles.session)}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
@@ -256,7 +263,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       <div className={styles.functionRow} data-mode={mode}>
         {lockedMode === undefined ? <ModeSwitch mode={mode} /> : null}
         {mode !== 'image' ? (
-          <WorkspaceControls sessionId={sessionId} supported={capability.supportsTools === true} />
+          <PermissionControl sessionId={sessionId} supported={capability.supportsTools === true} />
         ) : null}
         <div className={styles.right}>
           <IconButton
@@ -313,7 +320,8 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
         </div>
       </div>
       {dragging ? <DragMask /> : null}
-    </div>
+      </div>
+    </>
   )
 }
 
@@ -338,35 +346,13 @@ const ModeSwitch = ({ mode }: { mode: AppMode }) => {
   )
 }
 
-const FolderIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
-    <path d="M1.5 4a1.5 1.5 0 0 1 1.5-1.5h3l2 2h5A1.5 1.5 0 0 1 14.5 6v6a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 12zM1.5 7h13" />
-  </svg>
-)
-
-const WorkspaceControls = ({sessionId, supported}: {sessionId: string | null; supported: boolean}) => {
+const PermissionControl = ({sessionId, supported}: {sessionId: string | null; supported: boolean}) => {
   const t = useTranslate()
-  const {name,fs} = useWorkspace()
+  const workspaceName = useWorkspace((state) => state.name)
   const defaultMode = useSettings(state => state.defaultPermissionMode)
   const permission = useChatStore(state => sessionId === null ? state.draftPermissionMode ?? defaultMode : state.sessionCache[sessionId]?.permissionMode ?? 'ask')
-  const onError = (error: unknown) => {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) {
-      showToast(t('workspaceOpenFailed'))
-    }
-  }
-  const pick = () => void pickWorkspace().catch(onError)
   return (
     <div className={styles.workspaceControls}>
-      {!name && canPickDirectory() ? (
-        <IconButton icon={<FolderIcon />} size="m" tone="primary" tooltip={t('workspaceOpen')} onClick={pick} />
-      ) : name ? (
-        <>
-          <span className={styles.workspaceName} title={name}><FolderIcon /><bdi>{name}</bdi></span>
-          {!fs ? <button type="button" className={styles.workspaceButton} onClick={() => void checkWorkspace(true).catch(onError)}>{t('workspaceReauthorize')}</button> : null}
-          <button type="button" className={styles.workspaceButton} onClick={pick}>{t('workspaceChange')}</button>
-          <IconButton icon={<IconCloseFill14 />} tooltip={t('workspaceClose')} onClick={() => void closeWorkspace().catch(onError)} />
-        </>
-      ) : null}
       <Select<PermissionMode>
         className={styles.permissionButton}
         icon={<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" aria-hidden>
@@ -378,7 +364,7 @@ const WorkspaceControls = ({sessionId, supported}: {sessionId: string | null; su
         options={[{value:'ask',label:t('workspacePermissionAsk')},{value:'full',label:t('workspacePermissionFull')}]}
         onChange={(value) => setSessionPermissionMode(sessionId,value)}
       />
-      {name && !supported ? <small className={styles.workspaceHint}>{t('workspaceUnsupportedModel')}</small> : null}
+      {workspaceName && !supported ? <small className={styles.workspaceHint}>{t('workspaceUnsupportedModel')}</small> : null}
     </div>
   )
 }

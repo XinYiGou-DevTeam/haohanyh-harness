@@ -1739,10 +1739,6 @@ const streamReply = async (
             persist(sessionId)
           })
           throwIfAborted(controller.signal)
-          if (outcome === 'limit') {
-            reply = settleReply({ ...reply, stopReason: 'end_turn' }, 'done', Date.now())
-            break
-          }
           if (outcome === 'stopped') {
             reply = settleReply(reply, 'stopped', Date.now())
             break
