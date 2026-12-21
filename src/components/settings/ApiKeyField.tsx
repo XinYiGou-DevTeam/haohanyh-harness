@@ -3,6 +3,7 @@ import { IconEditOutline16 } from '../base/icons.js'
 import { setApiKey, useSettings } from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { IconButton } from '../base/IconButton.js'
+import { ApiKeyInput } from './ApiKeyInput.js'
 import { useApiKeyForm } from './useApiKeyForm.js'
 import { useTranslate } from '../../i18n/index.js'
 import styles from './Settings.module.css'
@@ -43,15 +44,13 @@ export const ApiKeyField = ({ editor }: { editor: ApiKeyEditor }) => {
           </div>
         ) : (
           <div className={styles.apiKeyInput}>
-            <input
-              type={visible ? 'text' : 'password'}
+            <ApiKeyInput
+              visible={visible}
               placeholder={t('apiKeyPlaceholder')}
-              autoComplete="off"
-              spellCheck={false}
               // 移动端打开设置时不弹键盘，点编辑后才聚焦
               autoFocus={!isMobile || editing}
               value={form.value}
-              onChange={(event) => form.setValue(event.target.value)}
+              onValueChange={form.setValue}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                   void form.submit()

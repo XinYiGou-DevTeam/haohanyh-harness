@@ -15,6 +15,7 @@ import { useSettings, type ChatProtocol, type Connection } from '../../services/
 import { isToumingrenBase } from '../../services/api/providerUrl.js'
 import { Button } from '../base/Button.js'
 import { ModelLabel } from '../base/ModelLabel.js'
+import { ApiKeyInput } from './ApiKeyInput.js'
 import { ModelSelection } from './ModelSelection.js'
 import { BackgroundDetection } from './ProtocolDetection.js'
 import { useCopy, statuses } from './providerCopy.js'
@@ -244,6 +245,7 @@ export function ProviderEditor({
       )}
       <form
         className={s.panel}
+        autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault()
           void submit('save')
@@ -331,21 +333,15 @@ export function ProviderEditor({
               </small>
               <label>
                 API Key
-                <input
-                  name="apiKey"
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  autoCapitalize="none"
-                  autoCorrect="off"
+                <ApiKeyInput
                   value={key}
                   placeholder={
                     item.key
                       ? tr('uiLeaveBlankToKeep')
                       : tr('uiEnterYourKey')
                   }
-                  onChange={(e) => {
-                    setKey(e.target.value)
+                  onValueChange={(value) => {
+                    setKey(value)
                     setPreview(undefined)
                     setError('')
                   }}

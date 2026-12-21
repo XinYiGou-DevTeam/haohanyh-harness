@@ -80,7 +80,12 @@ def check(browser, en):
     add.click()
     editor=panel.get_by_role('heading',name=t('添加模型提供商','Add model provider'))
     editor.wait_for()
-    assert panel.evaluate('p=>p.scrollTop') == before
+    # Expanding the editor may make the first provider a scroll snap target.
+    assert panel.evaluate('''(p, before) => {
+        const card = p.querySelector('[data-provider-list] > [class*="card"]')
+        const offset = card.getBoundingClientRect().top - p.getBoundingClientRect().top
+        return p.scrollTop === before || Math.abs(offset - parseFloat(getComputedStyle(p).scrollPaddingTop)) < 1
+    }''', before)
     assert panel.locator('details[open]').count() == 1
     assert editor.bounding_box()['y'] > btn(t('编辑','Edit')).last.bounding_box()['y']
     page.locator('input[type=url]').fill('https://example.test/'+'long-url-'*30)
@@ -156,7 +161,7 @@ def check(browser, en):
         btn('＋ 添加提供商').click()
         page.get_by_label('连接名称').fill('Demo')
         page.locator('input[type=url]').fill('https://fixture.invalid')
-        page.locator('input[type=password]').fill('dummy-local-fixture')
+        page.get_by_label('API Key', exact=True).fill('dummy-local-fixture')
         btn('测试连接').click()
         page.get_by_text('连接正常 · 3 个模型').wait_for()
         btn('保存').click()
@@ -179,9 +184,10 @@ def check(browser, en):
         demo_card = panel.locator('div[class*=card]').filter(has_text='Demo')
         demo_card.get_by_role('button',name=t('编辑','Edit'),exact=True).click()
         api_key = page.get_by_label('API Key', exact=True)
-        assert api_key.get_attribute('type') == 'password'
+        assert api_key.get_attribute('type') == 'text'
         assert api_key.get_attribute('autocomplete') == 'off'
         api_key.fill('dummy-local-fixture')
+        assert api_key.input_value() == '•' * len('dummy-local-fixture')
         btn(t('保存','Save')).click()
         demo_card.get_by_role('button',name=t('刷新','Refresh'),exact=True).wait_for()
         panel.locator('summary').last.click()
@@ -190,13 +196,13 @@ def check(browser, en):
         assert effort.locator('option').all_text_contents()==['自动','低','高']
         assert page.get_by_label('上下文预算').input_value()==''
         page.get_by_text('有效输入 · 49152',exact=True).wait_for()
-        model=page.get_by_label('Model ID')
+        model=page.get_by_label('模型 ID')
         model.select_option(label='local-plain')
         assert effort.count()==0 and page.get_by_label('最大输出 Token').input_value()=='4096'
         model.select_option(label='local-qwen')
         assert page.get_by_label('思考模式').locator('option').all_text_contents()==['自动','关闭','开启']
         model.select_option(label='local-o3')
-        page.get_by_text('高级配置',exact=True).click()
+        page.get_by_text('高级设置',exact=True).click()
         page.get_by_label('自定义上下文上限').fill('32000')
         page.get_by_label('自定义输出上限').fill('6000')
         page.get_by_text('有效输入 · 24400',exact=True).wait_for()
@@ -327,9 +333,12 @@ def check_vault(browser):
     page.get_by_role('button', name='稍后解锁').click()
     page.get_by_role('button', name='使用 Passkey 解锁').click()
     assert page.evaluate('window.verifications') == 3
+    # Browser-scoped unlock survives reload within the configured duration.
+    page.get_by_role('button', name='使用 Passkey 解锁').wait_for(state='hidden')
     page.reload()
-    page.get_by_role('button', name='稍后解锁').click()
     data(page)
+    page.get_by_role('button', name='使用 Passkey 解锁').wait_for(state='hidden')
+    assert not page.get_by_role('button', name='稍后解锁').count()
     assert '5 分钟' in duration.inner_text()
     page.get_by_text('已开启', exact=True).click()
     assert confirm.is_disabled() and '5' in confirm.inner_text()

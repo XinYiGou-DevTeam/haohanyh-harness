@@ -722,7 +722,7 @@ def check_passkey_unlock(browser, url):
     click('＋ 添加提供商')
     page.get_by_label('连接名称').fill('DeepSeek')
     page.locator('input[type=url]').fill('https://fixture.invalid')
-    page.locator('input[type=password]').fill('fixture-only')
+    page.get_by_label('API Key', exact=True).fill('fixture-only')
     click('保存')
     expect(panel).to_contain_text('密钥仅此标签页')
     panel.locator('summary').click()

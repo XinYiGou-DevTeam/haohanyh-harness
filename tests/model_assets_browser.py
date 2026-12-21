@@ -99,6 +99,7 @@ def check(browser, url):
     check_temporary_key()
     page.screenshot(path=out/'data.png')
     export = page.get_by_role('dialog', name='导出模型与 API', exact=True)
+    download_button = export.get_by_role('button', name='下载', exact=True)
     page.set_viewport_size({'width': 360, 'height': 740})
     page.screenshot(path=out/'data-mobile.png')
     for fmt in ['native', 'cc-switch', 'magpie']:
@@ -109,13 +110,13 @@ def check(browser, url):
             export.get_by_role('checkbox', name='以明文导出').check()
         if fmt == 'magpie':
             export.get_by_label('Magpie 备份口令').fill('test-password')
-            expect(button('下载文件')).to_be_disabled()
+            expect(download_button).to_be_disabled()
             export.get_by_label('再次输入口令').fill('test-password')
             export.get_by_role('checkbox', name='加密导出').check()
         check_layout(export)
         page.screenshot(path=out/(fmt+'.png'))
         with page.expect_download() as download:
-            button('下载文件').click()
+            download_button.click()
         path = out/download.value.suggested_filename
         download.value.save_as(path)
         assert ('browser-fixture' in path.read_text('utf-8')) == (fmt == 'cc-switch')
@@ -160,7 +161,7 @@ def check(browser, url):
     expect(page.get_by_role('tabpanel')).to_contain_text('有效 1536')
     button('‹ 返回').click()
     button('编辑').click()
-    page.locator('input[type=password]').fill('replacement-fixture')
+    page.get_by_label('API Key', exact=True).fill('replacement-fixture')
     button('保存').click()
     expect(button('编辑')).to_be_visible()
     check_temporary_key()

@@ -28,6 +28,7 @@ def check(browser, url):
         *[{'id': f'qwen-{i}'} for i in range(72)],
     ]
     calls = []
+    image_calls = []
     managed_catalog = []
     managed_calls = []
 
@@ -45,6 +46,10 @@ def check(browser, url):
                 route.fulfill(json={'data': ['gpt-5', 'gpt-5-mini', 'gpt-5-nano']})
             else:
                 route.fulfill(json={'data': catalog + catalog[:1]})
+        elif req.url == url + '/_hm/custom/images/generations' and req.method == 'POST':
+            assert req.headers.get('authorization') == 'Bearer fixture-only'
+            image_calls.append(req.post_data_json['model'])
+            route.fulfill(json={'data': [{'url': 'https://fixture.invalid/image'}]})
         elif req.url == url + '/' or req.url.startswith(url + '/static/'):
             route.continue_()
         else:
@@ -54,6 +59,7 @@ def check(browser, url):
     page.route('**/*', fixture)
     page.goto(url)
     panel = page.get_by_role('tabpanel')
+    api_key = panel.get_by_label('API Key', exact=True)
     picker = page.get_by_role('dialog', name='选择模型', exact=True)
     search = picker.get_by_role('searchbox', name='搜索模型')
     checked = picker.locator('input:checked')
@@ -94,7 +100,10 @@ def check(browser, url):
     click('＋ 添加提供商')
     page.get_by_label('连接名称').fill('IceBreaker')
     page.locator('input[type=url]').fill('https://fixture.invalid')
-    page.locator('input[type=password]').fill('fixture-only')
+    expect(api_key).to_have_attribute('type', 'text')
+    expect(api_key).to_have_attribute('autocomplete', 'off')
+    api_key.fill('fixture-only')
+    expect(api_key).to_have_value('•' * len('fixture-only'))
     expect(panel.get_by_text('连接正常 · 79 个模型')).to_be_visible()
     click('获取可用模型')
     expect(checked).to_have_count(0)
@@ -121,7 +130,14 @@ def check(browser, url):
     expect(picker.get_by_text('没有匹配的模型')).to_be_visible()
     assert search.bounding_box()['y'] == original_top
     search.fill('seedream')
-    click('全选', picker)
+    click('自动检测', picker)
+    confirm = page.get_by_role('dialog', name='自动检测协议', exact=True)
+    expect(confirm).to_contain_text('可能计费')
+    expect(page.locator('input[type=password]')).to_have_count(0)
+    click('开始检测', confirm)
+    expect(picker).to_contain_text('✓ Images')
+    assert image_calls == ['seedream-5-5']
+    expect(api_key).to_have_value('•' * len('fixture-only'))
     search.fill('')
     expect(checked).to_have_count(2)
     click('更新列表', picker)
@@ -156,7 +172,7 @@ def check(browser, url):
     click('设置')
     page.get_by_role('tab', name='模型与 API').click()
     panel.get_by_role('button', name='编辑').last.click()
-    page.locator('input[type=password]').fill('fixture-only')
+    api_key.fill('fixture-only')
     click('保存')
     expect(panel.get_by_role('button', name='编辑').last).to_be_visible()
     page.keyboard.press('Escape')
@@ -193,7 +209,7 @@ def check(browser, url):
     click('更新列表', picker)
     page.keyboard.press('Escape')
     trigger.last.click()
-    page.get_by_role('menuitem', name='在设置中勾选生图模型').click()
+    page.get_by_role('menuitem', name='在设置中勾选 生图模型').click()
     expect(panel.get_by_text('模型提供商')).to_be_visible()
     panel.get_by_role('button', name='编辑').last.click()
     click('获取可用模型')
@@ -211,7 +227,7 @@ def check(browser, url):
     click('获取可用模型')
     expect(panel.get_by_role('alert')).to_be_visible()
     assert len(calls) == previous_calls
-    page.locator('input[type=password]').fill('second-fixture')
+    api_key.fill('second-fixture')
     click('获取可用模型')
     expect(checked).to_have_count(0)
     click('全选', picker)
@@ -226,7 +242,7 @@ def check(browser, url):
     click('设置')
     page.get_by_role('tab', name='模型与 API').click()
     panel.get_by_role('button', name='编辑').last.click()
-    page.locator('input[type=password]').fill('second-fixture')
+    api_key.fill('second-fixture')
     click('保存')
     expect(panel.get_by_role('button', name='编辑').last).to_be_visible()
     page.keyboard.press('Escape')
@@ -252,7 +268,7 @@ def check(browser, url):
         }''')
 
     page.get_by_role('tab', name='数据管理').click()
-    outlined = button_style(panel, '导出图片')
+    outlined = button_style(panel, '导出')
     danger = button_style(panel, '删除')
     page.get_by_role('tab', name='模型与 API').click()
     for name in ('刷新', '选择模型', '编辑'):
@@ -274,7 +290,7 @@ def check(browser, url):
     assert page.evaluate("!localStorage.getItem('haohanyh-harness:connections').includes('second-fixture')")
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.keyboard.press('Escape')
-    expect(trigger.first).to_have_attribute('title', 'kimi-k3.1-pro-n · Default')
+    expect(trigger.first).to_have_attribute('title', 'kimi-k3.1-pro-n · 默认')
     page.reload()
     settings()
     expect(custom).to_have_count(0)
@@ -319,7 +335,7 @@ def check(browser, url):
         expect(picker.locator('li svg title')).to_have_text(['NovelAI', 'NovelAI'])
     click('取消', picker)
     rows.nth(4).click()
-    model = panel.get_by_label('Model ID')
+    model = panel.get_by_label('模型 ID')
     expect(model).to_have_value('Qwen-2.1')
     expect(model.locator('option')).to_have_text(expected)
     model.select_option(label='nai-diffusion-5-full')
