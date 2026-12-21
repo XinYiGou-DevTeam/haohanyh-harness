@@ -1,8 +1,20 @@
+@font-face {
+  font-family: 'quote-cjk-patch';
+  src: local('PingFangSC-Regular');
+  unicode-range: U+201C-201D, U+2018-2019;
+}
+
 :root {
-  --dsw-font-family:
-    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell,
-    'Open Sans', 'Helvetica Neue', sans-serif;
+  --dsw-quote-patch: ;
+  --dsw-font-family: var(--dsw-quote-patch) 'Inter Variable', system-ui, -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans',
+    'Helvetica Neue', sans-serif;
   font-variant-ligatures: no-contextual;
+}
+
+/* 中文界面下弯引号优先取苹方的全角字形，拉丁字形仍由 Inter 绘制 */
+html[lang='zh-CN'] {
+  --dsw-quote-patch: 'quote-cjk-patch', ;
 }
 
 body {
