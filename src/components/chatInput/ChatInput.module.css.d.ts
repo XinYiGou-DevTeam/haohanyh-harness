@@ -13,6 +13,11 @@ declare const styles: {
   readonly textarea: string
   readonly mirror: string
   readonly functionRow: string
+  readonly workspaceControls: string
+  readonly workspaceButton: string
+  readonly workspaceName: string
+  readonly workspaceHint: string
+  readonly permissionButton: string
   readonly modeSwitch: string
   readonly modeButton: string
   readonly modeSelected: string

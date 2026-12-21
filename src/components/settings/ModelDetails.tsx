@@ -7,6 +7,7 @@ import {
 } from '../../services/connections.js'
 import { resolveModel } from '../../services/models/capabilities.js'
 import {
+  chatProtocolFor,
   formats,
   openAIEfforts,
   standardEfforts,
@@ -41,14 +42,30 @@ export function ModelDetails({
   const tr = useCopy(),
     key = scopedKey(c, model)
   const [manual, setManual] = useState<Caps>(() => useSettings.getState().modelOverrides[key] ?? {})
+  const [route, setRoute] = useState<'' | 'openai' | 'responses' | 'anthropic'>(
+    () => c.modelProtocols?.[model] ?? ''
+  )
+  const withRoute = (connection: Connection, selected = route) => {
+    const modelProtocols = { ...connection.modelProtocols }
+    if (selected) {
+      return { ...connection, modelProtocols: { ...modelProtocols, [model]: selected } }
+    }
+    return {
+      ...connection,
+      modelProtocols: Object.fromEntries(
+        Object.entries(modelProtocols).filter(([id]) => id !== model)
+      ),
+    }
+  }
   const [params, setParams] = useState<Partial<ModelParameters>>(
     () => useSettings.getState().modelParameters[key] ?? {}
   )
   const [refreshing, setRefreshing] = useState(false),
     busy = refreshing || !!c.unlockProbe,
     [message, setMessage] = useState('')
-  const current = resolveModel(c, model, manual, params),
-    auto = resolveModel(c, model)
+  const preview = withRoute(c)
+  const current = resolveModel(preview, model, manual, params),
+    auto = resolveModel(preview, model)
   const { limits, info, cap, image, levels, parameters, availableInput } = current
   const limitFields = [
     ['contextWindow', tr('uiContextLimit'), limits?.context],
@@ -85,13 +102,23 @@ export function ModelDetails({
     setRefreshing(false)
   }
   function save(reset = false) {
+    const saveRoute = (selected: typeof route) => {
+      if (manual.kind || selected !== (c.modelProtocols?.[model] ?? '')) {
+        updateConnections(
+          useSettings
+            .getState()
+            .connections.map((item) =>
+              scopedKey(item, model) === key ? withRoute(item, selected) : item
+            )
+        )
+      }
+    }
     if (reset) {
       setManual({})
       setParams({})
       saveProfile(key, {}, {})
-      if (manual.kind) {
-        updateConnections(useSettings.getState().connections)
-      }
+      setRoute('')
+      saveRoute('')
       setMessage(tr('uiDefaultsRestored'))
       return false
     }
@@ -109,9 +136,7 @@ export function ModelDetails({
         return n !== undefined && (!Number.isSafeInteger(n) || n < 1 || n > (max ?? Infinity))
       })
     ) {
-      setMessage(
-        tr('uiUsePositiveIntegersWithin')
-      )
+      setMessage(tr('uiUsePositiveIntegersWithin'))
       return false
     }
     if (
@@ -123,9 +148,7 @@ export function ModelDetails({
           params[k] !== parameters[k]
       )
     ) {
-      setMessage(
-        tr('uiOutsideLimitsCheckThe')
-      )
+      setMessage(tr('uiOutsideLimitsCheckThe'))
       return false
     }
     if (
@@ -137,9 +160,7 @@ export function ModelDetails({
       return false
     }
     saveProfile(key, manual, params)
-    if (manual.kind) {
-      updateConnections(useSettings.getState().connections)
-    }
+    saveRoute(route)
     setMessage(tr('uiSaved'))
     return true
   }
@@ -204,21 +225,52 @@ export function ModelDetails({
       {detection.feedback}
       <div className={s.head}>
         <ProtocolNote c={c} id={model} progress={detection.progress} full />
-        {detection.control(busy || current.image !== imageModelFor(c, model) ? [] : [model], true)}
+        {detection.control(busy || route !== (c.modelProtocols?.[model] ?? '') || current.image !== imageModelFor(c, model) ? [] : [model], true)}
       </div>
       {!image && (
         <>
+          {c.protocol !== 'gemini' && (
+            <label>
+              {tr('workDetailsProtocol')}
+              <select
+                value={route}
+                disabled={!!detection.progress}
+                onChange={(e) => {
+                  const nextRoute = e.target.value as typeof route
+                  const nextProtocol = chatProtocolFor(withRoute(c, nextRoute), model)
+                  if (manual.thinkingProtocol && manual.thinkingProtocol !== 'none' &&
+                    !formats[nextProtocol].includes(manual.thinkingProtocol)) {
+                    const next = { ...manual }
+                    delete next.thinkingProtocol
+                    delete next.supportsThinking
+                    delete next.supportsThinkingBudget
+                    delete next.reasoningEffortValues
+                    delete next.reasoningEffortMap
+                    delete next.thinkingLevels
+                    setManual(next)
+                    setParams({ ...params, thinkingLevel: 'auto', thinkingBudget: undefined })
+                  }
+                  setRoute(nextRoute)
+                  setMessage('')
+                }}
+              >
+                <option value="">{tr('uiAuto')}</option>
+                {(['openai', 'responses', 'anthropic'] as const).map((p) => (
+                  <option key={p} value={p}>
+                    {protocols[p]}
+                  </option>
+                ))}
+              </select>
+              <small>{tr('workDetailsProtocolHint')}</small>
+            </label>
+          )}
           <div className={s.facts}>
             <span>{tr('uiBuiltInContextWindow')}</span>
             <b>{limits?.context ?? unknown}</b>
             <span>{tr('uiSeparateInputLimit')}</span>
-            <b>
-              {limits?.input ?? (limits?.context ? tr('uiBasedOnWindow') : unknown)}
-            </b>
+            <b>{limits?.input ?? (limits?.context ? tr('uiBasedOnWindow') : unknown)}</b>
             <span>
-              {limits?.reference
-                ? tr('uiReferenceOutputLimit')
-                : tr('uiBuiltInOutputLimit')}
+              {limits?.reference ? tr('uiReferenceOutputLimit') : tr('uiBuiltInOutputLimit')}
             </span>
             <b title={limits?.id}>{limits?.output ?? unknown}</b>
             <span>{tr('uiAvailableInput')}</span>
@@ -234,9 +286,7 @@ export function ModelDetails({
                     : tr('uiDefaultBudget')}
             </b>
           </div>
-          <small>
-            {tr('uiLimitsComeFromThe')}
-          </small>
+          <small>{tr('uiLimitsComeFromThe')}</small>
           <div className={s.grid}>
             <label>
               {tr('uiContextBudget')}
@@ -307,6 +357,9 @@ export function ModelDetails({
               parameters.thinkingLevel === 'on' &&
               numeric('thinkingBudget', tr('uiThinkingBudget2'))}
           </div>
+          {current.protocol === 'openai' && ['GPT', 'OpenAI o'].includes(current.family) && (
+            <small>{tr('workDetailsChatHint')}</small>
+          )}
           <small>
             {(
               [
@@ -338,6 +391,28 @@ export function ModelDetails({
           </label>
           {!image && (
             <>
+              {current.protocol !== 'openai' && !cap.thinkingProtocol?.startsWith('deepseek-') && (
+                <label>
+                  {tr('workDetailsRequest')}
+                  <select
+                    value={String(manual.requestReasoningSummary ?? 'auto')}
+                    onChange={(e) => {
+                      const next = { ...manual }
+                      if (e.target.value === 'auto') {
+                        delete next.requestReasoningSummary
+                      } else {
+                        next.requestReasoningSummary = e.target.value === 'true'
+                      }
+                      setManual(next)
+                    }}
+                  >
+                    <option value="auto">{tr('workDetailsDefaultRequest')}</option>
+                    <option value="true">{tr('workDetailsAlwaysRequest')}</option>
+                    <option value="false">{tr('workDetailsSkipRequest')}</option>
+                  </select>
+                  <small>{tr('workDetailsRequestHint')}</small>
+                </label>
+              )}
               <div className={s.grid}>
                 {limitFields.map(([k, label, max]) => (
                   <label key={k}>
@@ -485,9 +560,7 @@ export function ModelDetails({
                   )
                 )}
               </div>
-              <small>
-                {tr('uiOnlyEnableDocumentedFeatures')}
-              </small>
+              <small>{tr('uiOnlyEnableDocumentedFeatures')}</small>
             </>
           )}
         </div>

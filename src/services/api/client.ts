@@ -232,6 +232,7 @@ export async function* streamMessage(
         ...anthropicHeaders(apiKey, hasFile(body)),
         'Content-Type': 'application/json',
         ...(apiKey === '@local' ? { 'X-Profile-Revision': revision ?? '' } : {}),
+        ...(apiKey === '@local' ? { 'X-Chat-Protocol': 'anthropic' } : {}),
         Accept: 'text/event-stream',
       },
       body: JSON.stringify({ ...body, stream: true }),
@@ -259,7 +260,11 @@ export async function* streamMessage(
     if (eventName === 'error') {
       throw new ApiError('stream', data.replaceAll(apiKey, '***'))
     }
-    const event = readMessageEvent(payload)
+    const event = readMessageEvent(
+      payload && typeof payload === 'object' && !('type' in payload)
+        ? { ...payload, type: eventName }
+        : payload
+    )
     if (!event) {
       continue
     }

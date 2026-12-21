@@ -1,3 +1,4 @@
+import type { PermissionMode } from './tools/registry.js'
 import { resolveModel } from './models/capabilities.js'
 import {
   chatProtocolFor,
@@ -83,6 +84,8 @@ export type Connection = {
   /** Runtime-only token for a connectivity check after a vault unlock. */
   unlockProbe?: symbol
   checks?: ModelCheck[]
+  /** Explicit per-model routes on mixed chat gateways. */
+  modelProtocols?: Record<string, Exclude<ChatProtocol, 'gemini'>>
 
   id: string
   name: string
@@ -101,6 +104,7 @@ export type ManagedProfile = Pick<Connection, 'id' | 'name' | 'revision' | 'visi
   protocol?: ChatProtocol
 }
 export type Settings = {
+  defaultPermissionMode: PermissionMode
   connectionStorageError?: 'local' | 'session' | 'vault'
   saveKeysInBrowser: boolean
   vaultPolicy: VaultPolicy
@@ -162,6 +166,7 @@ export type ModelCapabilityOverride = {
   contextWindow?: number
   maxOutputTokens?: number
   preserveReasoning?: boolean
+  requestReasoningSummary?: boolean
   supportsThinking?: boolean
   thinkingLevels?: ThinkingLevel[]
   supportsThinkingBudget?: boolean
@@ -186,6 +191,7 @@ export type ModelCapabilityOverride = {
 }
 
 const KEYS = {
+  defaultPermissionMode: storageKey('default-permission-mode'),
   apiKey: storageKey('api-key'),
   baseUrl: storageKey('base-url'),
   chatProtocol: storageKey('chat-protocol'),
@@ -306,6 +312,7 @@ write(KEYS.apiKey, null)
 
 // Local builds must never send keys directly, even before /profiles responds or if it fails.
 export const useSettings = create<Settings>(() => ({
+  defaultPermissionMode: read(KEYS.defaultPermissionMode) === 'full' ? 'full' : 'ask',
   customProxy: typeof __LOCAL_GATEWAY__ !== 'undefined' && __LOCAL_GATEWAY__,
   deploymentProxy: false,
   saveKeysInBrowser: browserKeyStorageEnabled(),
@@ -535,6 +542,11 @@ export function migrateProfiles(connections: Connection[], selected: string) {
   persist(storageKey('profiles-v2'), '1')
   useSettings.setState({ modelParameters: parameters, modelOverrides: overrides })
 }
+export const setDefaultPermissionMode = (defaultPermissionMode: PermissionMode) => {
+  persist(KEYS.defaultPermissionMode, defaultPermissionMode)
+  useSettings.setState({ defaultPermissionMode })
+}
+
 export const setBaseUrl = (value: string) => {
   const baseUrl = normalizeBaseUrl(value)
   persist(KEYS.baseUrl, baseUrl)

@@ -211,6 +211,7 @@ export function importAssets(assets: Asset[]) {
       target = {
         ...current,
         models: unique([...current.models, ...asset.models]),
+        modelProtocols: { ...asset.modelProtocols, ...current.modelProtocols },
         catalog: [...catalog.values()],
         aliases: unique([
           ...(current.aliases ?? []),

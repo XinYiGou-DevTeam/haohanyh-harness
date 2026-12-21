@@ -116,6 +116,7 @@ const toBlocks = (fragments: Fragment[], messageId: string): ReplyBlock[] => {
           {
             type: 'thinking',
             thinking: item.content,
+            ...(item.local_summary ? { summary: true } : {}),
             ...(item.elapsed_secs === null ? {} : { elapsedSeconds: item.elapsed_secs }),
           },
         ]

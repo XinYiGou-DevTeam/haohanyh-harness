@@ -58,6 +58,10 @@ import {
 } from './branches.js'
 import type { ChatRequest, ChatDelta } from '../api/openai.js'
 import * as db from './db.js'
+import { toolDefinitions, workspacePrompt, type PermissionMode } from '../tools/registry.js'
+import { runToolRound } from '../tools/loop.js'
+import { confirmToolUse } from '../tools/confirmation.js'
+import { useWorkspace, watchWorkspace } from '../workspace/store.js'
 import {
   clearAllDrafts,
   clearDraft,
@@ -70,6 +74,8 @@ import { createLatestReminder } from './latestReminder.js'
 import { cleanTitle, needsTitle, splitTitle, titleInstruction, trimReplyEnd } from './title.js'
 import {
   applyEvent,
+  parseFunctionCall,
+  applyProviderActivity,
   canContinueReply,
   getContextRounds,
   getReplyText,
@@ -126,6 +132,7 @@ type ChatState = {
   sessionSaveErrors: Record<string, boolean>
   /** null 表示新对话（欢迎页） */
   activeId: string | null
+  draftPermissionMode?: PermissionMode
   /** 正在生成回复的会话 */
   streaming: Record<string, AbortController>
 }
@@ -517,7 +524,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
 
 export const newChat = () => {
   if (!get().importingHistory) {
-    set({ activeId: null })
+    set({ activeId: null, draftPermissionMode: undefined })
     trimSessionCache()
   }
 }
@@ -533,6 +540,21 @@ export const selectSession = (id: string) => {
 
 export const getSessionSettings = (id: string | null) =>
   settingsForModels(id === null ? undefined : getSession(id)?.models)
+
+export function setSessionPermissionMode(id: string | null, permissionMode: PermissionMode) {
+  if (get().importingHistory) {
+    return
+  }
+  if (id === null) {
+    set({ draftPermissionMode: permissionMode })
+    return
+  }
+  if (!getSession(id) || deletingSessions.has(id)) {
+    return
+  }
+  updateSession(id, (session) => ({ ...session, permissionMode }))
+  persist(id)
+}
 
 export function selectSessionModel(
   id: string | null,
@@ -707,12 +729,14 @@ export const sendMessage = (targetSessionId: string | null) => {
       updatedAt: now,
       messages: [question, reply],
       models,
+      permissionMode: get().draftPermissionMode ?? settings.defaultPermissionMode,
     })
     touchSession(sessionId)
     set((state) => ({
       sessions: [toSessionSummary(session), ...state.sessions],
       sessionCache: { ...state.sessionCache, [sessionId]: session },
       activeId: sessionId,
+      draftPermissionMode: undefined,
     }))
   }
   if (files.length > 0) {
@@ -944,16 +968,20 @@ export const trimRequestMessages = (
   }
   const fixed = messages.filter((message) => message.role === 'latest_reminder')
   const turns = messages.filter((message) => message.role !== 'latest_reminder')
-  const last = turns.at(-1)
-  const prefix =
-    last?.role === 'assistant' && turns.at(-2)?.role === 'user' ? turns.at(-2) : undefined
-  const selected: MessageParam[] = [...(prefix ? [prefix] : []), ...(last ? [last] : [])]
-  let used = estimateTokens([...fixed, ...selected])
-  for (let index = turns.length - selected.length - 2; index >= 0; index -= 2) {
-    const pair = turns.slice(index, index + 2)
-    if (pair.length < 2 || pair[0].role !== 'user' || pair[1].role !== 'assistant') {
-      continue
+  // 同一次提问的多轮工具调用一起保留或移除，不能从工具结果开始截取。
+  const rounds: MessageParam[][] = []
+  for (const message of turns) {
+    const result = Array.isArray(message.content) && message.content.some((b) => b.type === 'tool_result')
+    const last = rounds.at(-1)?.at(-1)
+    const hasCalls = last?.role === 'assistant' && 'tool_calls' in last && Array.isArray(last.tool_calls) && last.tool_calls.length > 0
+    if (!rounds.length || (message.role === 'user' && !result && !hasCalls)) {
+      rounds.push([])
     }
+    rounds[rounds.length - 1].push(message)
+  }
+  const selected = rounds.pop() ?? []
+  let used = estimateTokens([...fixed, ...selected])
+  for (const pair of rounds.reverse()) {
     const cost = estimateTokens(pair)
     if (used + cost > limit) {
       break
@@ -992,13 +1020,14 @@ const toOpenAiMessages = async (
       result.push({ role: 'system', content: message.content })
       continue
     }
-    if (message.role === 'assistant') {
+        if (message.role === 'assistant') {
       const reasoning = preserveReasoning
         ? message.content
             .filter((b) => b.type === 'thinking')
             .map((b) => b.thinking)
             .join('')
         : ''
+      const calls = message.content.filter((block) => block.type === 'tool_use')
       result.push({
         role: 'assistant',
         ...(reasoning ? { reasoning_content: reasoning } : {}),
@@ -1006,6 +1035,14 @@ const toOpenAiMessages = async (
           .filter((block) => block.type === 'text')
           .map((block) => block.text)
           .join(''),
+        ...(calls.length ? {
+          tool_calls: calls.map((call) => ({
+            id: call.id,
+            type: 'function' as const,
+            ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
+            function: { name: call.name, arguments: JSON.stringify(call.input) },
+          })),
+        } : {}),
       })
       continue
     }
@@ -1014,9 +1051,14 @@ const toOpenAiMessages = async (
       continue
     }
     const content: Array<Record<string, unknown>> = []
+    const toolResults: Array<{ tool_use_id: string; content: string }> = []
     for (const block of message.content) {
       if (block.type === 'text') {
         content.push({ type: 'text', text: block.text })
+        continue
+      }
+      if (block.type === 'tool_result') {
+        toolResults.push(block)
         continue
       }
       const file = byServerId.get(block.source.file_id)
@@ -1032,7 +1074,10 @@ const toOpenAiMessages = async (
       }
       content.push({ type: 'image_url', image_url: { url: await blobAsDataUrl(blob) } })
     }
-    result.push({ role: 'user', content })
+    if (content.length) {result.push({ role: 'user', content })}
+    for (const block of toolResults) {
+      result.push({ role: 'tool', tool_call_id: block.tool_use_id, content: block.content })
+    }
   }
   return result
 }
@@ -1048,18 +1093,26 @@ async function* openAiEvents(
   }
 }
 
-const appendOpenAiThinking = (reply: AssistantMessage, value: string): AssistantMessage => {
-  const last = reply.blocks.at(-1)
-  if (last?.type === 'thinking') {
-    return {
-      ...reply,
-      blocks: [...reply.blocks.slice(0, -1), { ...last, thinking: last.thinking + value }],
+const appendOpenAiThinking = (reply: AssistantMessage, value: string, event: ChatDelta): AssistantMessage => {
+  const blocks = [...reply.blocks]
+  // Some gateways only attach the summary to response.completed. It still
+  // belongs before the answer, otherwise that answer becomes a preamble.
+  let index = blocks.length
+  if (event.beforeAnswer) {
+    while (index && blocks[index - 1].type === 'text') {
+      index--
     }
   }
-  return {
-    ...reply,
-    blocks: [...reply.blocks, { type: 'thinking', thinking: value, startedAt: Date.now() }],
+  const last = blocks[index - 1]
+  if (last?.type === 'thinking' && !!last.summary === !!event.summary) {
+    blocks[index - 1] = { ...last, thinking: last.thinking + value }
+  } else {
+    blocks.splice(index, 0, {
+      type: 'thinking', thinking: value, summary: event.summary,
+      startedAt: event.beforeAnswer ? undefined : Date.now(),
+    })
   }
+  return { ...reply, blocks }
 }
 const appendOpenAiText = (
   reply: AssistantMessage,
@@ -1083,7 +1136,11 @@ const appendOpenAiText = (
       ],
     }
   }
-  return { ...reply, blocks: [...reply.blocks, { type: 'text', text: value, citations: mapped }] }
+  const blocks = [...reply.blocks]
+  if (last?.type === 'thinking' && last.startedAt !== undefined && last.endedAt === undefined) {
+    blocks[blocks.length - 1] = { ...last, endedAt: Date.now() }
+  }
+  return { ...reply, blocks: [...blocks, { type: 'text', text: value, citations: mapped }] }
 }
 
 /**
@@ -1382,11 +1439,20 @@ const streamReply = async (
     return asset
   }
   const session = getSession(sessionId)
+  const capability = initial.capabilitySnapshot ?? getChatModelContext(
+    requestSettings, initial.model ?? requestSettings.chatModel,
+    initial.baseUrl ?? requestSettings.baseUrl, requestProtocol
+  ).cap
+  const { fs, name } = useWorkspace.getState()
+  const workspace = initial.mode !== 'image' && capability.supportsTools === true ? fs : undefined
+  const tools = workspace ? toolDefinitions() : undefined
   const requestTitle = !!session && initial.mode !== 'image' && needsTitle(session)
   let inlineTitle = false
   let generatedTitle: string | undefined
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
+  let toolRounds = 0
+  const stopWorkspaceWatch = workspace ? watchWorkspace(workspace, controller) : () => {}
   let frame = 0
   const visibleReply = (streaming = true) => {
     if (!inlineTitle && !advanced) {
@@ -1405,7 +1471,9 @@ const streamReply = async (
   streamFlushes.set(sessionId, flush)
 
   try {
-    for (let attempt = 0; ; attempt += 1) {
+    let retryAttempt = 0
+    for (;;) {
+      const attempt = retryAttempt
       /** 附件补齐前出错属于上传失败，请求还没有发出 */
       let preparing = true
       let receivedContent = false
@@ -1438,7 +1506,7 @@ const streamReply = async (
         const prepared = await prepareFiles(sessionId, request, controller.signal, requestSettings)
         preparing = false
         // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
-        const latestReminder = prepared.prefix
+        const latestReminder = toolRounds ? reply.latestReminder : prepared.prefix
           ? prepared.prefix.latestReminder
           : createLatestReminder(useSettings.getState())
         reply = { ...reply, latestReminder }
@@ -1448,8 +1516,6 @@ const streamReply = async (
         const model = initial.model ?? settings.chatModel
         const protocol = initial.protocol ?? settings.chatProtocol
         const baseUrl = initial.baseUrl ?? settings.baseUrl
-        const capability =
-          initial.capabilitySnapshot ?? getChatModelContext(settings, model, baseUrl, protocol).cap
         const preserveReasoning = capability.preserveReasoning === true && protocol === 'openai'
         // 选中的底图已包含前几轮的修改。只保留历史文字，避免重复发送旧图片。
         const history =
@@ -1464,19 +1530,22 @@ const streamReply = async (
                   : message
               )
             : prepared.history
+        const prefix = toolRounds > 0 ? reply : prepared.prefix
         const messages = toRequestMessages(
           history,
           prepared.question,
-          prepared.prefix,
+          prefix,
           initial.thinking ?? false,
-          latestReminder,
+          prefix?.latestReminder ?? latestReminder,
           (previous) =>
             preserveReasoning &&
             previous.model === model &&
             previous.baseUrl === baseUrl &&
             previous.connectionId === requestSettings.chatId &&
             previous.connectionRevision === chatConnection?.revision &&
-            previous.protocol === protocol
+            previous.protocol === protocol,
+          !!tools,
+          protocol
         )
         if (!model.trim()) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorChatModelRequired'))
@@ -1520,9 +1589,10 @@ const streamReply = async (
         ) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorThinkingBelowOutput'))
         }
-        const baseSystem = advanced ? instruction + '\n' + SYSTEM_PROMPT : SYSTEM_PROMPT
+        const baseSystem = (advanced ? instruction + '\n' : '') + SYSTEM_PROMPT +
+          (workspace && name ? '\n' + workspacePrompt(name) : '') + (material ? '\n' + material.prompt.slice(0,2000) : '')
         const extra =
-          estimateTokens(baseSystem + (material?.prompt ?? '')) +
+          estimateTokens(baseSystem + (material?.prompt ?? '')) + (tools ? estimateTokens(tools) : 0) +
           (material && capability.supportsVision ? 1536 : 0)
         const inputLimit = Math.min(contextBudget, inputRoom(capability, outputBudget)) - extra
         const selectedMessages = trimRequestMessages(messages, inputLimit)
@@ -1575,6 +1645,7 @@ const streamReply = async (
                 temperature: capability.supportsTemperature ? capability.temperature : undefined,
                 topP: capability.supportsTopP ? capability.topP : undefined,
                 signal: controller.signal,
+                tools,
               })
             : streamMessage(
                 requestApiKey,
@@ -1592,6 +1663,7 @@ const streamReply = async (
                     : selectedMessages.filter((message) => message.role !== 'latest_reminder'),
                   ...checkedThinking({
                     model,
+                    protocol,
                     thinking: initial.thinking,
                     thinkingLevel: initial.thinkingLevel,
                     thinkingBudget: initial.thinkingBudget,
@@ -1601,15 +1673,19 @@ const streamReply = async (
                   ...(capability.supportsDeepseekExtensions
                     ? {
                         safety_check: SAFETY_CHECK,
-                        tools: serverTools(searchEnabled(protocol, capability)),
                         ...(requestTitle ? { title: { enabled: true } } : {}),
                       }
                     : {}),
+                  tools: capability.supportsDeepseekExtensions || tools ? [
+                    ...(capability.supportsDeepseekExtensions ? serverTools(searchEnabled(protocol, capability)) : []),
+                    ...(tools ?? []).map(({ name, description, inputSchema }) => ({ name, description, input_schema: inputSchema })),
+                  ] : undefined,
                 },
                 controller.signal,
                 baseUrl,
                 chatConnection?.revision
               )
+        const roundStart = reply.blocks.length
         const blockIndexes = new Map<number, number>()
         for await (const event of events) {
           if ('type' in event) {
@@ -1619,12 +1695,23 @@ const streamReply = async (
             }
             reply = applyEvent(reply, event, Date.now(), blockIndexes)
           } else {
-            if (event.reasoning && (initial.thinking || initial.thinkingLevel === 'auto')) {
-              reply = appendOpenAiThinking(reply, event.reasoning)
+            if (event.activity) {
+              reply = applyProviderActivity(reply, event.activity, Date.now())
+            }
+            if (event.reasoningUsed && initial.thinkingLevel !== 'none') {
+              reply = { ...reply, reasoningUsed: true }
+            }
+            if (event.reasoning && initial.thinkingLevel !== 'none') {
+              receivedContent = true
+              reply = appendOpenAiThinking(reply, event.reasoning, event)
             }
             if (event.text) {
               receivedContent = true
               reply = appendOpenAiText(reply, event.text, event.citations)
+            }
+            if (event.toolCalls?.length) {
+              receivedContent = true
+              reply = { ...reply, blocks: [...reply.blocks, ...event.toolCalls.map(parseFunctionCall)] }
             }
             reply = { ...reply, status: 'streaming' }
             if (event.done) {
@@ -1638,6 +1725,37 @@ const streamReply = async (
           }
         }
         throwIfAborted(controller.signal)
+        if (workspace && reply.stopReason === 'tool_use') {
+          reply = visibleReply(false)
+          flush()
+          const outcome = await runToolRound(reply, roundStart, {
+            fs: workspace,
+            signal: controller.signal,
+            get permission() { return getSession(sessionId)?.permissionMode ?? 'ask' },
+            confirm: (call) => confirmToolUse(initial.id, call, controller.signal),
+          }, (next) => {
+            reply = next
+            flush()
+            persist(sessionId)
+          })
+          throwIfAborted(controller.signal)
+          if (outcome === 'limit') {
+            reply = settleReply({ ...reply, stopReason: 'end_turn' }, 'done', Date.now())
+            break
+          }
+          if (outcome === 'stopped') {
+            reply = settleReply(reply, 'stopped', Date.now())
+            break
+          }
+          if (outcome !== 'continue') {
+            reply = settleReply({ ...reply, stopReason: undefined }, 'error', Date.now(), {kind:'protocol',message:translateCurrentMessage('workspaceBadCall')})
+            break
+          }
+          toolRounds++
+          retryAttempt = 0
+          reply = { ...reply, stopReason: undefined, stopDetails: undefined, status: 'pending' }
+          continue
+        }
         if (inlineTitle && reply.stopReason === 'end_turn') {
           const text = getReplyText(reply)
           const result = splitTitle(text, false)
@@ -1718,6 +1836,7 @@ const streamReply = async (
             reply = settleReply(reply, 'stopped', Date.now())
             break
           }
+          retryAttempt += 1
           continue
         }
         if (error instanceof ApiError && error.kind === 'interrupted' && reply.stopReason) {
@@ -1743,6 +1862,7 @@ const streamReply = async (
       }
     }
   } finally {
+    stopWorkspaceWatch()
     streamFlushes.delete(sessionId)
     cancelAnimationFrame(frame)
     const complete = reply.status === 'done' && reply.stopReason === 'end_turn'

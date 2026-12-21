@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useAnchoredPosition, useDismiss } from './anchored.js'
 import { IconCheckOutline16, IconChevronDownOutline14 } from './icons.js'
@@ -15,6 +15,7 @@ export const Select = <T extends string>({
   value,
   options,
   onChange,
+  icon,
   placeholder,
   ariaLabel,
   className,
@@ -23,6 +24,7 @@ export const Select = <T extends string>({
   value: T
   options: SelectOption<T>[]
   onChange: (value: T) => void
+  icon?: ReactNode
   placeholder?: string
   ariaLabel?: string
   className?: string
@@ -50,6 +52,7 @@ export const Select = <T extends string>({
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
       >
+        {icon}
         {current ? (
           <span lang={current.lang}>{current.label}</span>
         ) : (

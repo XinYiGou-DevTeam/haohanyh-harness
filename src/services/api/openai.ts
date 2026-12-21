@@ -14,6 +14,8 @@ import { parseListing, type ModelInfo } from '../models/detection.js'
 import { checkedThinking } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
 import { alternateStream } from './alternate.js'
+import { ChatContent } from './chatContent.js'
+import type { ToolDefinition } from './types.js'
 import type { ChatProtocol } from '../settings.js'
 export type { ModelInfo }
 export { mapThinking } from '../models/reasoning.js'
@@ -99,9 +101,11 @@ export type ChatRequest = {
   protocol?: ChatProtocol
   model: string
   messages: Array<{
-    role: 'system' | 'user' | 'assistant'
+    role: 'system' | 'user' | 'assistant' | 'tool'
     content: unknown
     reasoning_content?: string
+    tool_call_id?: string
+    tool_calls?: { id: string; type: 'function'; function: {name: string; arguments: string}; thoughtSignature?: string }[]
   }>
   thinking?: boolean
   thinkingLevel?: ThinkingLevel
@@ -111,15 +115,22 @@ export type ChatRequest = {
   temperature?: number
   topP?: number
   signal?: AbortSignal
+  tools?: ToolDefinition[]
 }
 export type ChatDelta = {
+  activity?: import('./types.js').ProviderActivity
+  toolCalls?: Array<{ index: number; id?: string; name?: string; arguments?: string; thoughtSignature?: string }>
   text?: string
   reasoning?: string
+  summary?: boolean
+  beforeAnswer?: boolean
+  reasoningUsed?: boolean
   citations?: Array<{ title?: string; url: string }>
   done?: boolean
   stopReason?: StopReason
   raw?: unknown
 }
+
 
 export const buildChatCompletionBody = (request: ChatRequest): Record<string, unknown> => {
   const body: Record<string, unknown> = {
@@ -127,6 +138,14 @@ export const buildChatCompletionBody = (request: ChatRequest): Record<string, un
     messages: request.messages,
     stream: true,
     ...checkedThinking(request),
+    ...(request.tools?.length
+      ? {
+          tools: request.tools.map((tool) => ({
+            type: 'function',
+            function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+          })),
+        }
+      : {}),
   }
   if (request.maxOutputTokens !== undefined) {
     body[request.capability?.outputTokenField ?? 'max_tokens'] = request.maxOutputTokens
@@ -152,7 +171,11 @@ export async function* streamChat(
   const body = buildChatCompletionBody(request)
   const response = await fetchProvider(apiBase(baseUrl), '/chat/completions', {
     method: 'POST',
-    headers: { ...headers(apiKey, true, request.revision), 'Idempotency-Key': crypto.randomUUID() },
+    headers: {
+      ...headers(apiKey, true, request.revision),
+      ...(apiKey === '@local' && request.protocol ? { 'X-Chat-Protocol': request.protocol } : {}),
+      'Idempotency-Key': crypto.randomUUID(),
+    },
     body: JSON.stringify(body),
     signal: request.signal,
   })
@@ -164,6 +187,9 @@ export async function* streamChat(
     throw new ApiError('protocol', translateCurrentMessage('uiErrorResponseBodyEmpty'))
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  const content = new ChatContent()
+  // 每个流独立按索引合并并行函数参数，等到结束标志后再交给执行层。
+  const calls = new Map<number, NonNullable<ChatDelta['toolCalls']>[number]>()
   let buffer = ''
   try {
     let doneSeen = false
@@ -176,6 +202,12 @@ export async function* streamChat(
         const data = line.slice(5).trim()
         if (data === '[DONE]') {
           doneSeen = true
+          for (const chunk of content.finish()) {
+            if (!chunk.reasoning || request.thinkingLevel !== 'none') {yield chunk}
+          }
+          if (stopReason === 'tool_use' && calls.size) {
+            yield { toolCalls: [...calls.values()].sort((a,b) => a.index - b.index) }
+          }
           yield { done: true, stopReason }
           return
         }
@@ -232,16 +264,30 @@ export async function* streamChat(
                 ]
               : []
           })
-          yield {
-            text: typeof delta.content === 'string' ? delta.content : undefined,
-            reasoning:
-              typeof delta.reasoning_content === 'string'
-                ? delta.reasoning_content
-                : typeof delta.reasoning === 'string'
-                  ? delta.reasoning
-                  : undefined,
-            citations,
-            raw: event,
+          if (Array.isArray(delta.tool_calls)) {
+            for (const [position, part] of delta.tool_calls.entries()) {
+              if (!part || typeof part !== 'object') {
+                continue
+              }
+              const index = Number.isInteger(part.index) ? part.index : position
+              const call: NonNullable<ChatDelta['toolCalls']>[number] = calls.get(index) ?? { index }
+              if (typeof part.id === 'string' && part.id) {
+                call.id = part.id
+              }
+              if (typeof part.function?.name === 'string' && part.function.name) {
+                call.name = part.function.name
+              }
+              if (typeof part.function?.arguments === 'string') {
+                call.arguments = (call.arguments ?? '') + part.function.arguments
+              }
+              calls.set(index, call)
+            }
+          }
+          const tokens = (event.usage as { completion_tokens_details?: { reasoning_tokens?: number } })?.completion_tokens_details?.reasoning_tokens
+          if (tokens && tokens > 0 && request.thinkingLevel !== 'none') {yield { reasoningUsed: true }}
+          for (const chunk of content.push(delta ?? {})) {
+            if (chunk.reasoning && request.thinkingLevel === 'none') {continue}
+            yield chunk.text ? { ...chunk, citations } : chunk
           }
         } catch (error) {
           if (error instanceof ApiError) {

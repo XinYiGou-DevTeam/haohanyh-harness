@@ -25,12 +25,15 @@ import { translate } from '../../i18n/index.js'
 import { Connections } from './Connections.js'
 import { ModelAssetActions } from './ModelAssetActions.js'
 import { useChatStore } from '../../services/chat/store.js'
+import { canPickDirectory } from '../../services/workspace/store.js'
+import type { PermissionMode } from '../../services/tools/registry.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
 import {
   CODE_FONT_SIZE,
   CHAT_FONT_SIZE,
   TERMINAL_FONT_SIZE,
   clearLocalSettings,
+  setDefaultPermissionMode,
   setChatFontFamily,
   setChatFontSize,
   setCodeFontFamily,
@@ -729,26 +732,28 @@ const LocaleSetting = () => {
   )
 }
 
-/** 权限选项暂作不可交互的占位，默认显示完全权限。 */
 const PermissionSetting = () => {
   const t = useTranslate()
+  const permission = useSettings((state) => state.defaultPermissionMode)
   return (
     <SettingCell
       label={t('settingsPermission')}
-      description={t('settingsPermissionDescription')}
+      description={[
+        t('settingsPermissionDescription'),
+        permission === 'full' ? t('workspacePermissionFullHint') : null,
+        !canPickDirectory() ? t('workspaceUnsupported') : null,
+      ].filter(Boolean).join(' ')}
       status={null}
       action={
-        <Select
+        <Select<PermissionMode>
           ariaLabel={t('settingsPermission')}
           className={styles.permissionSelect}
-          value="full-access"
+          value={permission}
           options={[
-            { value: 'read-only', label: t('settingsPermissionReadOnly') },
-            { value: 'workspace-edit', label: t('settingsPermissionWorkspaceEdit') },
-            { value: 'full-access', label: t('settingsPermissionFullAccess') },
+            { value: 'ask', label: t('workspacePermissionAsk') },
+            { value: 'full', label: t('workspacePermissionFull') },
           ]}
-          onChange={() => {}}
-          disabled
+          onChange={setDefaultPermissionMode}
         />
       }
     />

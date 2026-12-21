@@ -236,6 +236,48 @@
   padding: 12px;
 }
 
+.workspaceControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 4px;
+  cursor: default;
+  color: var(--dsw-alias-label-secondary);
+}
+.workspaceName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(160px, 45cqw);
+  font-size: 13px;
+  padding-inline: 4px;
+  svg { flex: none; }
+  bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+.workspaceButton {
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--dsw-alias-brand-text);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+  &:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.workspaceHint {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 18px;
+}
+.workspaceControls .permissionButton {
+  height: 32px;
+  font-size: 13px;
+  gap: 5px;
+  padding-left: 10px;
+}
+
 .modeSwitch {
   display: flex;
   flex-shrink: 0;

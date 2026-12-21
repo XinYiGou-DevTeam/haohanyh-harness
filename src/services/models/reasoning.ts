@@ -1,4 +1,4 @@
-import type { ModelCapabilityOverride as Caps, ThinkingLevel } from '../settings.js'
+import type { ChatProtocol, ModelCapabilityOverride as Caps, ThinkingLevel } from '../settings.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
 import { isEffortLevel } from './detection.js'
 
@@ -47,12 +47,54 @@ export function mapThinking(
 }
 export type ReasoningRequest = {
   model: string
+  protocol?: ChatProtocol
   thinking?: boolean
   thinkingLevel?: ThinkingLevel
   thinkingBudget?: number
   maxOutputTokens?: number
   capability?: Caps
 }
+
+// The compatibility probe omits both thinking fields. Keep it unchanged and
+// never select an effort or budget just to request a public summary.
+export function requestSummary(r: ReasoningRequest) {
+  const cap = r.capability
+  if (
+    (!r.thinking && r.thinkingLevel === undefined) ||
+    r.thinkingLevel === 'none' ||
+    cap?.supportsThinking === false ||
+    cap?.thinkingProtocol === 'none' ||
+    cap?.thinkingProtocol?.startsWith('deepseek-')
+  ) {
+    return false
+  }
+  if (cap?.requestReasoningSummary === false) {
+    return false
+  }
+  if (cap?.requestReasoningSummary === true) {
+    return r.protocol === 'responses' || r.protocol === 'gemini' || r.protocol === 'anthropic'
+  }
+  const id = r.model.toLowerCase().split('/').at(-1) ?? ''
+  if (r.protocol === 'responses') {
+    return (
+      cap?.requestReasoningSummary ??
+      (/^(?:gpt-[56](?:\.\d+)?|o3|o4-mini)(?:-|$)/.test(id) &&
+        !/-(chat|non-reasoning)(-|$)|^o3-mini(?:-|$)/.test(id))
+    )
+  }
+  if (r.protocol === 'gemini') {
+    return (
+      cap?.requestReasoningSummary ?? /^gemini-(?:2\.5|3(?:\.\d+)?)-(?:flash|pro)(?:-|$)/.test(id)
+    )
+  }
+  if (r.protocol === 'anthropic') {
+    return (
+      cap?.requestReasoningSummary ?? /^claude-(?:sonnet|opus|haiku|mythos|fable)-[45]/.test(id)
+    )
+  }
+  return false
+}
+
 export function checkedThinking(r: ReasoningRequest) {
   const c = r.capability,
     level = r.thinkingLevel ?? 'medium',
@@ -70,6 +112,14 @@ export function checkedThinking(r: ReasoningRequest) {
     throw new Error(translateCurrentMessage('uiErrorOutputBudgetExceeded'))
   }
   if (level === 'auto' || (!r.thinking && level !== 'none')) {
+    // Ask an explicitly capable adaptive model for public summary text without changing its selected effort.
+    if (
+      requestSummary(r) &&
+      r.protocol === 'anthropic' &&
+      r.capability?.thinkingProtocol === 'anthropic-adaptive'
+    ) {
+      return { thinking: { type: 'adaptive', display: 'summarized' } }
+    }
     return {}
   }
   if (level !== 'none' && c?.supportsThinkingBudget) {
@@ -86,6 +136,14 @@ export function checkedThinking(r: ReasoningRequest) {
     }
   }
   const fields = mapThinking(r.model, !!r.thinking, level, r.thinkingBudget, c)
+  if (
+    r.protocol === 'anthropic' &&
+    requestSummary(r) &&
+    fields.thinking &&
+    c?.thinkingProtocol?.startsWith('anthropic-')
+  ) {
+    fields.thinking = { ...fields.thinking, display: 'summarized' }
+  }
   if (r.thinking && c?.thinkingProtocol && !Object.keys(fields).length) {
     throw new Error(translateCurrentMessage('uiErrorThinkingEffortUnavailable'))
   }

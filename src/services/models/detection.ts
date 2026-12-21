@@ -71,6 +71,10 @@ export function chatProtocolsFor(c: Connection, id: string): ChatProtocol[] {
   if (c.protocol === 'gemini') {
     return ['gemini']
   }
+  const selected = c.modelProtocols?.[id]
+  if (selected === 'openai' || selected === 'responses' || selected === 'anthropic') {
+    return [selected]
+  }
   const tested = c.checks?.find(
     (m) => m.id === id && (m.status === 'ok' || m.previouslyPassed) && m.protocol !== 'images'
   )

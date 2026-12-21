@@ -1,4 +1,5 @@
 declare const styles: {
+  readonly fileTool: string
   readonly area: string
   readonly group: string
   readonly detail: string

@@ -81,7 +81,7 @@ test('completed turns collapse at completion except in verbose mode', () => {
   for (const mode of TRANSCRIPT_VIEW_MODES) {
     const p = workDetailsPolicy(mode, 'completion', reply(), false, true)
     assert.equal(p.turnOpen, mode === 'verbose')
-    assert.equal(p.groupsOpen, mode === 'verbose')
+    assert.equal(p.groupsOpen, mode === 'verbose' || mode === 'detailed')
   }
 })
 
@@ -92,7 +92,7 @@ test('next-input retains the latest turn presentation on completion and history 
     assert.equal(latest.groupsOpen, mode === 'detailed' || mode === 'verbose')
     const older = workDetailsPolicy(mode, 'next-input', reply(), false, false)
     assert.equal(older.turnOpen, mode === 'verbose')
-    assert.equal(older.groupsOpen, mode === 'verbose')
+    assert.equal(older.groupsOpen, mode === 'verbose' || mode === 'detailed')
   }
 })
 

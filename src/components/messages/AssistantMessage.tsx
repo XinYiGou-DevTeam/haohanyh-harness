@@ -11,6 +11,7 @@ import type { AssistantMessage as AssistantMessageType } from '../../services/ch
 import { ensureApiKey, openSettings } from '../settings/settingsDialogState.js'
 import { IconButton } from '../base/IconButton.js'
 import { Button } from '../base/Button.js'
+import { useToolConfirmation } from '../../services/tools/confirmation.js'
 import { Markdown } from '../markdown/Markdown.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
@@ -46,7 +47,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   onSelectVersion: SelectMessageVersion
 }) {
   const t = useTranslate()
+  const waitingFor = useToolConfirmation((state) => state.pending.find(p => p.messageId === message.id))
   const view = useReplyView(message, streaming)
+  const files = view.steps.filter(step => step.type === 'file')
+  const current = files.findIndex(step => !step.result)
   const clarification = parseClarification(
     message.blocks.map((block) => (block.type === 'text' ? block.text : '')).join('')
   ).request
@@ -74,6 +78,12 @@ export const AssistantMessage = memo(function AssistantMessage({
   const summaryEntry = `${message.id}-summary`
   return (
     <div className={styles.message}>
+      {files.length ? (
+        <small role="status">
+          {streaming && current >= 0 ? t('workspaceStep', { step: current + 1 }) : t('workspaceSteps', {step: files.filter(f => f.result).length})}
+          {waitingFor ? ' · ' + t('workspaceWaiting') : message.status === 'stopped' ? ' · ' + t('workspaceStopped') : ''}
+        </small>
+      ) : null}
       {message.contextTrimmed ? (
         <small role="status">{t('uiModelContextTrimmed')}</small>
       ) : null}

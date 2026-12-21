@@ -76,6 +76,7 @@ export type ResponseFragment = { type: 'RESPONSE'; content: string }
 export type ThinkFragment = {
   type: 'THINK'
   content: string
+  local_summary?: boolean
   /** 思考耗时（秒） */
   elapsed_secs: number | null
 }

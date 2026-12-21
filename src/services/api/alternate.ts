@@ -1,7 +1,8 @@
 import type { ChatRequest, ChatDelta } from './openai.js'
 import { ApiError, billingIssue } from './client.js'
 import { readServerSentEvents } from './sse.js'
-import { checkedThinking } from '../models/reasoning.js'
+import { ResponseContent } from './responseContent.js'
+import { checkedThinking, requestSummary } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
 import { fetchProvider } from './transport.js'
 
@@ -24,18 +25,45 @@ function parts(content: unknown, gemini: boolean) {
 }
 export function alternateBody(r: ChatRequest) {
   const fields = checkedThinking(r)
+  const summary = requestSummary(r)
   if (r.protocol === 'gemini') {
+    if (summary) {
+      fields.thinkingConfig = { ...(fields.thinkingConfig as object), includeThoughts: true }
+    }
     const system = r.messages
       .filter((m) => m.role === 'system')
       .flatMap((m) => parts(m.content, true))
+    const contents: { role: string; parts: Record<string, unknown>[] }[] = []
+    const names = new Map<string, string>()
+    for (const message of r.messages) {
+      if (message.role === 'system') {
+        continue
+      }
+      if (message.role === 'tool' && message.tool_call_id) {
+        const id = message.tool_call_id
+        const part = { functionResponse: { id, name: names.get(id), response: { content: message.content } } }
+        const last = contents.at(-1)
+        if (last?.parts[0]?.functionResponse) {
+          last.parts.push(part)
+        } else {
+          contents.push({ role: 'user', parts: [part] })
+        }
+        continue
+      }
+      const body: Record<string, unknown>[] = message.content ? parts(message.content, true) : []
+      for (const call of message.tool_calls ?? []) {
+        names.set(call.id, call.function.name)
+        body.push({
+          functionCall: { id: call.id, name: call.function.name, args: JSON.parse(call.function.arguments) },
+          ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
+        })
+      }
+      contents.push({ role: message.role === 'assistant' ? 'model' : 'user', parts: body })
+    }
     return {
-      contents: r.messages
-        .filter((m) => m.role !== 'system')
-        .map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: parts(m.content, true),
-        })),
+      contents,
       systemInstruction: system.length ? { parts: system } : undefined,
+      ...(r.tools?.length ? { tools: [{ functionDeclarations: r.tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.inputSchema })) }] } : {}),
       generationConfig: { maxOutputTokens: r.maxOutputTokens, ...fields },
     }
   }
@@ -48,12 +76,23 @@ export function alternateBody(r: ChatRequest) {
     model: r.model,
     stream: true,
     store: false,
-    input: r.messages.map((m) => ({
-      ...m,
-      content: Array.isArray(m.content) ? parts(m.content, false) : m.content,
-    })),
+    input: r.messages.flatMap<Record<string, unknown>>((m) => {
+      if (m.role === 'tool') {
+        return [{ type: 'function_call_output', call_id: m.tool_call_id, output: m.content }]
+      }
+      const content = Array.isArray(m.content) ? parts(m.content, false) : m.content
+      return [
+        ...(content ? [{ role: m.role, content }] : []),
+        ...(m.tool_calls ?? []).map((call) => ({
+          type: 'function_call', call_id: call.id, name: call.function.name, arguments: call.function.arguments,
+        })),
+      ]
+    }),
     max_output_tokens: r.maxOutputTokens,
-    ...(effort ? { reasoning: { effort } } : {}),
+    ...(r.tools?.length ? { tools: r.tools.map((tool) => ({ type: 'function', name: tool.name, description: tool.description, parameters: tool.inputSchema, strict: false })) } : {}),
+    ...(effort || summary ? {
+      reasoning: { ...(effort ? { effort } : {}), ...(summary ? { summary: 'auto' } : {}) },
+    } : {}),
   }
 }
 export async function* alternateStream(
@@ -76,7 +115,11 @@ export async function* alternateStream(
   const response = await fetchProvider(base, path, {
     method: 'POST',
     signal: r.signal,
-    headers: { ...auth, 'Content-Type': 'application/json' },
+    headers: {
+      ...auth,
+      ...(key === '@local' && r.protocol === 'responses' ? { 'X-Chat-Protocol': 'responses' } : {}),
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify(alternateBody(r)),
   })
   if (!response.ok || !response.body) {
@@ -85,38 +128,52 @@ export async function* alternateStream(
       : undefined
     throw new ApiError('http', 'HTTP ' + response.status, response.status, issue)
   }
-  for await (const { data } of readServerSentEvents(response.body, r.signal)) {
+  const content = new ResponseContent()
+  let codeRun = 0
+  let callCount = 0
+  const showThinking = r.thinkingLevel !== 'none'
+  for await (const { data, event } of readServerSentEvents(response.body, r.signal)) {
     if (data === '[DONE]') {
       break
     }
     const e = JSON.parse(data)
+    e.type ??= event
     if (e.error || e.type === 'error' || e.type === 'response.failed') {
       throw new ApiError('stream', translateCurrentMessage('uiErrorModelResponseFailed'))
     }
     if (gemini) {
       const c = e.candidates?.[0]
+      if (c?.groundingMetadata?.webSearchQueries?.length) {
+        yield { activity: { type: 'provider_activity', name: 'web_search', id: 'gemini-grounding', status: 'done' } }
+      }
+      if (showThinking && e.usageMetadata?.thoughtsTokenCount > 0) {yield { reasoningUsed: true }}
       for (const part of c?.content?.parts ?? []) {
-        if (typeof part.text === 'string') {
-          yield part.thought ? { reasoning: part.text } : { text: part.text }
+        if (part.executableCode) {
+          yield { activity: { type: 'provider_activity', name: 'code_execution', id: 'gemini-code-' + ++codeRun, status: 'wip' } }
+        }
+        if (part.codeExecutionResult) {
+          yield { activity: { type: 'provider_activity', name: 'code_execution', id: 'gemini-code-' + codeRun,
+            status: part.codeExecutionResult.outcome === 'OUTCOME_OK' ? 'done' : 'failed' } }
+        }
+        if (part.functionCall) {
+          yield { toolCalls: [{ index: callCount++, id: part.functionCall.id || crypto.randomUUID(), thoughtSignature: part.thoughtSignature, name: part.functionCall.name, arguments: JSON.stringify(part.functionCall.args ?? {}) }] }
+        }
+        if (typeof part.text === 'string' && (!part.thought || showThinking)) {
+          yield part.thought ? { reasoning: part.text, summary: true } : { text: part.text }
         }
       }
       if (['STOP', 'MAX_TOKENS'].includes(c?.finishReason)) {
         yield {
           done: true,
-          stopReason: c.finishReason === 'MAX_TOKENS' ? 'max_tokens' : 'end_turn',
+          stopReason: c.finishReason === 'MAX_TOKENS' ? 'max_tokens' : callCount > 0 ? 'tool_use' : 'end_turn',
         }
         return
       }
     } else {
-      if (e.type === 'response.output_text.delta') {
-        yield { text: e.delta }
-      }
-      if (e.type === 'response.reasoning_summary_text.delta') {
-        yield { reasoning: e.delta }
-      }
-      if (e.type === 'response.completed') {
-        yield { done: true }
-        return
+      for (const chunk of content.push(e)) {
+        if (!showThinking && (chunk.reasoning || chunk.reasoningUsed)) {continue}
+        yield chunk
+        if (chunk.done) {return}
       }
     }
   }

@@ -471,6 +471,7 @@ function loadManaged(profile: ManagedProfile, previous?: Connection) {
     defaults: previous?.defaults,
     aliases: previous?.aliases,
     checks: previous?.revision === revision ? previous?.checks : undefined,
+    modelProtocols: previous?.revision === revision ? previous?.modelProtocols : undefined,
     protocol: previous?.protocol ?? profile.protocol ?? 'openai',
   })
 }
@@ -509,6 +510,7 @@ function persistConnections(
         upstreamBaseUrl,
         revision,
         checks,
+        modelProtocols,
         defaults,
         aliases,
         catalog,
@@ -522,6 +524,7 @@ function persistConnections(
         upstreamBaseUrl,
         revision,
         checks,
+        modelProtocols,
         defaults,
         aliases,
         catalog,

@@ -52,7 +52,7 @@
 | gpt-6.2-sol、gpt-6.3-astra | 1050000 / 128000，输入另限 922000 | [Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)、[Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) |
 | o1、o3、o4-mini | 200000 / 100000 | [o1](https://developers.openai.com/api/docs/models/o1)、[o3](https://developers.openai.com/api/docs/models/o3)、[o4-mini](https://developers.openai.com/api/docs/models/o4-mini) |
 | Claude Sonnet / Haiku / Opus 4.5 | 200000 / 64000 | [Anthropic 版本表](https://platform.claude.com/docs/en/about-claude/models/overview.md) |
-| Claude Sonnet / Opus 4.6、登记的 5.5 与 Fable 5.2 | 1000000 / 128000 | [Anthropic 版本表](https://platform.claude.com/docs/en/about-claude/models/overview.md) |
+| Claude Sonnet / Opus 4.6 / Opus 4.7 / Opus 4.8、登记的 5.5 与 Fable 5.2 | 1000000 / 128000 | [Anthropic 版本表](https://platform.claude.com/docs/en/about-claude/models/overview.md) |
 | deepseek-flash、deepseek-v4-pro | 1048576 / 393216 | [DeepSeek Chat API](https://api-docs.deepseek.com/api/create-chat-completion)、[当前型号和旧别名](https://api-docs.deepseek.com/quick_start/pricing)、[Harness 参考路径](MODEL_PROVIDERS.md) |
 | glm-5.2、5.3、5.3-flash、5.4 | 1000000 / 128000 | [GLM-5.2](https://docs.z.ai/guides/llm/glm-5.2.md)、[5.3](https://docs.z.ai/guides/llm/glm-5.3.md)、[5.3 Flash](https://docs.z.ai/guides/llm/glm-5.3-flash.md)、[5.4](https://docs.z.ai/guides/llm/glm-5.4.md) |
 | kimi-k3、kimi-k3.1-pro | 1000000 / 采用本地参考表 | [Kimi Thinking](https://platform.moonshot.ai/docs/guide/use-thinking-models.md) |
@@ -68,17 +68,19 @@
 
 | 场景 | 请求映射 |
 | --- | --- |
-| [OpenAI Chat / Responses](https://developers.openai.com/api/docs/guides/reasoning) | Chat 默认 `max_tokens`，明确要求的型号用 `max_completion_tokens`，推理字段为 `reasoning_effort`。Responses 使用 `input`、`max_output_tokens` 和 `reasoning.effort`。手动选择“OpenAI 强度档位”时，低、中、高、极高、最高、Ultra 分别发送 low、medium、high、xhigh、max、ultra。已声明档位的模型仍按各自范围显示，例如 GPT-5 / mini 支持 minimal，5.2 支持 none 和 xhigh，Astra 支持 xhigh 和 max。 |
+| [OpenAI Chat / Responses](https://developers.openai.com/api/docs/guides/reasoning) | Chat 默认 `max_tokens`，明确要求的型号用 `max_completion_tokens`，推理字段为 `reasoning_effort`。Responses 使用 `input`、`max_output_tokens` 和 `reasoning.effort`。已登记 GPT-5、GPT-6、o3 和 o4-mini 的 Responses 自动请求 `reasoning.summary=auto`，已有 effort 会并存。Chat Completions 不提供这项官方摘要参数。手动选择“OpenAI 强度档位”时，低、中、高、极高、最高、Ultra 分别发送 low、medium、high、xhigh、max、ultra。已声明档位的模型仍按各自范围显示，例如 GPT-5 / mini 支持 minimal，5.2 支持 none 和 xhigh，Astra 支持 xhigh 和 max。 |
 | [DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode) | Chat 用 `thinking.type` enabled / disabled，启用后可附 low、high、max 的 `reasoning_effort`。Responses 用 `reasoning.effort`，关闭为 none。 |
 | [Anthropic Extended](https://platform.claude.com/docs/en/build-with-claude/extended-thinking.md) | Messages 输出为 `max_tokens`。预算模式用 `thinking.type=enabled` 和 `thinking.budget_tokens`，关闭用 disabled。 |
-| [Anthropic Adaptive](https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking.md) | `thinking.type=adaptive` 与 `output_config.effort`，标准三档，Opus 4.6 另有 max。 |
-| Kimi K3 和 K3.1 Pro | 仅发送 `reasoning_effort` low、high、max。同一官方连接、同一模型的多轮对话保留 `reasoning_content`。 |
-| [GLM Thinking](https://docs.z.ai/guides/capabilities/thinking-mode.md) | GLM 4.7、5、5.1、5.2 使用 `thinking.type` 开关。5.3 只提供 low、high、max 的 `reasoning_effort`。5.3 Flash 和 5.4 保持自动。 |
-| [Qwen](https://www.alibabacloud.com/help/en/model-studio/deep-thinking) | 预设兼容端点已登记的 qwen3-32b、qwen3-235b-a22b、qwen4-max 使用布尔 `enable_thinking`。 |
+| [Anthropic Adaptive](https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking.md) | `thinking.type=adaptive` 与 `output_config.effort`，标准三档，Opus 4.6 另有 max。自适应型号在自动模式请求公开的 summarized thinking，不更改强度。Claude 4.5 和 4.6 在用户启用推理时追加 `display=summarized`。 |
+| Kimi | K2.5 登记为 `thinking.type` 开关；K3 和 K3.1 Pro 仅发送 `reasoning_effort` low、high、max。同一官方连接、同一模型的多轮对话保留 `reasoning_content`。 |
+| [GLM Thinking](https://docs.z.ai/guides/capabilities/thinking-mode.md) | GLM 4.6、4.7、5、5.1、5.2 使用 `thinking.type` 开关。5.3 只提供 low、high、max 的 `reasoning_effort`。5.3 Flash 和 5.4 保持自动。 |
+| [Qwen](https://www.alibabacloud.com/help/en/model-studio/deep-thinking) | 预设兼容端点已登记的 Qwen3 8B、14B、30B-A3B、32B、235B-A22B 和 Qwen4-Max 使用布尔 `enable_thinking`。 |
 | MiniMax | 已登记模型发送 `max_completion_tokens`，可选择 low、medium、high、xhigh、max 的 `reasoning_effort`。 |
-| [Gemini Thinking](https://ai.google.dev/gemini-api/docs/thinking)、[生成接口](https://ai.google.dev/api/generate-content) | `contents` 和 `generationConfig.maxOutputTokens`。2.5 Flash 使用 `generationConfig.thinkingConfig.thinkingBudget`，0 表示关闭。 |
+| [Gemini Thinking](https://ai.google.dev/gemini-api/docs/thinking)、[生成接口](https://ai.google.dev/api/generate-content) | `contents` 和 `generationConfig.maxOutputTokens`。2.5、3 Flash 和 Pro 型号请求 `thinkingConfig.includeThoughts=true`。预算字段继续依当前设置发送，0 表示关闭。 |
 
 当本机托管目录只返回 ID、对象类型与所属方时，应用仍会为已登记的强度型模型推荐可选档位。OpenAI Chat 连接中的 `deepseek-v4.1-flash`、`-1017` 和 `-1214` 别名也支持对应档位。推荐不会覆盖网关声明或手动指定的协议和档位。只有明确选档后才发送对应字段。网关可能不接受推荐值，遇到参数错误时可切回 **Default**，或在模型详情里手动配置。
+
+模型详情中的“工作步骤展示”只显示接口返回的摘要、明文思考段和工具状态。中转站可省略、过滤、重写或只在部分模型上返回这些内容。OpenAI 的 `encrypted_content`、Anthropic 签名与 Gemini `thoughtSignature` 不会当作思考文字展示。本机工具调用会单独呈现状态和安全执行过程。
 
 其他网关可以通过目录声明或手动设置启用推理。工具、搜索和视觉分开管理，支持工具调用并不会自动授予服务端搜索能力。当前应用依赖流式接口，已知不支持流式的模型会在发送前被阻止。
 

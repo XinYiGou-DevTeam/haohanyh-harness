@@ -1,6 +1,7 @@
 import clsx from 'clsx'
 import { memo, useCallback, useMemo, useRef } from 'react'
 import {
+  IconCloseFill14,
   IconPaperclipOutline16,
   IconSendOutline16,
   IconStopFill16,
@@ -14,6 +15,7 @@ import {
 import { useIsMobile } from '../../app/viewport.js'
 import {
   getSessionSettings,
+  setSessionPermissionMode,
   sendMessage,
   stopReply,
   useChatStore,
@@ -41,6 +43,9 @@ import styles from './ChatInput.module.css'
 import { useImageStore } from '../../services/images/store.js'
 import { ImageParameters } from './ImageParameters.js'
 import { ModelPicker } from './ModelPicker.js'
+import { canPickDirectory, checkWorkspace, closeWorkspace, pickWorkspace, useWorkspace } from '../../services/workspace/store.js'
+import { Select } from '../base/Select.js'
+import type { PermissionMode } from '../../services/tools/registry.js'
 
 type ChatInputProps = { sessionId: string | null; lockedMode?: AppMode }
 
@@ -250,6 +255,9 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       </div>
       <div className={styles.functionRow} data-mode={mode}>
         {lockedMode === undefined ? <ModeSwitch mode={mode} /> : null}
+        {mode !== 'image' ? (
+          <WorkspaceControls sessionId={sessionId} supported={capability.supportsTools === true} />
+        ) : null}
         <div className={styles.right}>
           <IconButton
             size="m"
@@ -309,6 +317,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
   )
 }
 
+
 const ModeSwitch = ({ mode }: { mode: AppMode }) => {
   const t = useTranslate()
   return (
@@ -325,6 +334,51 @@ const ModeSwitch = ({ mode }: { mode: AppMode }) => {
           {t(value)}
         </button>
       ))}
+    </div>
+  )
+}
+
+const FolderIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+    <path d="M1.5 4a1.5 1.5 0 0 1 1.5-1.5h3l2 2h5A1.5 1.5 0 0 1 14.5 6v6a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 12zM1.5 7h13" />
+  </svg>
+)
+
+const WorkspaceControls = ({sessionId, supported}: {sessionId: string | null; supported: boolean}) => {
+  const t = useTranslate()
+  const {name,fs} = useWorkspace()
+  const defaultMode = useSettings(state => state.defaultPermissionMode)
+  const permission = useChatStore(state => sessionId === null ? state.draftPermissionMode ?? defaultMode : state.sessionCache[sessionId]?.permissionMode ?? 'ask')
+  const onError = (error: unknown) => {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      showToast(t('workspaceOpenFailed'))
+    }
+  }
+  const pick = () => void pickWorkspace().catch(onError)
+  return (
+    <div className={styles.workspaceControls}>
+      {!name && canPickDirectory() ? (
+        <IconButton icon={<FolderIcon />} size="m" tone="primary" tooltip={t('workspaceOpen')} onClick={pick} />
+      ) : name ? (
+        <>
+          <span className={styles.workspaceName} title={name}><FolderIcon /><bdi>{name}</bdi></span>
+          {!fs ? <button type="button" className={styles.workspaceButton} onClick={() => void checkWorkspace(true).catch(onError)}>{t('workspaceReauthorize')}</button> : null}
+          <button type="button" className={styles.workspaceButton} onClick={pick}>{t('workspaceChange')}</button>
+          <IconButton icon={<IconCloseFill14 />} tooltip={t('workspaceClose')} onClick={() => void closeWorkspace().catch(onError)} />
+        </>
+      ) : null}
+      <Select<PermissionMode>
+        className={styles.permissionButton}
+        icon={<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" aria-hidden>
+          <path d="M8 1.3 14 3.5V7c0 4-3 6.3-6 7.7C5 13.3 2 11 2 7V3.5Z" />
+          <path d="m5.2 7.5 1.9 1.9 3.8-4" />
+        </svg>}
+        ariaLabel={t('settingsPermission')}
+        value={permission}
+        options={[{value:'ask',label:t('workspacePermissionAsk')},{value:'full',label:t('workspacePermissionFull')}]}
+        onChange={(value) => setSessionPermissionMode(sessionId,value)}
+      />
+      {name && !supported ? <small className={styles.workspaceHint}>{t('workspaceUnsupportedModel')}</small> : null}
     </div>
   )
 }

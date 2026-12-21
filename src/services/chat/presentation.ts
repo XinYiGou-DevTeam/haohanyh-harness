@@ -1,5 +1,5 @@
 import type { AssistantMessage } from './types.js'
-import type { PreambleStep, ReplyView, Step } from './view.js'
+import type { FileStep, PreambleStep, ReplyView, Step } from './view.js'
 
 export const TRANSCRIPT_VIEW_MODES = ['compact', 'standard', 'detailed', 'verbose'] as const
 export type TranscriptViewMode = (typeof TRANSCRIPT_VIEW_MODES)[number]
@@ -28,22 +28,22 @@ export function workDetailsPolicy(
     active,
     // Stopped and failed replies keep their work available for inspection.
     turnOpen: mode === 'verbose' || active || message.status !== 'done',
-    groupsOpen: mode === 'verbose' || (mode === 'detailed' && active),
-    groupHeaders: mode !== 'verbose' && !(mode === 'detailed' && active),
+    groupsOpen: mode === 'verbose' || mode === 'detailed',
+    groupHeaders: mode !== 'verbose' && mode !== 'detailed',
     reasoningPreview: mode !== 'compact',
     liveDetail: mode === 'standard' || mode === 'detailed',
   }
 }
 
-export type ProcessStep = Exclude<Step, PreambleStep>
+export type ProcessStep = Exclude<Step, PreambleStep | FileStep>
 export type ProcessGroup = { type: 'process'; key: string; steps: ProcessStep[] }
-export type WorkDetailsItem = PreambleStep | ProcessGroup
+export type WorkDetailsItem = PreambleStep | FileStep | ProcessGroup
 
 /** Group adjacent work while preserving the original positions of assistant replies. */
 export function groupWorkDetails(steps: Step[]): WorkDetailsItem[] {
   const items: WorkDetailsItem[] = []
   steps.forEach((step, index) => {
-    if (step.type === 'text') {
+    if (step.type === 'text' || step.type === 'file') {
       items.push(step)
     } else {
       const last = items.at(-1)

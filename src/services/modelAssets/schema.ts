@@ -22,6 +22,7 @@ export type Asset = Pick<
   | 'baseUrl'
   | 'key'
   | 'protocol'
+  | 'modelProtocols'
   | 'providerId'
   | 'models'
   | 'aliases'
@@ -68,6 +69,7 @@ const caps = v.partial(
     contextWindow: number,
     maxOutputTokens: number,
     preserveReasoning: v.boolean(),
+    requestReasoningSummary: v.boolean(),
     supportsThinking: v.boolean(),
     thinkingLevels: v.array(level),
     supportsThinkingBudget: v.boolean(),
@@ -96,6 +98,7 @@ const shape = v.object({
   name: text,
   baseUrl: text,
   protocol: v.picklist(['openai', 'anthropic', 'gemini', 'responses']),
+  modelProtocols: v.optional(v.record(text, v.picklist(['openai', 'anthropic', 'responses']))),
   providerId: v.optional(text),
   key: v.optional(
     v.pipe(
@@ -137,6 +140,11 @@ export function cleanAsset(input: unknown): Asset {
   asset.providerId ??= presets.find(([, url]) => url === asset.baseUrl)?.[0]
   const ids = new Set([...asset.models, ...(asset.aliases ?? [])])
   asset.models = [...ids]
+  if (asset.modelProtocols) {
+    asset.modelProtocols = Object.fromEntries(
+      Object.entries(asset.modelProtocols).filter(([id]) => ids.has(id))
+    )
+  }
   asset.enabledModels =
     asset.enabledModels && unique(asset.enabledModels.filter((id) => ids.has(id)))
   asset.aliases = asset.aliases && unique(asset.aliases)

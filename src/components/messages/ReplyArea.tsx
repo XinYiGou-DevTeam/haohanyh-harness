@@ -16,6 +16,8 @@ import {
 } from '../base/icons.js'
 import type { AssistantMessage } from '../../services/chat/types.js'
 import { useSettings } from '../../services/settings.js'
+import { openModelDetail } from '../settings/settingsDialogState.js'
+import { requestSummary } from '../../services/models/reasoning.js'
 import {
   groupWorkDetails,
   workDetailsPolicy,
@@ -34,6 +36,7 @@ import {
   type Source,
   type Step,
 } from '../../services/chat/view.js'
+import { FileToolCard } from './FileToolCard.js'
 import { Tooltip } from '../base/Tooltip.js'
 import { Markdown } from '../markdown/Markdown.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
@@ -74,6 +77,11 @@ export const ReplyArea = memo(function ReplyArea({
   const mode = useSettings((state) => state.transcriptView)
   const timing = useSettings((state) => state.collapseTiming)
   const replies = useSettings((state) => state.foldedReplies)
+  const model = message.model
+  const connectionId = useSettings((state) => state.connections.find((c) =>
+    c.id === message.connectionId && c.revision === message.connectionRevision &&
+    !!message.model && c.models.includes(message.model)
+  )?.id)
   const policy = workDetailsPolicy(mode, timing, message, streaming, isLatestTurn)
   const disclosure = useWorkDetailsDisclosure(policy.turnOpen, mode === 'verbose' || streaming)
   const contentId = useId()
@@ -81,24 +89,49 @@ export const ReplyArea = memo(function ReplyArea({
   const lastReplyKey = view.steps.findLast((step) => step.type === 'text')?.key
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
-  if (view.steps.length === 0 && !(message.thinking && streaming)) {
+  const hasThinking = view.steps.some((step) => step.type === 'thinking')
+  const chatHint =
+    message.protocol === 'openai' &&
+    /(?:^|\/)(?:gpt-[56]|o[34])(?:[-.]|$)/i.test(message.model ?? '')
+  const askedForSummary =
+    (message.protocol === 'responses' ||
+      message.protocol === 'anthropic' ||
+      message.protocol === 'gemini') &&
+    requestSummary({
+      ...message,
+      model: message.model ?? '',
+      capability: message.capabilitySnapshot,
+    })
+  const noSummary =
+    !hasThinking &&
+    message.mode !== 'image' &&
+    message.stopReason !== 'refusal' &&
+    message.status === 'done' &&
+    message.thinkingLevel !== 'none' &&
+      (message.reasoningUsed ||
+      message.thinking ||
+      message.blocks.some((block) => block.type === 'thinking') ||
+        askedForSummary ||
+        (policy.groupsOpen && !items.length && chatHint))
+  if (view.steps.length === 0 && !noSummary && !(message.thinking && streaming && !hasResponse)) {
     return null
   }
-  // 未记录请求开关时，按是否有思考内容显示标题。
-  const thinking = message.thinking || view.steps.some((step) => step.type === 'thinking')
   const title =
     message.status === 'error'
       ? t('workDetailsFailed')
-      : thinking
-        ? getAreaTitle(view, streaming, Date.now(), hasResponse)
-        : t(
-            streaming
-              ? 'workDetails'
-              : message.status === 'stopped'
-                ? 'messageThinkStopped'
-                : 'workDetailsDone'
-          )
+      : noSummary && !items.length
+        ? t('workDetailsUnavailable')
+        : hasThinking
+          ? getAreaTitle(view, streaming, Date.now(), hasResponse)
+          : t(
+              streaming
+                ? 'workDetails'
+                : message.status === 'stopped'
+                  ? 'messageThinkStopped'
+                  : 'workDetailsDone'
+            )
   const canFold =
+    noSummary ||
     items.some((item) => item.type === 'process') ||
     (replies === 'final' &&
       items.some((item) => item.type === 'text' && (!!view.answer || item.key !== lastReplyKey)))
@@ -129,8 +162,20 @@ export const ReplyArea = memo(function ReplyArea({
         </button>
       ) : null}
       <div id={contentId} ref={disclosure.contentRef}>
+        {noSummary && open ? (
+          <small className={styles.summaryNote}>
+            {t('workDetailsNoSummary')} {chatHint ? t('workDetailsChatHint') : null}
+            {connectionId && model ? (
+              <button type="button" onClick={() => openModelDetail(connectionId, model)}>
+                {t('uiModelDetails')}
+              </button>
+            ) : null}
+          </small>
+        ) : null}
         {items.map((item, index) =>
-          item.type === 'text' ? (
+          item.type === 'file' ? (
+            <FileToolCard key={item.key} step={item} message={message} />
+          ) : item.type === 'text' ? (
             <div
               key={item.key}
               data-work-reply
@@ -190,8 +235,10 @@ const ProcessGroup = ({
     ...new Set(
       group.steps.map((step) => {
         switch (step.type) {
+          case 'activity':
+            return step.name
           case 'thinking':
-            return t('workDetailsThinking')
+            return t(step.blocks[0].summary ? 'workDetailsSummary' : 'workDetailsThinking')
           case 'search':
             return t('workDetailsSearch')
           case 'open':
@@ -254,6 +301,7 @@ const ProcessGroup = ({
             streaming={streaming}
             isLast={index === group.steps.length - 1}
             reasoningPreview={policy.reasoningPreview}
+            reasoningOpen={policy.groupsOpen}
             reset={reset || !disclosure.open}
           />
         ))}
@@ -262,10 +310,7 @@ const ProcessGroup = ({
   )
 }
 
-const stepKey = (step: Step, index: number) =>
-  step.type === 'thinking' || step.type === 'text' || step.type === 'search'
-    ? step.key
-    : `${step.type}-${index}`
+const stepKey = (step: Step, index: number) => ('key' in step ? step.key : `${step.type}-${index}`)
 
 const StepItem = ({
   step,
@@ -274,17 +319,46 @@ const StepItem = ({
   streaming,
   isLast,
   reasoningPreview,
+  reasoningOpen,
   reset,
 }: {
-  step: Step
+  step: Exclude<Step, {type: 'file'}>
   message: AssistantMessage
   sources: Source[]
   streaming: boolean
   isLast: boolean
   reasoningPreview: boolean
+  reasoningOpen: boolean
   reset: boolean
 }) => {
+  const t = useTranslate()
   switch (step.type) {
+    case 'activity': {
+      const label = {
+        wip: 'workDetailsInProgress',
+        unknown: 'workDetailsNoResult',
+        done: 'workspaceDone',
+        failed: 'workspaceFailed',
+      } as const
+      return (
+        <ToolRow
+          isLast={isLast}
+          icon={
+            step.status === 'done' ? (
+              <IconCheckedOutline14 />
+            ) : step.status === 'failed' ? (
+              <IconBrowseWarningOutline16 />
+            ) : (
+              <IconBrowseOutline16 />
+            )
+          }
+        >
+          <span>
+            {step.name} · {t(label[step.status])}
+          </span>
+        </ToolRow>
+      )
+    }
     case 'thinking': {
       return (
         <ThinkingItem
@@ -293,6 +367,7 @@ const StepItem = ({
           streaming={streaming}
           isLast={isLast}
           preview={reasoningPreview}
+          defaultOpen={reasoningOpen}
           reset={reset}
         />
       )
@@ -328,6 +403,7 @@ const ThinkingItem = ({
   streaming,
   isLast,
   preview,
+  defaultOpen,
   reset,
 }: {
   step: Extract<Step, { type: 'thinking' }>
@@ -335,10 +411,11 @@ const ThinkingItem = ({
   streaming: boolean
   isLast: boolean
   preview: boolean
+  defaultOpen: boolean
   reset: boolean
 }) => {
   const t = useTranslate()
-  const disclosure = useWorkDetailsDisclosure(false, false, reset)
+  const disclosure = useWorkDetailsDisclosure(defaultOpen, false, reset)
   const contentId = useId()
   const lastBlock = step.blocks.at(-1)
   const thinking =
@@ -353,7 +430,7 @@ const ThinkingItem = ({
         aria-controls={contentId}
         onClick={(event) => disclosure.toggle(event.currentTarget)}
       >
-        <span>{t('workDetailsThinking')}</span>
+        <span>{t(step.blocks[0].summary ? 'workDetailsSummary' : 'workDetailsThinking')}</span>
         {preview && !disclosure.open ? (
           <span className={styles.detail}>{text.trim().split('\n')[0]}</span>
         ) : null}

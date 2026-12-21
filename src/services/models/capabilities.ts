@@ -97,12 +97,13 @@ export function resolveModel(
     )
       ? suggestedReasoning(id, c.baseUrl, protocol)
       : undefined
-  const verified = !!c.checks?.some(
+  const verifiedCheck = c.checks?.find(
     (m) =>
       m.id === id &&
       m.status === 'ok' &&
       (m.protocol ?? c.protocol) === (image ? 'images' : protocol)
   )
+  const verified = verifiedCheck?.status === 'ok'
   const cap: Caps = {
     ...suggested,
     ...native,

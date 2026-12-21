@@ -1,13 +1,14 @@
 import { translate } from '../../i18n/index.js'
 import { isWebUrl } from '../../utils/url.js'
 import type {
+  ProviderActivity,
   ServerToolKind,
   TextCitation,
   WebFetchToolResultBlock,
   WebSearchResult,
   WebSearchToolResultBlock,
 } from '../api/types.js'
-import type { AssistantMessage, ThinkingPart } from './types.js'
+import type { AssistantMessage, ThinkingPart, ToolCallPart, ToolResultPart } from './types.js'
 
 /**
  * 由回复的内容块推导界面需要的结构：思考与工具步骤的时间线、带引用角标的正文、可引用的来源列表。
@@ -67,7 +68,32 @@ export type ThinkingStep = { type: 'thinking'; key: string; blocks: ThinkingPart
 /** 工具调用前输出的说明文字 */
 export type PreambleStep = { type: 'text'; key: string; markdown: string; text?: string }
 
-export type Step = SearchStep | OpenStep | FindStep | ReadLinkStep | ThinkingStep | PreambleStep
+type ActivityStep = {
+  type: 'activity'
+  key: string
+  name: string
+  status: ToolStatus | 'unknown'
+}
+
+export type FileStep = { type: 'file'; key: string; call: ToolCallPart; result?: ToolResultPart }
+
+export type Step =
+  | FileStep
+  | SearchStep
+  | OpenStep
+  | FindStep
+  | ReadLinkStep
+  | ThinkingStep
+  | PreambleStep
+  | ActivityStep
+
+const activityNames = {
+  web_search: 'workDetailsSearch',
+  web_fetch: 'workDetailsBrowse',
+  file_search: 'workDetailsFiles',
+  code_execution: 'workDetailsCode',
+  image_generation: 'workDetailsImage',
+} as const satisfies Record<ProviderActivity['name'], string>
 
 export type ReplyView = {
   steps: Step[]
@@ -181,6 +207,7 @@ const joinTextBlocks = (
 }
 
 export const buildReplyView = (reply: AssistantMessage, streaming: boolean): ReplyView => {
+  const calls = new Map<string, FileStep>()
   const results = new Map<string, WebSearchToolResultBlock | WebFetchToolResultBlock>()
   for (const block of reply.blocks) {
     if (block.type === 'web_search_tool_result' || block.type === 'web_fetch_tool_result') {
@@ -244,13 +271,36 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
     }
     if (block.type === 'thinking') {
       // 相邻思考块沿用同一个圆点和 Markdown；原始块与签名不变。
-      if (mergedThinking) {
+      if (mergedThinking && !!mergedThinking.blocks[0].summary === !!block.summary) {
         mergedThinking.blocks.push(block)
       } else if (block.thinking) {
         flushPreamble()
         mergedThinking = { type: 'thinking', key: `thinking-${index}`, blocks: [block] }
         steps.push(mergedThinking)
       }
+      return
+    }
+    if (block.type === 'tool_use') {
+      flushPreamble()
+      const step: FileStep = {type: 'file', key: 'file-' + index, call: block}
+      calls.set(block.id, step)
+      steps.push(step)
+      return
+    }
+    if (block.type === 'tool_result') {
+      const step = calls.get(block.tool_use_id)
+      if (step) {
+        step.result = block
+        calls.delete(block.tool_use_id)
+      }
+      return
+    }
+    if (block.type === 'provider_activity') {
+      flushPreamble()
+      steps.push({
+        type: 'activity', key: block.id, name: translate(activityNames[block.name]),
+        status: block.status === 'wip' && !streaming ? 'unknown' : block.status,
+      })
       return
     }
     if (block.type !== 'server_tool_use') {
@@ -382,6 +432,13 @@ export const getAreaTitle = (
   hasResponse = view.answer !== null
 ) => {
   if (hasResponse) {
+    const thinking = view.steps.filter((step) => step.type === 'thinking')
+    if (!thinking.length) {
+      return translate('workDetails')
+    }
+    if (thinking.every((step) => step.blocks[0].summary)) {
+      return translate('workDetailsSummary')
+    }
     const count = getTotalThinkingSeconds(view.steps, now)
     if (count === null) {
       return translate('thinkingSwitch')
@@ -392,6 +449,9 @@ export const getAreaTitle = (
     return translate('messageThinkStopped')
   }
   const last = view.steps.at(-1)
+  if (last?.type === 'activity') {
+    return last.name
+  }
   if (last?.type === 'search' && last.status === 'wip') {
     return translate(isImageSearchKind(last.kind) ? 'imageSearching' : 'deepSearchSearching')
   }

@@ -41,6 +41,7 @@ const conn: Connection = {
   models: ['gpt-5', 'gpt-5-mini', 'custom-image'],
   enabledModels: ['gpt-5', 'custom-image'],
   defaults: { chat: 'gpt-5', image: 'custom-image' },
+  modelProtocols: { 'gpt-5': 'responses' },
   aliases: ['custom-image'],
   catalog: [
     {
@@ -129,6 +130,7 @@ test('native backup re-scopes profiles, restores catalog and selections without 
     'baseUrl',
     'catalog',
     'protocol',
+    'modelProtocols',
     'providerId',
     'models',
     'aliases',
@@ -139,6 +141,7 @@ test('native backup re-scopes profiles, restores catalog and selections without 
   assert.equal(state.modelParameters[scopedKey(c, 'gpt-5')].contextBudget, 12345)
   assert.equal(state.modelOverrides[scopedKey(c, 'gpt-5')].reasoningEffortMap?.ultra, 'xhigh')
   assert.deepEqual(c.enabledModels, conn.enabledModels)
+  assert.deepEqual(c.modelProtocols, conn.modelProtocols)
   assert.deepEqual(choices(c, 'image'), [])
   assert.deepEqual(choices(state.connections[1], 'chat'), [])
 })

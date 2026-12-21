@@ -7,7 +7,10 @@ import type {
   StopDetails,
   StopReason,
   TextCitation,
+  ToolUseBlock,
+  ToolResultBlock,
 } from '../api/types.js'
+import type { PermissionMode } from '../tools/registry.js'
 
 /**
  * 消息附件。id 是本地标识（IndexedDB files 表的主键，原件按它存储，所有引用同一 id 的消息共用一份），
@@ -47,6 +50,7 @@ export type UserMessage = MessageBranch & {
 export type ThinkingPart = {
   type: 'thinking'
   thinking: string
+  summary?: boolean
   signature?: string
   /** content_block_start 的时间；没有事件时间的历史块缺省 */
   startedAt?: number
@@ -65,8 +69,9 @@ export type TextPart = {
   isTemplate?: boolean
 }
 
-/** 服务端工具调用与结果块按协议原样保存；历史请求只回传 read_link 调用与结果 */
-export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock
+export type ToolCallPart = ToolUseBlock & { partialJson?: string }
+export type ToolResultPart = ToolResultBlock & { status: 'done' | 'rejected' | 'failed' | 'stopped' }
+export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock | ToolCallPart | ToolResultPart
 
 /**
  * pending：已发出请求，还没收到事件；streaming：正在接收；
@@ -87,6 +92,8 @@ export type AssistantMessage = MessageBranch & {
   baseUrl?: string
   /** 请求时是否开启深度思考 */
   thinking?: boolean
+  /** The provider reported reasoning activity, even if it returned no visible text. */
+  reasoningUsed?: boolean
   /** 用户提交本轮时选择的思考强度，仅在网关明确支持时由适配层映射。 */
   thinkingLevel?: import('../settings.js').ThinkingLevel
   thinkingBudget?: number
@@ -125,6 +132,7 @@ export type SessionModel = { connectionId: string; model: string }
 export type SessionModels = { chat?: SessionModel; image?: SessionModel }
 
 export type Session = {
+  permissionMode?: PermissionMode
   id: string
   title: string
   /** 首次成功回复可替换临时标题。旧记录仅在标题为空时允许补齐。 */

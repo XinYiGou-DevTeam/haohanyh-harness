@@ -485,7 +485,7 @@ def check(browser, url):
     with page.expect_request(api+'responses'):
         editor.press('Enter')
     expect(page.get_by_text('OK',exact=True)).to_be_visible()
-    assert calls[-1][1]['reasoning']=={'effort':'high'}
+    assert calls[-1][1]['reasoning']=={'effort':'high','summary':'auto'}
     assert calls[-1][1]['max_output_tokens']==128000
     deny=True
     open_catalog()

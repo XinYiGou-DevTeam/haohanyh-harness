@@ -83,7 +83,7 @@
 | Gemini | `/models`、`/models/{id}:streamGenerateContent?alt=sse` | `x-goog-api-key`，预设使用 `/v1beta` |
 | OpenAI 兼容图片 | `/images/generations`、`/images/edits` | Bearer，编辑用 multipart |
 
-上游提供商应按其模型目录中的原始别名接收请求。本机托管连接根据配置的协议和地址选择转发方式。托管协议选择包含 Chat、Responses 和 Messages。原生 Gemini 仅用于自定义连接。兼容 Messages 的文件上传仍需服务支持 Files API。生图和编辑需要兼容 OpenAI Images 的连接。
+上游提供商应按其模型目录中的原始别名接收请求。本机托管连接根据配置的协议和地址选择转发方式。托管连接可以在模型详情中为各模型单独选择 Chat、Responses 或 Messages。Responses 与 Gemini 的摘要请求会按已识别型号发送。OpenAI Chat Completions 没有官方 reasoning summary 字段，显示内容取决于兼容端返回 `reasoning_content`、`reasoning` 或结构化 reasoning。Qwen、Kimi、GLM、MiniMax 与 DeepSeek 同样由兼容端决定是否返回可见文本。原生 Gemini 仅用于自定义连接。兼容 Messages 的文件上传仍需服务支持 Files API。生图和编辑需要兼容 OpenAI Images 的连接。
 
 ## 迁移与存储
 

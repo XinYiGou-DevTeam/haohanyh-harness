@@ -18,7 +18,7 @@ import { ModelDetails } from './ModelDetails.js'
 import { ModelSelection } from './ModelSelection.js'
 import { BackgroundDetection } from './ProtocolDetection.js'
 import { statuses, useCopy } from './providerCopy.js'
-import { openKeyDialog } from './settingsDialogState.js'
+import { openKeyDialog, useSettingsDialog } from './settingsDialogState.js'
 import s from './Providers.module.css'
 import settings from './Settings.module.css'
 
@@ -298,7 +298,7 @@ export function Connections() {
     locked = useSettings((st) => st.lockedKeyIds),
     storageError = useSettings((st) => st.connectionStorageError)
   const [editing, setEditing] = useState<{ id: string; resume: boolean }>(),
-    [detail, setDetail] = useState<{ id: string; model: string }>(),
+    [detail, setDetail] = useState(() => useSettingsDialog.getState().modelDetail),
     [expandedId, setExpandedId] = useState<string>()
   const root = useRef<HTMLElement>(null)
   useEffect(() => {

@@ -564,7 +564,7 @@ test('OpenAI Chat and Responses keep fields and reasoning formats separate', () 
   assert.equal(body.max_completion_tokens, 100000)
   assert.equal(body.max_tokens, undefined)
   const alt = alternateBody(request('api.openai.com', 'gpt-6.3-astra', 'ultra', 'responses'))
-  assert.deepEqual(alt.reasoning, { effort: 'xhigh' })
+  assert.deepEqual(alt.reasoning, { effort: 'xhigh', summary: 'auto' })
   assert.equal(alt.max_output_tokens, 128000)
   assert.ok(!('messages' in alt))
   assert.deepEqual(checkedThinking(request('api.openai.com', 'gpt-5', 'max')), {})
@@ -646,17 +646,17 @@ test('gateway effort lists, custom mappings and legacy xhigh selections stay sco
 })
 test('Claude budget versus adaptive, invalid requests blocked', () => {
   const q = request('api.anthropic.com', 'claude-haiku-4-5', 'on', 'anthropic')
-  assert.deepEqual(checkedThinking(q), { thinking: { type: 'enabled', budget_tokens: 8192 } })
+  assert.deepEqual(checkedThinking(q), { thinking: { type: 'enabled', budget_tokens: 8192, display: 'summarized' } })
   assert.equal(q.maxOutputTokens, 64000)
   for (const n of [0, 1023, q.maxOutputTokens, q.maxOutputTokens + 1])
     assert.throws(() => checkedThinking({ ...q, thinkingBudget: n }))
   assert.deepEqual(
     checkedThinking(request('api.anthropic.com', 'claude-sonnet-4-6', 'medium', 'anthropic')),
-    { thinking: { type: 'adaptive' }, output_config: { effort: 'medium' } }
+    { thinking: { type: 'adaptive', display: 'summarized' }, output_config: { effort: 'medium' } }
   )
   assert.deepEqual(
     checkedThinking(request('api.anthropic.com', 'claude-sonnet-4-6', 'auto', 'anthropic')),
-    {}
+    { thinking: { type: 'adaptive', display: 'summarized' } }
   )
 })
 test('DeepSeek toggles and efforts, Kimi, GLM, Qwen, MiniMax, Gemini native formats', () => {
@@ -976,12 +976,14 @@ test('local catalog, streams and both image endpoints send the matching revision
     globalThis.fetch = orig
   })
   const calls: string[] = []
+  const protocols: string[] = []
   const baseUrl = '/_hm/work_profile/v1'
   const revision = 'local-fixture'
   globalThis.fetch = async (url, init) => {
     const path = String(url).slice(baseUrl.length)
     calls.push(path)
     const h = new Headers(init?.headers)
+    protocols.push(h.get('x-chat-protocol') ?? '')
     assert.ok(String(url).startsWith(baseUrl + '/'))
     assert.equal(h.get('x-profile-revision'), revision)
     assert.equal(h.get('x-haohanyh'), '1')
@@ -1019,4 +1021,5 @@ test('local catalog, streams and both image endpoints send the matching revision
     '/images/generations',
     '/images/edits',
   ])
+  assert.deepEqual(protocols, ['', 'openai', 'responses', 'anthropic', '', ''])
 })

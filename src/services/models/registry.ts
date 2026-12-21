@@ -255,6 +255,13 @@ const records: RecordEntry[] = [
     cap: { ...adaptive, reasoningEffortValues: [...standard, 'max'] },
   },
   {
+    ...anthropic,
+    ids: ['claude-opus-4-7', 'claude-opus-4-8'],
+    context: 1000000,
+    output: 128000,
+    cap: adaptive,
+  },
+  {
     host: /^api\.deepseek\.com$/,
     protocols: ['openai', 'responses'],
     ids: ['deepseek-flash', 'deepseek-v4-pro'],
@@ -269,6 +276,12 @@ const records: RecordEntry[] = [
   {
     host: /^api\.moonshot\.(ai|cn)$/,
     protocols: ['openai'],
+    ids: ['kimi-k2.5'],
+    cap: toggle,
+  },
+  {
+    host: /^api\.moonshot\.(ai|cn)$/,
+    protocols: ['openai'],
     ids: ['kimi-k3.1-pro', 'kimi-k3'],
     context: 1000000,
     cap: { ...vision, preserveReasoning: true, ...effort(['low', 'high', 'max']) },
@@ -276,7 +289,7 @@ const records: RecordEntry[] = [
   {
     host: /^api\.z\.ai$/,
     protocols: ['openai'],
-    ids: ['glm-4.7', 'glm-5', 'glm-5.1'],
+    ids: ['glm-4.6', 'glm-4.7', 'glm-5', 'glm-5.1'],
     cap: toggle,
   },
   {
@@ -300,7 +313,7 @@ const records: RecordEntry[] = [
   {
     host: /^dashscope(-intl)?\.aliyuncs\.com$/,
     protocols: ['openai'],
-    ids: ['qwen3-32b', 'qwen3-235b-a22b', 'qwen4-max'],
+    ids: ['qwen3-8b', 'qwen3-14b', 'qwen3-32b', 'qwen3-30b-a3b', 'qwen3-235b-a22b', 'qwen4-max'],
     cap: { supportsThinking: true, thinkingProtocol: 'qwen-toggle' },
   },
   {
@@ -318,24 +331,23 @@ const records: RecordEntry[] = [
   },
 ]
 
-// 部分兼容目录只返回别名。只推荐已知路由的推理档位，不继承原生模型的其他能力。
-// Default 保留网关默认行为，只有用户显式选档才会发送对应字段。
+// 仅推荐同协议、已登记型号的推理选项，不继承原生模型的其他能力。
 export function suggestedReasoning(
   id: string,
   baseUrl: string,
   protocol: ChatProtocol
 ): Caps | undefined {
   const managed = baseUrl.startsWith('/_hm/')
-  if (protocol !== 'openai' || (!managed && baseUrl !== 'https://api.deepseek.com/v1')) {
+  if (!managed && baseUrl !== 'https://api.deepseek.com/v1') {
     return
   }
-  const key = managed ? id.toLowerCase().replace(/-n$/, '') : id.toLowerCase()
-  if (/^deepseek-v4\.1-flash(?:-1017|-1214)?$/.test(key)) {
+  const key = managed ? id.toLowerCase().replace(/^.*\//, '').replace(/-n$/, '') : id.toLowerCase()
+  if (protocol === 'openai' && /^deepseek-v4\.1-flash(?:-1017|-1214)?$/.test(key)) {
     return deepseekEffort
   }
   const native =
     managed && records.find((r) => r.protocols.includes(protocol) && r.ids.includes(key))?.cap
-  if (native && native.reasoningEffortValues) {
+  if (native && native.thinkingProtocol) {
     const { thinkingProtocol, reasoningEffortValues, reasoningEffortMap } = native
     return { thinkingProtocol, reasoningEffortValues, reasoningEffortMap }
   }

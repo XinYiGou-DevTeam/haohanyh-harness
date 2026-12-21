@@ -2,7 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { toSessionSummary, type Session, type SessionSummary } from './types.js'
 
 /** IndexedDB 存储结构版本；新增或调整存储、索引时递增。 */
-const DB_VERSION = 11
+const DB_VERSION = 12
 
 /** 文件原件按附件的本地 id 存储，所有引用同一 id 的消息共用一份；用于缩略图、打开查看，以及没有 serverId 时补传。 */
 export type StoredFile = {
@@ -14,6 +14,8 @@ export type StoredFile = {
 type StoredSessionSummary = SessionSummary & { fileIds: string[] }
 
 interface ChatDB extends DBSchema {
+  /** 目录句柄只能由浏览器结构化克隆，不参与历史替换或导出。 */
+  workspace: { key: string; value: FileSystemDirectoryHandle }
   /** 当前使用的会话，界面读写都在这里 */
   sessions: { key: string; value: Session }
   sessionSummaries: {
@@ -56,6 +58,9 @@ const abortTransaction = (tx: { abort(): void }) => {
 const getDB = () =>
   (dbPromise ??= openDB<ChatDB>('chat-demo', DB_VERSION, {
     upgrade(db, _oldVersion, _newVersion, tx) {
+      if (!db.objectStoreNames.contains('workspace')) {
+        db.createObjectStore('workspace')
+      }
       // 初始化当前格式需要的存储与索引，不迁移旧消息。
       for (const name of ['sessions', 'files', 'sessionsStaging', 'filesStaging'] as const) {
         if (!db.objectStoreNames.contains(name)) {
@@ -74,6 +79,17 @@ const getDB = () =>
     dbPromise = null
     throw error
   }))
+
+export const loadWorkspace = async () => (await getDB()).get('workspace', 'root')
+
+export const saveWorkspace = async (root?: FileSystemDirectoryHandle) => {
+  const db = await getDB()
+  if (root) {
+    await db.put('workspace', root, 'root')
+  } else {
+    await db.delete('workspace', 'root')
+  }
+}
 
 export const loadSessionSummaries = async (): Promise<SessionSummary[]> =>
   (await (await getDB()).getAll('sessionSummaries')).map(toSessionSummary)

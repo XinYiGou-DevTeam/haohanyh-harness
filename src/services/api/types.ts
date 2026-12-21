@@ -114,13 +114,36 @@ export type WebFetchToolResultBlock = {
   signature?: string
 }
 
+/** Display-only events for tools hosted by the provider. No arguments or executable payloads. */
+export type ProviderActivity = {
+  type: 'provider_activity'
+  id: string
+  name: 'web_search' | 'web_fetch' | 'file_search' | 'code_execution' | 'image_generation'
+  status: 'wip' | 'done' | 'failed'
+}
+
 export type ServerToolBlock =
+  | ProviderActivity
   | ServerToolUseBlock
   | WebSearchToolResultBlock
   | WebFetchToolResultBlock
 
-/** 用于识别客户端工具调用的内容块类型 */
-export type ToolUseBlock = { type: 'tool_use'; id: string; name: string; input: unknown }
+export type ToolDefinition = {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+export type ToolUseBlock = {
+  type: 'tool_use'
+  id: string
+  name: string
+  input: unknown
+  /** Gemini 返回的原始签名，仅向该协议回传。 */
+  thoughtSignature?: string
+}
+
+export type ToolResultBlock = { type: 'tool_result'; tool_use_id: string; content: string }
 
 // ---------- 请求 ----------
 
@@ -148,6 +171,7 @@ export type WebSearchToolResultBlockParam = WebSearchToolResultBlock
 export type WebFetchToolResultBlockParam = WebFetchToolResultBlock
 
 export type AssistantBlockParam =
+  | ToolUseBlock
   | TextBlockParam
   | ThinkingBlock
   | ServerToolUseBlockParam
@@ -158,7 +182,7 @@ export type AssistantBlockParam =
 export type MessageParam =
   /** Chat Engine 扩展角色，位于对应 user 前；需服务端支持 latest_reminder。 */
   | { role: 'latest_reminder'; content: string }
-  | { role: 'user'; content: string | (FileBlockParam | TextBlockParam)[] }
+  | { role: 'user'; content: string | (FileBlockParam | TextBlockParam | ToolResultBlock)[] }
   | { role: 'assistant'; content: AssistantBlockParam[] }
 
 /** 开启联网搜索与边想边搜 */
@@ -178,9 +202,13 @@ export type CreateMessageRequest = {
   max_tokens?: number
   system: string
   messages: MessageParam[]
-  thinking?: { type: 'enabled' | 'disabled' | 'adaptive'; budget_tokens?: number }
+  thinking?: { type: 'enabled' | 'disabled' | 'adaptive'; budget_tokens?: number; display?: 'summarized' }
   output_config?: { effort: string }
-  tools?: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
+  tools?: (
+    | DeepseekWebSearchTool
+    | DeepseekReadUrlTool
+    | { name: string; description: string; input_schema: ToolDefinition['inputSchema'] }
+  )[]
   safety_check?: { level: 'high' }
   title?: { enabled: boolean }
 }

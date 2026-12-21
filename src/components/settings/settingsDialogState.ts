@@ -11,13 +11,17 @@ export const useSettingsDialog = create(() => ({
   open: false,
   unlockOpen: false,
   section: 'general' as SettingsSection,
+  modelDetail: undefined as { id: string; model: string } | undefined,
 }))
 
 export const openKeyDialog = () => useSettingsDialog.setState({ unlockOpen: true })
 export const closeKeyDialog = () => useSettingsDialog.setState({ unlockOpen: false })
 
 export const openSettings = (section: SettingsSection) =>
-  useSettingsDialog.setState({ open: true, section })
+  useSettingsDialog.setState({ open: true, section, modelDetail: undefined })
+
+export const openModelDetail = (id: string, model: string) =>
+  useSettingsDialog.setState({ open: true, section: 'models', modelDetail: { id, model } })
 
 export const closeSettings = () => useSettingsDialog.setState({ open: false })
 

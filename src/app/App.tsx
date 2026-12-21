@@ -22,6 +22,7 @@ import { showToast } from '../components/base/toastState.js'
 import { onUploadNotice } from '../services/attachments.js'
 import { Button } from '../components/base/Button.js'
 import { closeMobileSider } from '../components/sider/mobileSiderState.js'
+import { checkWorkspace, restoreWorkspace } from '../services/workspace/store.js'
 import { initImageAssets } from '../services/images/store.js'
 import { Sider } from '../components/sider/Sider.js'
 import { SessionActivityProvider } from '../components/sider/SessionActivity.js'
@@ -89,8 +90,12 @@ export const App = () => {
   useEffect(() => {
     void Promise.all([
       initConnections(),
+      restoreWorkspace().catch(() => showToast(translate('workspaceStorageError'))),
       initImageAssets().catch(() => showToast(translate('uiImageHistoryReadFailed'))),
     ]).then(initChat)
+    const check = () => void checkWorkspace()
+    window.addEventListener('focus', check)
+    return () => window.removeEventListener('focus', check)
   }, [])
 
   return (

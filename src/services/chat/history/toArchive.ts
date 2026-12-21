@@ -149,6 +149,7 @@ const assistantFragments = (message: AssistantMessage): Fragment[] => {
               {
                 type: 'THINK',
                 content: block.thinking,
+                ...(block.summary ? { local_summary: true } : {}),
                 elapsed_secs:
                   block.elapsedSeconds ??
                   (block.startedAt === undefined || block.endedAt === undefined

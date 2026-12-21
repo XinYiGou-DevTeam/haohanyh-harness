@@ -24,6 +24,22 @@ const readBlock = (value: unknown): OutputBlockStart | null => {
   if (!isRecord(value)) {
     return null
   }
+  if (!value.kind && (value.type === 'web_search_tool_result' || value.type === 'web_fetch_tool_result' ||
+      value.type === 'code_execution_tool_result' || value.type === 'bash_code_execution_tool_result' ||
+      value.type === 'text_editor_code_execution_tool_result')) {
+    if (!isString(value.tool_use_id) || !value.tool_use_id ||
+        (!Array.isArray(value.content) && !isRecord(value.content))) {
+      return null
+    }
+    const items = Array.isArray(value.content) ? value.content : [value.content]
+    const failed = items.some((entry) => isRecord(entry) && isString(entry.type) && entry.type.endsWith('_error'))
+    return {
+      type: 'provider_activity', id: value.tool_use_id,
+      name: value.type === 'web_search_tool_result' ? 'web_search' :
+        value.type === 'web_fetch_tool_result' ? 'web_fetch' : 'code_execution',
+      status: failed ? 'failed' : 'done',
+    }
+  }
   switch (value.type) {
     case 'text':
       if (!isString(value.text)) {
@@ -40,14 +56,22 @@ const readBlock = (value: unknown): OutputBlockStart | null => {
             }),
       }
     case 'thinking':
-      if (!isString(value.thinking)) {
+      if (!isOptionalString(value.thinking)) {
         return null
       }
       return {
         ...value,
+        thinking: value.thinking ?? '',
         signature: isOptionalString(value.signature) ? value.signature : undefined,
       } as OutputBlockStart
     case 'server_tool_use': {
+      if (isString(value.id) && value.id && (value.name === 'bash_code_execution' || value.name === 'text_editor_code_execution')) {
+        return { type: 'provider_activity', id: value.id, name: 'code_execution', status: 'wip' }
+      }
+      if (isString(value.id) && value.id &&
+          (value.name === 'web_search' || value.name === 'web_fetch' || value.name === 'code_execution')) {
+        return { type: 'provider_activity', id: value.id, name: value.name, status: 'wip' }
+      }
       const input = value.input
       if (
         !isString(value.id) ||
@@ -139,8 +163,9 @@ const readBlock = (value: unknown): OutputBlockStart | null => {
       } as OutputBlockStart
     }
     case 'tool_use':
-      // 不展示客户端工具内容；交给回复归并层关闭这条回复的续写能力。
-      break
+      return isString(value.id) && value.id && isString(value.name) && value.name && isRecord(value.input)
+        ? { type: 'tool_use', id: value.id, name: value.name, input: value.input }
+        : null
     default:
       return null
   }
@@ -152,6 +177,8 @@ const readDelta = (value: unknown): ContentBlockDelta | null => {
     return null
   }
   switch (value.type) {
+    case 'input_json_delta':
+      return isString(value.partial_json) ? (value as ContentBlockDelta) : null
     case 'text_delta':
       return isString(value.text) ? (value as ContentBlockDelta) : null
     case 'thinking_delta':

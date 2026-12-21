@@ -12,6 +12,8 @@ import type {
   Message,
   ReplyBlock,
   ReplyStatus,
+  ToolCallPart,
+  ToolResultPart,
   UserMessage,
 } from './types.js'
 
@@ -42,12 +44,25 @@ const toReplyBlock = (block: OutputBlockStart, now: number): ReplyBlock | null =
         signature: block.signature,
         startedAt: now,
       }
+    case 'tool_use':
+      return block
+    case 'provider_activity':
     case 'server_tool_use':
     case 'web_search_tool_result':
     case 'web_fetch_tool_result':
       return block
     default:
       return null
+  }
+}
+
+export function parseFunctionCall(call: { id?: string; name?: string; arguments?: string; thoughtSignature?: string }): ToolCallPart {
+  const {id = '', name = '', thoughtSignature} = call
+  const block = { type: 'tool_use' as const, id, name, ...(thoughtSignature ? { thoughtSignature } : {}) }
+  try {
+    return { ...block, input: JSON.parse(call.arguments ?? '') }
+  } catch {
+    return { ...block, input: null, partialJson: call.arguments ?? '' }
   }
 }
 
@@ -82,10 +97,18 @@ export const applyEvent = (
       return { ...next, usage: event.message.usage ?? next.usage }
     case 'content_block_start': {
       blockIndexes.delete(event.index)
+      if (event.content_block.type === 'thinking' && reply.thinkingLevel === 'none') {
+        return next
+      }
       const block = toReplyBlock(event.content_block, now)
+      if (block?.type === 'thinking' && /(?:^|\/)claude-/i.test(reply.model ?? '')) {
+        block.summary = true
+      }
       if (!block) {
-        // 客户端工具内容不保存；未完成的工具往返也不能作为续写前缀。
-        return event.content_block.type === 'tool_use' ? { ...next, prefix: false } : next
+        return next
+      }
+      if (block.type === 'provider_activity') {
+        return applyProviderActivity(next, block, now)
       }
       blockIndexes.set(event.index, next.blocks.length)
       return { ...next, blocks: [...next.blocks, block] }
@@ -97,6 +120,9 @@ export const applyEvent = (
       }
       const { delta } = event
       return updateBlock(next, index, (block) => {
+        if (block.type === 'tool_use' && delta.type === 'input_json_delta') {
+          return { ...block, partialJson: (block.partialJson ?? '') + delta.partial_json }
+        }
         if (block.type === 'text' && delta.type === 'text_delta') {
           return { ...block, text: block.text + delta.text }
         }
@@ -118,6 +144,10 @@ export const applyEvent = (
         return next
       }
       blockIndexes.delete(event.index)
+      const call = next.blocks[index]
+      if (call?.type === 'tool_use' && call.partialJson !== undefined) {
+        return updateBlock(next, index, () => parseFunctionCall({ ...call, arguments: call.partialJson }))
+      }
       return updateBlock(next, index, (block) =>
         block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
           ? { ...block, endedAt: now }
@@ -134,6 +164,26 @@ export const applyEvent = (
     default:
       return next
   }
+}
+
+export function applyProviderActivity(
+  reply: AssistantMessage,
+  activity: import('../api/types.js').ProviderActivity,
+  now: number
+): AssistantMessage {
+  const index = reply.blocks.findIndex(block => block.type === 'provider_activity' && block.id === activity.id)
+  if (index >= 0) {
+    return updateBlock(reply, index, () => activity)
+  }
+  const blocks = [...reply.blocks]
+  const last = blocks.at(-1)
+  if (last?.type === 'thinking' && last.endedAt === undefined) {
+    blocks[blocks.length - 1] = { ...last, endedAt: now }
+  }
+  // Grounding metadata and completed tool snapshots can follow the final text.
+  const position = activity.status !== 'wip' && last?.type === 'text' ? blocks.length - 1 : blocks.length
+  blocks.splice(position, 0, activity)
+  return { ...reply, blocks }
 }
 
 /**
@@ -165,7 +215,7 @@ export const getReplyText = (reply: AssistantMessage) =>
 
 /**
  * 只有正常达到输出上限或被停止的回复可续写，报错回复不能续写。
- * 末条限制由调用方判断，拒绝和客户端工具调用不能续写。
+ * 末条限制由调用方判断，拒绝不能续写。未完成的调用由请求转换过滤。
  * 本轮含服务端工具调用或结果（含 READ_LINK 和孤立结果块）的回复不能续写。
  * 服务端模板提示不能作为续写前缀。
  */
@@ -176,6 +226,7 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
     reply.stopReason === 'tool_use' ||
     reply.blocks.some(
       (block) =>
+        block.type === 'tool_use' ||
         block.type === 'server_tool_use' ||
         block.type === 'web_search_tool_result' ||
         block.type === 'web_fetch_tool_result' ||
@@ -196,9 +247,10 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
 const isUsableReply = (message: Message): message is AssistantMessage =>
   message.role === 'assistant' &&
   (message.status === 'done' || message.status === 'stopped') &&
+  message.blocks.filter((call) => call.type === 'tool_use').every((call) => message.blocks.some((block) => block.type === 'tool_result' && block.tool_use_id === call.id)) &&
   message.stopReason !== 'refusal' &&
   !message.blocks.some((block) => block.type === 'text' && block.isTemplate) &&
-  getReplyText(message) !== ''
+  (getReplyText(message) !== '' || message.blocks.some((block) => block.type === 'tool_result'))
 
 /** 有文件时用内容块数组：先文件后文本，文件按 Files API 的 file_id 引用 */
 const toUserParam = ({ content, files }: UserMessage): MessageParam => {
@@ -216,13 +268,14 @@ const toUserParam = ({ content, files }: UserMessage): MessageParam => {
  * - 默认省略历史思考；明确要求保留的同模型历史与续写可携带非空白思考；
  * - 文本块去掉 citations（服务端忽略）。相邻文本直接拼接，被思考或工具隔开的文本用空行连接；
  *   省略历史思考后仍保留其前后正文的空行；
- * - 工具调用和结果只保留 kind 为 read_link 的块，其他历史工具块不回传；
+ * - 服务端工具只保留 kind 为 read_link 的块，客户端工具由外层按轮次配对；
  * - 阅读链接结果原样回传，保留 signature：服务端解密后将页面拼回该轮提问末尾；
  */
 const toAssistantParam = (
   { blocks }: AssistantMessage,
   prefix = false,
-  thinking = false
+  thinking = false,
+  gemini = false
 ): Extract<MessageParam, { role: 'assistant' }> => {
   const content: AssistantBlockParam[] = []
   // 成功阅读的网页靠签名恢复正文；缺少有效签名时，调用与结果都不回传。
@@ -257,10 +310,17 @@ const toAssistantParam = (
       continue
     }
     text = null
-    if (prefix && thinking && block.type === 'thinking') {
+    if (prefix && thinking && block.type === 'thinking' && (!block.summary || (block.signature && blocks.some(b => b.type === 'tool_use')))) {
       // 仅保留调用方明确请求的推理内容。
       const { type, thinking, signature } = block
       content.push({ type, thinking, signature: signature ?? '' })
+    } else if (
+      block.type === 'tool_use' &&
+      !block.partialJson &&
+      block.input &&
+      typeof block.input === 'object'
+    ) {
+      content.push({ type: 'tool_use', id: block.id, name: block.name, input: block.input, ...(gemini && block.thoughtSignature ? { thoughtSignature: block.thoughtSignature } : {}) })
     } else if (
       block.type === 'server_tool_use' &&
       block.kind === 'read_link' &&
@@ -295,6 +355,51 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
   return rounds
 }
 
+/** 每轮以连续的结果块为界。仅回传本轮能配对的调用，过滤停止时的残缺参数和孤立结果。 */
+function appendToolBlocks(
+  output: MessageParam[], reply: AssistantMessage, prefix: boolean, thinking: boolean,
+  includeTools: boolean, gemini: boolean
+) {
+  const blocks = includeTools ? reply.blocks : reply.blocks.filter((block) => block.type !== 'tool_use' && block.type !== 'tool_result')
+  let index = 0
+  while (index < blocks.length) {
+    const pending: ReplyBlock[] = []
+    while (index < blocks.length && blocks[index].type !== 'tool_result') {
+      pending.push(blocks[index++])
+    }
+    const results = new Map<string, ToolResultPart>()
+    while (index < blocks.length && blocks[index].type === 'tool_result') {
+      const result = blocks[index++]
+      if (result.type === 'tool_result') {
+        results.set(result.tool_use_id, result)
+      }
+    }
+    const assistant = toAssistantParam({ ...reply, blocks: pending }, prefix, thinking, gemini)
+    const matched: import('../api/types.js').ToolResultBlock[] = []
+    assistant.content = assistant.content.filter((block) => {
+      if (block.type !== 'tool_use') {
+        return true
+      }
+      const result = results.get(block.id)
+      if (!result) {
+        return false
+      }
+      results.delete(block.id)
+      matched.push({ type: 'tool_result', tool_use_id: block.id, content: result.content })
+      return true
+    })
+    const hasContent = assistant.content.some((block) =>
+      block.type === 'text' ? !!block.text.trim() : block.type === 'thinking' && !!block.thinking.trim()
+    )
+    if (matched.length || hasContent) {
+      output.push(assistant)
+    }
+    if (matched.length) {
+      output.push({ role: 'user', content: matched })
+    }
+  }
+}
+
 /**
  * 把会话转成请求的 messages：只保留「提问 + 有回答的回复」成对的轮次，最后接上本轮提问。
  * 失败或没有回答的轮次不进上下文。续写时末尾再带上本轮 assistant。
@@ -305,7 +410,9 @@ export const toRequestMessages = (
   prefix?: AssistantMessage,
   thinking = prefix?.thinking ?? false,
   latestReminder?: string,
-  preserveReasoning?: (reply: AssistantMessage) => boolean
+  preserveReasoning?: (reply: AssistantMessage) => boolean,
+  includeTools = true,
+  protocol?: AssistantMessage['protocol']
 ): MessageParam[] => {
   const messages: MessageParam[] = []
   let previousReminder: string | undefined
@@ -323,22 +430,13 @@ export const toRequestMessages = (
     }
     appendReminder(reply.latestReminder)
     const preserve = preserveReasoning?.(reply) === true
-    messages.push(toUserParam(user), toAssistantParam(reply, preserve, preserve))
+    messages.push(toUserParam(user))
+    appendToolBlocks(messages, reply, preserve, preserve, includeTools, protocol === 'gemini')
   }
   appendReminder(latestReminder)
   messages.push(toUserParam(question))
   if (prefix?.prefix) {
-    const assistant = toAssistantParam(prefix, true, thinking)
-    // 没有非空白正文或有效思考时直接重发原问题，避免服务端拒绝空 Prefill。
-    if (
-      assistant.content.some(
-        (block) =>
-          (block.type === 'text' && block.text.trim()) ||
-          (block.type === 'thinking' && block.thinking.trim())
-      )
-    ) {
-      messages.push(assistant)
-    }
+    appendToolBlocks(messages, prefix, true, thinking, includeTools, protocol === 'gemini')
   }
   return messages
 }

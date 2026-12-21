@@ -44,6 +44,15 @@ declare module '@lobehub/icons/es/*/components/BrandColor' {
 declare const __API_ORIGIN__: string
 declare const __LOCAL_GATEWAY__: boolean
 
+interface Window {
+  showDirectoryPicker?: (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>
+}
+interface FileSystemDirectoryHandle {
+  queryPermission(options: { mode: 'readwrite' }): Promise<PermissionState>
+  requestPermission(options: { mode: 'readwrite' }): Promise<PermissionState>
+  values(): AsyncIterableIterator<FileSystemDirectoryHandle | FileSystemFileHandle>
+}
+
 /** Prism 语言包通过副作用注册到全局 Prism */
 declare module 'prismjs/components/*' {}
 

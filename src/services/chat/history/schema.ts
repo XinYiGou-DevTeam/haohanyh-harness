@@ -113,6 +113,7 @@ const readFragment: Read<Fragment> = (value) => {
       return {
         type,
         content: string(item.content),
+        ...(item.local_summary === true ? { local_summary: true } : {}),
         elapsed_secs: nullable(number)(item.elapsed_secs),
       }
     case 'TIP':
