@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ChatRequest, ChatDelta } from '../src/services/api/openai.ts'
+import type { MessageBlockState } from '../src/services/chat/reply.ts'
 import type { AssistantMessage, UserMessage } from '../src/services/chat/types.ts'
 import type { Connection } from '../src/services/settings.ts'
 
@@ -12,8 +13,9 @@ Object.assign(globalThis, {
 const { streamChat, buildChatCompletionBody } = await import('../src/services/api/openai.ts')
 const { alternateBody } = await import('../src/services/api/alternate.ts')
 const { readMessageEvent } = await import('../src/services/api/parseEvent.ts')
-const { applyEvent, toRequestMessages, applyProviderActivity } =
+const { applyEvent, toRequestMessages, applyProviderActivity, settleReply } =
   await import('../src/services/chat/reply.ts')
+const { ResponseBlocks } = await import('../src/services/chat/responseBlocks.ts')
 const { buildReplyView } = await import('../src/services/chat/view.ts')
 const { replyText } = await import('../src/services/chat/presentation.ts')
 const { checkedThinking, requestSummary } = await import('../src/services/models/reasoning.ts')
@@ -257,6 +259,57 @@ test('MiniMax tags can cross every chunk boundary and examples in the answer are
   }
 })
 
+test('Chat mirrors across tags, fields and structured parts keep only the new text', async () => {
+  for (const deltas of [
+    [{ content: '<think>核对</think>' }, { reasoning_content: '核' }, { reasoning_content: '对资料' }],
+    [{ reasoning_content: '核对' }, { content: '<think>核对资料</think>' }],
+    [{ reasoning: '核对' }, { thinking: '核对' }, { reasoning_details: [{ type: 'text', text: '核对资料' }] }],
+    [{ reasoning_content: '核对资料' }, { content: [{ type: 'thinking', thinking: '核对资料' }] }],
+  ]) {
+    const result = await chat('MiniMax-M2.5', [...deltas, { content: '正文' }])
+    assert.equal(result.reasoning, '核对资料')
+    assert.equal(result.answer, '正文')
+  }
+  const words = await chat('qwen3', [
+    { reasoning_content: '看' }, { reasoning_content: '看' },
+    { reasoning: '下一步' }, { content: '哈' }, { content: '哈' },
+  ])
+  assert.equal(words.reasoning, '看看下一步')
+  assert.equal(words.answer, '哈哈')
+  const distinct = await chat('alias', [{ reasoning_content: '检查完毕', reasoning_details: [
+    { type: 'reasoning.text', text: '第一条独立要点' },
+    { type: 'reasoning.text', text: '第二条独立要点' },
+  ] }])
+  assert.equal(distinct.reasoning, '检查完毕第一条独立要点第二条独立要点')
+})
+
+test('structured Chat and Gemini summaries arriving after text stay before the answer', async () => {
+  const results = [
+    await chat('glm-4.7', [{ content: [{ type: 'text', text: '正文' }, { type: 'thinking', thinking: '摘要' }] }]),
+    await stream([{ candidates: [{ content: { parts: [{ text: '正文' }, { thought: true, text: '摘要' }] }, finishReason: 'STOP' }] }], { protocol: 'gemini', model: 'gemini-2.5-pro' }),
+  ]
+  for (const result of results) {
+    assert.equal(result.chunks.find((chunk) => chunk.reasoning)?.beforeAnswer, true)
+  }
+})
+
+test('structured reasoning keeps its original order and repeated words across fields', async () => {
+  const mixed = await chat('openrouter', [{ reasoning_details: [
+    { type: 'reasoning.summary', summary: '先' },
+    { type: 'reasoning.text', text: '看' },
+    { type: 'reasoning.text', text: '看' },
+    { type: 'reasoning.summary', summary: '再核对' },
+  ] }])
+  assert.equal(mixed.reasoning, '先看看再核对')
+  const aliases = await chat('kimi-k3', [
+    { reasoning_content: '先' },
+    { reasoning_content: '看', reasoning: '看' },
+    { reasoning: '看' },
+    { reasoning_details: [{ type: 'reasoning.text', text: '先看看再核对' }] },
+  ])
+  assert.equal(aliases.reasoning, '先看看再核对')
+})
+
 const thought = {
   type: 'reasoning',
   id: 'r',
@@ -268,6 +321,146 @@ const thought = {
 }
 const answer = { type: 'message', id: 'm', content: [{ type: 'output_text', text: '正文' }] }
 const completed = { type: 'response.completed', response: { output: [thought, answer] } }
+test('Responses keeps the same item when ID and index arrive on different events', async () => {
+  const result = await stream([
+    { type: 'response.reasoning_summary_text.delta', delta: '摘' },
+    { type: 'response.reasoning_summary_text.done', item_id: 'r', text: '摘要1' },
+    { type: 'response.output_item.done', output_index: 0, item: thought },
+    { type: 'response.output_text.delta', delta: '正' },
+    { type: 'response.output_text.done', output_index: 1, text: '正文' },
+    completed,
+  ])
+  assert.equal(result.reasoning, '摘要1\n\n摘要2')
+  assert.equal(result.answer, '正文')
+})
+
+test('Responses final output order reconciles multiple anonymous items without duplicating snapshots', async () => {
+  const first = { type: 'message', id: 'first', content: [{ type: 'output_text', text: '第一段回答' }] }
+  const second = { type: 'message', id: 'second', content: [{ type: 'output_text', text: '第二段回答' }] }
+  const result = await stream([
+    { type: 'response.output_text.delta', output_index: 0, delta: '第一段' },
+    { type: 'response.output_text.delta', output_index: 1, delta: '第二段' },
+    { type: 'response.completed', response: { output: [first, second] } },
+  ])
+  const view = buildReplyView(responseReply(result.chunks), false)
+  assert.equal(view.answer?.text, '第一段回答第二段回答')
+  assert.deepEqual(view.steps, [])
+})
+
+test('a final summary can shift anonymous output indexes without duplicating messages', async () => {
+  const second = { ...answer, id: 'm2', content: [{ type: 'output_text', text: '后段' }] }
+  const result = await stream([
+    { type: 'response.output_text.delta', output_index: 0, delta: '正' },
+    { type: 'response.output_text.delta', output_index: 1, delta: '后段' },
+    { type: 'response.completed', response: { output: [thought, answer, second] } },
+  ])
+  const view = buildReplyView(responseReply(result.chunks), false)
+  assert.equal(view.answer?.text, '正文后段')
+  assert.deepEqual(view.steps.map(step => step.type), ['thinking'])
+  const repeated = await stream([
+    { type: 'response.output_text.delta', output_index: 0, delta: '正文' },
+    { type: 'response.completed', response: { output: [thought, answer, { ...answer, id: 'm2' }] } },
+  ])
+  assert.equal(buildReplyView(responseReply(repeated.chunks), false).answer?.text, '正文正文')
+  const inserted = await stream([
+    { type: 'response.output_text.delta', output_index: 0, delta: '后段' },
+    { type: 'response.completed', response: { output: [answer, second] } },
+  ])
+  assert.equal(buildReplyView(responseReply(inserted.chunks), false).answer?.text, '正文后段')
+})
+
+function responseReply(chunks: ChatDelta[], initial = reply) {
+  const blocks = new ResponseBlocks(initial.blocks.length)
+  let message = initial
+  for (const chunk of chunks) {
+    if (chunk.position) message = blocks.apply(message, chunk, 1)
+  }
+  return settleReply(message, 'done', 2)
+}
+
+test('Responses reorders late IDs, parts and search without moving a previous tool round', async () => {
+  const first = { type: 'message', id: 'first', content: [
+    { type: 'output_text', text: '正文' }, { type: 'output_text', text: '前段' },
+  ] }
+  const second = { type: 'message', id: 'second', content: [{ type: 'output_text', text: '后段' }] }
+  const search = { type: 'web_search_call', id: 's', status: 'completed' }
+  const result = await stream([
+    { type: 'response.output_text.delta', item_id: 'second', delta: '后段' },
+    { type: 'response.output_text.delta', item_id: 'first', content_index: 1, delta: '前' },
+    { type: 'response.reasoning_summary_text.delta', item_id: 'r', summary_index: 1, delta: '摘要2' },
+    { type: 'response.output_text.delta', item_id: 'first', content_index: 0, delta: '正' },
+    { type: 'response.web_search_call.in_progress', item_id: 's', output_index: 1 },
+    { type: 'response.reasoning_summary_text.delta', item_id: 'r', summary_index: 0, delta: '摘要1' },
+    { type: 'response.completed', response: { output: [thought, search, first, second] } },
+  ])
+  const prefix: AssistantMessage['blocks'] = [
+    { type: 'text', text: '前言' },
+    { type: 'tool_use', id: 'tool', name: 'read_file', input: {} },
+    { type: 'tool_result', tool_use_id: 'tool', status: 'done', content: 'ok' },
+  ]
+  const message = responseReply(result.chunks, { ...reply, blocks: prefix })
+  assert.deepEqual(message.blocks.slice(0, prefix.length), prefix)
+  const view = buildReplyView(message, false)
+  assert.deepEqual(view.steps.map(step => step.type), ['text', 'file', 'thinking', 'activity'])
+  const step = view.steps[2]
+  assert.ok(step.type === 'thinking')
+  assert.equal(step.blocks.map(block => block.thinking).join(''), '摘要1\n\n摘要2')
+  assert.equal(view.answer?.text, '正文前段后段')
+  assert.equal(replyText(view), '前言\n\n正文前段后段')
+})
+
+test('unindexed late summaries precede the answer even without a completed output array', async () => {
+  const result = await stream([
+    { type: 'response.output_text.delta', delta: '正文' },
+    { type: 'response.reasoning_summary_text.delta', delta: '摘要' },
+    { type: 'response.completed' },
+  ])
+  const view = buildReplyView(responseReply(result.chunks), false)
+  assert.equal(view.answer?.text, '正文')
+  assert.deepEqual(view.steps.map(step => step.type), ['thinking'])
+})
+
+test('part indexes order anonymous output and late replay cannot extend a finished part', async () => {
+  const result = await stream([
+    { type: 'response.output_text.delta', item_id: 'm', content_index: 1, delta: '文' },
+    { type: 'response.output_text.delta', item_id: 'm', content_index: 0, delta: '正' },
+    { type: 'response.content_part.done', item_id: 'm', content_index: 0, part: { type: 'output_text', text: '正' } },
+    { type: 'response.output_text.delta', item_id: 'm', content_index: 0, delta: '正' },
+    { type: 'response.reasoning_summary_text.delta', summary_index: 1, delta: '第二步' },
+    { type: 'response.reasoning_summary_text.delta', summary_index: 0, delta: '第一步' },
+    { type: 'response.completed' },
+  ])
+  const view = buildReplyView(responseReply(result.chunks), false)
+  assert.equal(view.answer?.text, '正文')
+  const step = view.steps[0]
+  assert.ok(step.type === 'thinking')
+  assert.equal(step.blocks.map(block => block.thinking).join(''), '第一步\n\n第二步')
+})
+
+test('interleaved reasoning and summary deltas keep separate snapshot offsets per part', async () => {
+  const result = await stream([
+    { type: 'response.reasoning_text.delta', item_id: 'r', delta: '摘' },
+    { type: 'response.reasoning_summary_text.delta', item_id: 'r', delta: '摘要' },
+    { type: 'response.reasoning_text.delta', item_id: 'r', delta: '要1' },
+    { type: 'response.reasoning_summary_text.done', item_id: 'r', text: '摘要1' },
+    completed,
+  ])
+  assert.equal(result.reasoning, '摘要1\n\n摘要2')
+  const step = buildReplyView(responseReply(result.chunks), false).steps[0]
+  assert.ok(step.type === 'thinking' && step.blocks.every(b => b.summary))
+})
+
+test('Responses ignores replayed event IDs and mirrored summary fields but preserves repeated tokens', async () => {
+  const token = { type: 'response.reasoning_text.delta', item_id: 'r', delta: '看', sequence_number: 1 }
+  const result = await stream([
+    token, token, { ...token, sequence_number: 2 },
+    { type: 'response.reasoning_text.done', item_id: 'r', text: '看看' },
+    { type: 'response.reasoning_summary_text.done', item_id: 'r', text: '看看' },
+    { type: 'response.completed', response: { output: [answer] } },
+  ])
+  assert.equal(result.reasoning, '看看')
+  assert.equal(result.chunks.some((chunk) => chunk.summary), true)
+})
 test('Responses SSE event names, part/item/done snapshots, partial suffixes and several summary parts', async () => {
   const result = await stream([
     'event: response.reasoning_summary_text.delta\ndata: {"item_id":"r","output_index":0,"delta":"摘"}',
@@ -416,7 +609,7 @@ test('Claude Messages thinking_delta, signed blocks, web search and answer are s
     index,
     content_block,
   })
-  const indexes = new Map<number, number>()
+  const indexes = new Map<number, MessageBlockState>()
   let message = reply
   for (const input of [
     start(0, { type: 'thinking' }),
@@ -442,6 +635,56 @@ test('Claude Messages thinking_delta, signed blocks, web search and answer are s
   )
   assert.equal(view.steps[0].type === 'thinking' && view.steps[0].blocks[0].summary, true)
   assert.equal(replyText(view), '正文')
+})
+
+test('Claude replays and out-of-order starts keep the original indexes, signature and answer', () => {
+  const indexes = new Map<number, MessageBlockState>()
+  let message = reply
+  const start = { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }
+  const delta = { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '摘要' } }
+  for (const input of [
+    { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '正' } },
+    start, delta, start, delta,
+    { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig' } },
+    { type: 'content_block_stop', index: 0 }, start, delta,
+    { type: 'content_block_start', index: 1, content_block: { type: 'server_tool_use', id: 's', name: 'web_search' } },
+    { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: '文' } },
+  ]) {
+    const event = readMessageEvent(input)
+    assert.ok(event)
+    message = applyEvent(message, event, 1, indexes)
+  }
+  assert.deepEqual(message.blocks.map((block) => block.type), ['thinking', 'provider_activity', 'text'])
+  const first = message.blocks[0]
+  assert.ok(first.type === 'thinking' && first.signature === 'sig' && first.thinking === '摘要')
+  assert.equal(buildReplyView(message, false).answer?.text, '正文')
+})
+
+test('DeepSeek searches stay on their own side of a thought even with replayed starts', () => {
+  const indexes = new Map<number, MessageBlockState>()
+  let message: AssistantMessage = { ...reply, model: 'deepseek-flash' }
+  const search = (id: string, ...queries: string[]) => ({
+    type: 'server_tool_use', name: 'deepseek_web_search', kind: 'search', id,
+    input: { action: 'search', queries },
+  })
+  for (const [index, block] of [
+    [4, { type: 'text', text: '正文' }],
+    [3, search('b', '第二次')],
+    [0, search('a', '第一次')],
+    [0, search('a', '第一次')],
+    [1, search('a2', '第一次', '补充')],
+    [2, { type: 'thinking', thinking: '核对' }],
+  ] as const) {
+    const event = readMessageEvent({ type: 'content_block_start', index, content_block: block })
+    assert.ok(event)
+    message = applyEvent(message, event, 1, indexes)
+  }
+  assert.equal(message.blocks.length, 5)
+  const view = buildReplyView(message, false)
+  assert.deepEqual(view.steps.map(s => s.type === 'search' ? s.queries : s.type), [
+    ['第一次', '补充'], 'thinking', ['第二次'],
+  ])
+  assert.equal(view.answer?.text, '正文')
 })
 
 test('Kimi history preserves opted-in reasoning but never replays a display summary', () => {

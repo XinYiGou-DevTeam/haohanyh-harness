@@ -118,6 +118,8 @@ export type ChatRequest = {
   tools?: ToolDefinition[]
 }
 export type ChatDelta = {
+  /** Stable identity and ordering within this request's Responses output. */
+  position?: { item: number; index?: number; part?: number }
   activity?: import('./types.js').ProviderActivity
   toolCalls?: Array<{ index: number; id?: string; name?: string; arguments?: string; thoughtSignature?: string }>
   text?: string

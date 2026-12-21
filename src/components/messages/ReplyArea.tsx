@@ -256,7 +256,7 @@ const ProcessGroup = ({
     : categories.slice(0, 3).join(' · ')
   const last = group.steps.at(-1)
   const detail =
-    streaming && policy.liveDetail
+    streaming && policy.liveDetail && !disclosure.open
       ? last?.type === 'search'
         ? last.queries.join(' · ')
         : last?.type === 'open'

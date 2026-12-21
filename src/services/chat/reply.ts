@@ -81,15 +81,39 @@ const updateBlock = (
   return { ...reply, blocks }
 }
 
-/**
- * 把一个流式事件合并进回复：只追加可识别的内容块，用本次请求的临时索引映射处理增量。
- * 跳过的块不占位；续写直接追加到已有内容之后，message_delta 更新结束原因与累计用量。
- */
+export type MessageBlockState = {
+  position: number
+  stopped?: boolean
+  replay?: { text: number; signature: number; citations: number; json: number }
+}
+
+// A restarted block can replay an existing prefix with different chunk boundaries.
+// Consume only that prefix. Ordinary deltas, including identical tokens, pass through.
+function replaySuffix(
+  replay: MessageBlockState['replay'],
+  field: 'text' | 'signature' | 'json',
+  existing: string,
+  value: string
+) {
+  if (!replay) {
+    return value
+  }
+  const offset = replay[field]
+  const size = Math.min(existing.length - offset, value.length)
+  if (size > 0 && existing.slice(offset, offset + size) === value.slice(0, size)) {
+    replay[field] += value.length
+    return value.slice(size)
+  }
+  replay[field] = existing.length + value.length
+  return value
+}
+
+/** Track block positions only for this request, including stopped blocks for replay detection. */
 export const applyEvent = (
   reply: AssistantMessage,
   event: MessageStreamEvent,
   now: number,
-  blockIndexes: Map<number, number>
+  blockIndexes: Map<number, MessageBlockState>
 ): AssistantMessage => {
   const next: AssistantMessage =
     reply.status === 'streaming' ? reply : { ...reply, status: 'streaming' }
@@ -97,54 +121,120 @@ export const applyEvent = (
     case 'message_start':
       return { ...next, usage: event.message.usage ?? next.usage }
     case 'content_block_start': {
-      blockIndexes.delete(event.index)
       if (event.content_block.type === 'thinking' && reply.thinkingLevel === 'none') {
         return next
       }
       const block = toReplyBlock(event.content_block, now)
-      if (block?.type === 'thinking' && /(?:^|\/)claude-/i.test(reply.model ?? '')) {
-        block.summary = true
-      }
       if (!block) {
         return next
       }
-      if (block.type === 'provider_activity') {
-        return applyProviderActivity(next, block, now)
+      if (block.type === 'thinking' && /(?:^|\/)claude-/i.test(reply.model ?? '')) {
+        block.summary = true
       }
-      blockIndexes.set(event.index, next.blocks.length)
-      return { ...next, blocks: [...next.blocks, block] }
+      const known = blockIndexes.get(event.index)
+      if (known) {
+        if (known.stopped) {
+          return next
+        }
+        const replay = { text: 0, signature: 0, citations: 0, json: 0 }
+        known.replay = replay
+        return updateBlock(next, known.position, (previous) => {
+          if (previous.type === 'thinking' && block.type === 'thinking') {
+            replay.text = block.thinking.length
+            replay.signature = block.signature?.length ?? 0
+            return {
+              ...previous,
+              thinking: block.thinking.startsWith(previous.thinking) ? block.thinking : previous.thinking,
+              signature: block.signature?.startsWith(previous.signature ?? '') ? block.signature : previous.signature,
+            }
+          }
+          if (previous.type === 'text' && block.type === 'text') {
+            replay.text = block.text.length
+            replay.citations = block.citations?.length ?? 0
+            return {
+              ...previous,
+              text: block.text.startsWith(previous.text) ? block.text : previous.text,
+              citations: replay.citations > (previous.citations?.length ?? 0) ? block.citations : previous.citations,
+            }
+          }
+          return previous
+        })
+      }
+      // Claude sends the start and result of a hosted tool at different indices.
+      // Keep its single row at the earlier position, even if the result arrived first.
+      const blocks = [...next.blocks]
+      let inserted = block
+      if (block.type === 'provider_activity') {
+        for (const [key, state] of blockIndexes) {
+          const other = blocks[state.position]
+          if (other.type !== 'provider_activity' || other.id !== block.id) {
+            continue
+          }
+          const merged = block.status === 'wip' ? other : block
+          if (key < event.index) {
+            blocks[state.position] = merged
+            return { ...next, blocks }
+          }
+          inserted = merged
+          blocks.splice(state.position, 1)
+          blockIndexes.delete(key)
+          for (const entry of blockIndexes.values()) {
+            if (entry.position > state.position) {
+              entry.position--
+            }
+          }
+          break
+        }
+      }
+      let position = blocks.length
+      for (const [key, state] of blockIndexes) {
+        if (key > event.index) {
+          position = Math.min(position, state.position)
+          state.position++
+        }
+      }
+      blockIndexes.set(event.index, { position })
+      blocks.splice(position, 0, inserted)
+      return { ...next, blocks }
     }
     case 'content_block_delta': {
-      const index = blockIndexes.get(event.index)
-      if (index === undefined) {
+      const state = blockIndexes.get(event.index)
+      if (!state || state.stopped) {
         return next
       }
       const { delta } = event
-      return updateBlock(next, index, (block) => {
+      const { replay } = state
+      return updateBlock(next, state.position, (block) => {
         if (block.type === 'tool_use' && delta.type === 'input_json_delta') {
-          return { ...block, partialJson: (block.partialJson ?? '') + delta.partial_json }
+          const json = block.partialJson ?? ''
+          return { ...block, partialJson: json + replaySuffix(replay, 'json', json, delta.partial_json) }
         }
         if (block.type === 'text' && delta.type === 'text_delta') {
-          return { ...block, text: block.text + delta.text }
+          return { ...block, text: block.text + replaySuffix(replay, 'text', block.text, delta.text) }
         }
         if (block.type === 'thinking' && delta.type === 'thinking_delta') {
-          return { ...block, thinking: block.thinking + delta.thinking }
+          return { ...block, thinking: block.thinking + replaySuffix(replay, 'text', block.thinking, delta.thinking) }
         }
         if (block.type === 'thinking' && delta.type === 'signature_delta') {
-          return { ...block, signature: (block.signature ?? '') + delta.signature }
+          const signature = block.signature ?? ''
+          return { ...block, signature: signature + replaySuffix(replay, 'signature', signature, delta.signature) }
         }
         if (block.type === 'text' && delta.type === 'citations_delta') {
+          if (replay && block.citations?.[replay.citations++]?.url === delta.citation.url) {
+            return block
+          }
           return { ...block, citations: [...(block.citations ?? []), delta.citation] }
         }
         return block
       })
     }
     case 'content_block_stop': {
-      const index = blockIndexes.get(event.index)
-      if (index === undefined) {
+      const state = blockIndexes.get(event.index)
+      if (!state || state.stopped) {
         return next
       }
-      blockIndexes.delete(event.index)
+      state.stopped = true
+      const index = state.position
       const call = next.blocks[index]
       if (call?.type === 'tool_use' && call.partialJson !== undefined) {
         return updateBlock(next, index, () => parseFunctionCall({ ...call, arguments: call.partialJson }))
@@ -170,19 +260,23 @@ export const applyEvent = (
 export function applyProviderActivity(
   reply: AssistantMessage,
   activity: import('../api/types.js').ProviderActivity,
-  now: number
+  now: number,
+  start = 0
 ): AssistantMessage {
-  const index = reply.blocks.findIndex(block => block.type === 'provider_activity' && block.id === activity.id)
+  const index = reply.blocks.findIndex((block, i) => i >= start && block.type === 'provider_activity' && block.id === activity.id)
   if (index >= 0) {
     return updateBlock(reply, index, () => activity)
   }
   const blocks = [...reply.blocks]
   const last = blocks.at(-1)
-  if (last?.type === 'thinking' && last.endedAt === undefined) {
+  if (blocks.length > start && last?.type === 'thinking' && last.endedAt === undefined) {
     blocks[blocks.length - 1] = { ...last, endedAt: now }
   }
   // Grounding metadata and completed tool snapshots can follow the final text.
-  const position = activity.status !== 'wip' && last?.type === 'text' ? blocks.length - 1 : blocks.length
+  let position = blocks.length
+  while (activity.status !== 'wip' && position > start && blocks[position - 1].type === 'text') {
+    position--
+  }
   blocks.splice(position, 0, activity)
   return { ...reply, blocks }
 }

@@ -218,7 +218,6 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
   const registry = new SourceRegistry()
   const searchResults: Source[] = []
   const steps: Step[] = []
-  const mergedSearch = new Map<ServerToolKind, SearchStep>()
   let mergedThinking: ThinkingStep | null = null
   let pendingText: { index: number; text: string; citations?: TextCitation[] }[] = []
 
@@ -334,14 +333,10 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
                 : []
             )
           : []
-      // 普通搜索按种类聚合到首次出现的位置；边想边搜只合并相邻、同种类的调用。
-      const target = isDeepSearchKind(kind)
-        ? last?.type === 'search' && last.kind === kind
-          ? last
-          : null
-        : mergedSearch.get(kind)
+      // 只合并相邻的同类搜索，避免把后续搜索移到思考、正文或其他工具之前。
+      const target = last?.type === 'search' && last.kind === kind ? last : null
       if (target) {
-        target.queries.push(...queries)
+        target.queries = [...new Set([...target.queries, ...queries])]
         target.results.push(...found.filter((source) => !target.results.includes(source)))
         target.status = mergeStatus([target.status, status])
       } else {
@@ -349,14 +344,11 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
           type: 'search',
           key: block.id,
           kind,
-          queries: [...queries],
+          queries: [...new Set(queries)],
           results: found,
           status,
         }
         steps.push(step)
-        if (!isDeepSearchKind(kind)) {
-          mergedSearch.set(kind, step)
-        }
       }
       return
     }

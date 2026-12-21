@@ -1,5 +1,6 @@
 import type { ChatDelta } from './openai.js'
 import type { ProviderActivity, StopReason } from './types.js'
+import { MirroredText } from './mirroredText.js'
 
 const hostedTools = new Map<string, ProviderActivity['name']>([
   ['web_search_call', 'web_search'],
@@ -21,6 +22,7 @@ type Item = {
 }
 type Event = {
   type: string
+  sequence_number?: number
   item_id?: string
   output_index?: number
   summary_index?: number
@@ -41,27 +43,135 @@ type Event = {
 // and a final output array. Only publish the missing suffix of each snapshot.
 export class ResponseContent {
   private seen = new Map<string, string>()
-  private indices = new Map<string, number>()
-  private anonymous = new Map<string, number>()
+  private finished = new Set<string>()
+  private identities: { type: string; id?: string; index?: number }[] = []
+  private published = new Map<number, number | undefined>()
+  private sequences = new Set<number>()
+  private mirrors = new Map<string, MirroredText>()
   private activities = new Map<number, ProviderActivity>()
-  private nextIndex = -1
   private stopReason: StopReason = 'end_turn'
   private hasAnswer = false
   private tools = new Map<number, Item>()
   private sent = new Set<number>()
 
-  private indexFor(type: string, id?: string, index?: number) {
-    // A few gateways omit both output_index and item_id on text deltas.
-    const known = id ? this.indices.get(id) : undefined
-    const fallback = this.anonymous.get(type)
-    const key = known ?? index ?? fallback ?? this.nextIndex--
-    if (id) {
-      this.indices.set(id, key)
+  private indexFor(type: string, id?: string, index?: number, available?: Set<number>) {
+    // Stable internal keys survive a missing ID, an index supplied later or a
+    // reordered final array. Never reuse an index across conflicting IDs or types.
+    const items = this.identities
+    let key = id ? items.findIndex((item) => item.type === type && item.id === id) : -1
+    if (key < 0 && index !== undefined) {
+      key = items.findIndex(
+        (item, i) =>
+          (!available || available.has(i)) &&
+          item.type === type &&
+          item.index === index &&
+          (!id || !item.id)
+      )
     }
-    if (!id && index === undefined) {
-      this.anonymous.set(type, key)
+    if (key < 0) {
+      const candidates = items.filter(
+        (item, i) =>
+          (!available || available.has(i)) &&
+          item.type === type &&
+          (!id || !item.id) &&
+          (index === undefined || item.index === undefined)
+      )
+      // Without either identifier, follow the most recently opened item. Only
+      // bind a new identifier if there is one compatible provisional item.
+      if (candidates.length === 1 || (!id && index === undefined && candidates.length)) {
+        key = items.lastIndexOf(candidates[candidates.length - 1])
+      } else {
+        key = items.push({ type }) - 1
+      }
     }
+    const item = items[key]
+    item.id ??= id
+    item.index = index ?? item.index
     return key
+  }
+
+  private position(item: number, part = 0): NonNullable<ChatDelta['position']> {
+    const index = this.identities[item].index
+    this.published.set(item, index)
+    return { item, index, part }
+  }
+
+  // Gateways can prepend a previously omitted summary to the final array,
+  // shifting every anonymous message. Match the streamed prefix before trusting
+  // a shifted index. Each item may be matched once, even for equal answers.
+  private reconcileOutput(output: Item[]) {
+    const available = new Set(this.identities.keys())
+    const keys = output.map((item) => {
+      if (!item?.id) {
+        return undefined
+      }
+      const key = this.identities.findIndex((old) => old.type === item.type && old.id === item.id)
+      if (key < 0) {
+        return undefined
+      }
+      available.delete(key)
+      return key
+    })
+    for (const [i, item] of output.entries()) {
+      if (!item || keys[i] !== undefined) {
+        continue
+      }
+      const parts =
+        item.type === 'reasoning'
+          ? item.summary
+          : item.type === 'message'
+            ? item.content
+            : undefined
+      if (!Array.isArray(parts)) {
+        continue
+      }
+      const kind = item.type === 'message' ? 'text' : 'summary'
+      let best: number | undefined
+      let longest = 0
+      for (const key of available) {
+        const old = this.identities[key]
+        if (old.type !== item.type || (old.id && item.id)) {
+          continue
+        }
+        let matched = 0
+        const compatible = parts.every((part, j) => {
+          const prefix = this.seen.get([key, kind, j].join(':'))
+          if (!prefix) {
+            return true
+          }
+          matched += prefix.length
+          return typeof part?.text === 'string' && part.text.startsWith(prefix)
+        })
+        if (
+          compatible &&
+          matched &&
+          (matched > longest || (matched === longest && old.index === i))
+        ) {
+          best = key
+          longest = matched
+        }
+      }
+      if (best !== undefined) {
+        keys[i] = best
+        available.delete(best)
+      }
+    }
+    for (const [i, item] of output.entries()) {
+      if (item) {
+        const key = keys[i] ?? this.indexFor(item.type ?? '', item.id, i, available)
+        keys[i] = key
+        available.delete(key)
+        this.identities[key].index = i
+        this.identities[key].id ??= item.id
+      }
+    }
+    return keys
+  }
+
+  private *reorder(item: number): Generator<ChatDelta> {
+    if (this.published.has(item) && this.published.get(item) !== this.identities[item].index) {
+      yield { position: this.position(item) }
+    }
   }
 
   private *activity(
@@ -91,7 +201,7 @@ export class ResponseContent {
       status: state,
     }
     this.activities.set(index, activity)
-    yield { activity }
+    yield { activity, position: this.position(index) }
   }
 
   private *write(
@@ -101,28 +211,46 @@ export class ResponseContent {
     value: unknown,
     snapshot = false
   ): Generator<ChatDelta> {
+    const key = [index, kind, part].join(':')
+    if (snapshot) {
+      this.finished.add(key)
+    } else if (this.finished.has(key)) {
+      return
+    }
     if (typeof value !== 'string' || !value) {
       return
     }
-    const key = [index, kind, part].join(':')
     const previous = this.seen.get(key) ?? ''
     if (snapshot && !value.startsWith(previous)) {
       return
     }
-    const suffix = snapshot ? value.slice(previous.length) : value
-    if (!suffix) {
+    const delta = snapshot ? value.slice(previous.length) : value
+    if (!delta) {
       return
     }
-    this.seen.set(key, previous + suffix)
+    this.seen.set(key, previous + delta)
     if (kind === 'text') {
       this.hasAnswer = true
-      yield { text: suffix }
-    } else {
+      yield { text: delta, position: this.position(index, part) }
+      return
+    }
+    // Summary and reasoning have independent snapshot offsets. Align only
+    // corresponding parts so equal text in two different steps survives.
+    const partKey = index + ':' + part
+    const mirror = this.mirrors.get(partKey) ?? new MirroredText()
+    this.mirrors.set(partKey, mirror)
+    const first = !mirror.length
+    const suffix = mirror.push(kind, delta)
+    const summary = kind === 'summary'
+    if (suffix) {
       yield {
-        reasoning: (!previous && part > 0 ? '\n\n' : '') + suffix,
-        summary: kind === 'summary',
+        reasoning: (first && part > 0 ? '\n\n' : '') + suffix,
+        summary,
         beforeAnswer: this.hasAnswer,
+        position: this.position(index, part),
       }
+    } else if (summary && !previous) {
+      yield { summary: true, position: this.position(index, part) }
     }
   }
 
@@ -133,6 +261,13 @@ export class ResponseContent {
         for (const [i, part] of item.summary.entries()) {
           if (part?.type === 'summary_text') {
             yield* this.write(index, i, 'summary', part.text, true)
+          }
+        }
+      }
+      if (Array.isArray(item.content)) {
+        for (const [i, part] of item.content.entries()) {
+          if (part?.type === 'reasoning_text') {
+            yield* this.write(index, i, 'reasoning', part.text, true)
           }
         }
       }
@@ -151,12 +286,13 @@ export class ResponseContent {
       yield {
         toolCalls: [
           {
-            index,
+            index: this.identities[index].index ?? index,
             id: item.call_id ?? pending?.call_id ?? item.id,
             name: item.name ?? pending?.name,
             arguments: item.arguments ?? pending?.arguments ?? '',
           },
         ],
+        position: this.position(index),
       }
       this.stopReason = 'tool_use'
     } else if (item.type) {
@@ -165,18 +301,34 @@ export class ResponseContent {
   }
 
   *push(e: Event): Generator<ChatDelta> {
+    if (typeof e.type !== 'string') {
+      return
+    }
+    if (typeof e.sequence_number === 'number') {
+      if (this.sequences.has(e.sequence_number)) {
+        return
+      }
+      this.sequences.add(e.sequence_number)
+    }
     const id = e.item_id ?? e.item?.id
     const [, eventName, phase] = e.type.split('.')
     const kind =
       e.item?.type ??
       (eventName?.startsWith('reasoning')
         ? 'reasoning'
-        : eventName === 'output_text'
+        : eventName === 'output_text' || eventName === 'content_part' || eventName === 'refusal'
           ? 'message'
           : eventName === 'function_call_arguments'
             ? 'function_call'
             : eventName)
+    if (
+      !['message', 'reasoning', 'function_call', 'completed', 'incomplete'].includes(kind) &&
+      !hostedTools.has(kind)
+    ) {
+      return
+    }
     const index = this.indexFor(kind, id, e.output_index)
+    yield* this.reorder(index)
     if (hostedTools.has(kind) && eventName === kind) {
       yield* this.activity(index, kind, id, phase)
       return
@@ -202,6 +354,11 @@ export class ResponseContent {
         }
         break
       }
+      case 'response.content_part.done':
+        if (e.part?.type === 'output_text') {
+          yield* this.write(index, content, 'text', e.part.text, true)
+        }
+        break
       case 'response.output_text.done':
         yield* this.write(index, content, 'text', e.text, true)
         break
@@ -234,13 +391,11 @@ export class ResponseContent {
       case 'response.completed':
       case 'response.incomplete': {
         if (Array.isArray(e.response?.output)) {
+          const keys = this.reconcileOutput(e.response.output)
           for (const [i, item] of e.response.output.entries()) {
-            if (item) {
-              const key =
-                (item.id ? this.indices.get(item.id) : undefined) ??
-                this.anonymous.get(item.type ?? '') ??
-                i
-              this.anonymous.delete(item.type ?? '')
+            const key = keys[i]
+            if (item && key !== undefined) {
+              yield* this.reorder(key)
               yield* this.item(item, key)
             }
           }

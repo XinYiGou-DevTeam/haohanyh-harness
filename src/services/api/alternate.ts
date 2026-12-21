@@ -131,6 +131,7 @@ export async function* alternateStream(
   const content = new ResponseContent()
   let codeRun = 0
   let callCount = 0
+  let hasAnswer = false
   const showThinking = r.thinkingLevel !== 'none'
   for await (const { data, event } of readServerSentEvents(response.body, r.signal)) {
     if (data === '[DONE]') {
@@ -159,7 +160,12 @@ export async function* alternateStream(
           yield { toolCalls: [{ index: callCount++, id: part.functionCall.id || crypto.randomUUID(), thoughtSignature: part.thoughtSignature, name: part.functionCall.name, arguments: JSON.stringify(part.functionCall.args ?? {}) }] }
         }
         if (typeof part.text === 'string' && (!part.thought || showThinking)) {
-          yield part.thought ? { reasoning: part.text, summary: true } : { text: part.text }
+          if (part.thought) {
+            yield { reasoning: part.text, summary: true, beforeAnswer: hasAnswer }
+          } else {
+            hasAnswer ||= !!part.text
+            yield { text: part.text }
+          }
         }
       }
       if (['STOP', 'MAX_TOKENS'].includes(c?.finishReason)) {

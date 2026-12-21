@@ -1,10 +1,10 @@
 import type { ChatDelta } from './openai.js'
+import { MirroredText } from './mirroredText.js'
 
 type Chunk = Pick<ChatDelta, 'text' | 'reasoning' | 'summary' | 'beforeAnswer'>
 const string = (value: unknown) => (typeof value === 'string' ? value : '')
 
-// Some gateways mirror one field into several aliases. Choose one representation
-// per delta and only consume explicitly textual parts of structured payloads.
+// Only consume explicitly textual parts of structured payloads.
 function parts(value: unknown, details: boolean): Chunk[] {
   if (!Array.isArray(value)) {
     return []
@@ -48,9 +48,20 @@ function parts(value: unknown, details: boolean): Chunk[] {
 // in a tag. Keep only an undecided delimiter across chunks, never scan the answer.
 export class ChatContent {
   private pending = ''
-  private hasSeparateReasoning = false
+  private reasoning = new MirroredText()
   private answerStarted = false
   private state: 'start' | 'answer' | '</think>' | '</thinking>' = 'start';
+
+  private *thought(source: string, value: string, summary = false): Generator<Chunk> {
+    const reasoning = this.reasoning.push(source, value)
+    if (reasoning) {
+      yield {
+        reasoning,
+        ...(summary ? { summary: true } : {}),
+        ...(this.answerStarted ? { beforeAnswer: true } : {}),
+      }
+    }
+  }
 
   private *parseText(text: string): Generator<Chunk> {
     if (this.state === 'answer') {
@@ -81,8 +92,8 @@ export class ChatContent {
     }
     const end = this.pending.search(this.state === '</think>' ? /<\/think>/i : /<\/thinking>/i)
     if (end >= 0) {
-      if (end && !this.hasSeparateReasoning) {
-        yield { reasoning: this.pending.slice(0, end) }
+      if (end) {
+        yield* this.thought('tag', this.pending.slice(0, end))
       }
       const answer = this.pending.slice(end + this.state.length)
       if (answer) {
@@ -94,32 +105,60 @@ export class ChatContent {
       return
     }
     const last = this.pending.lastIndexOf('<')
-    const split = last >= 0 && this.state.startsWith(this.pending.slice(last).toLowerCase()) ? last : this.pending.length
-    if (split && !this.hasSeparateReasoning) {
-      yield { reasoning: this.pending.slice(0, split) }
+    const split =
+      last >= 0 && this.state.startsWith(this.pending.slice(last).toLowerCase())
+        ? last
+        : this.pending.length
+    if (split) {
+      yield* this.thought('tag', this.pending.slice(0, split))
     }
     this.pending = this.pending.slice(split)
   }
 
   *push(delta: Record<string, unknown>): Generator<Chunk> {
-    const direct =
-      string(delta.reasoning_content) || string(delta.reasoning) || string(delta.thinking)
     const details = parts(delta.reasoning_details, true)
     const structured = details.length ? details : parts(delta.reasoning, true)
-    const summary = string(delta.reasoning_summary)
-    this.hasSeparateReasoning ||= !!(direct || structured.length || summary)
-    if (direct) {
-      yield {
-        reasoning: direct,
-        ...(this.answerStarted ? { beforeAnswer: true } : {}),
-        ...(structured.some((p) => p.summary && p.reasoning === direct) ? { summary: true } : {}),
+    const fields = new Map<string, { source: string; summary: boolean; aliases: string[] }>()
+    const add = (source: string, text: string, summary = false) => {
+      if (!text) {
+        return
       }
-    } else if (structured.length) {
-      for (const chunk of structured) {
-        yield { ...chunk, ...(this.answerStarted ? { beforeAnswer: true } : {}) }
+      const existing = fields.get(text)
+      if (existing) {
+        existing.summary ||= summary
+        existing.aliases.push(source)
+      } else {
+        fields.set(text, { source, summary, aliases: [] })
       }
-    } else if (summary) {
-      yield { reasoning: summary, summary: true, ...(this.answerStarted ? { beforeAnswer: true } : {}) }
+    }
+    for (const field of ['reasoning_content', 'reasoning', 'thinking']) {
+      add(field, string(delta[field]))
+    }
+    // Keep adjacent parts together without rearranging mixed text and summaries.
+    const runs: { text: string; summary: boolean }[] = []
+    for (const part of structured) {
+      const last = runs.at(-1)
+      if (last && last.summary === !!part.summary) {
+        last.text += part.reasoning
+      } else {
+        runs.push({ text: part.reasoning ?? '', summary: !!part.summary })
+      }
+    }
+    if (runs.length === 1) {
+      const { text, summary } = runs[0]
+      add(summary ? 'details.summary' : 'details.text', text, summary)
+    }
+    add('reasoning_summary', string(delta.reasoning_summary), true)
+    for (const [text, { source, summary, aliases }] of fields) {
+      yield* this.thought(source, text, summary)
+      for (const alias of aliases) {
+        this.reasoning.align(alias, source)
+      }
+    }
+    if (runs.length > 1) {
+      for (const { text, summary } of runs) {
+        yield* this.thought('details.mixed', text, summary)
+      }
     }
     if (typeof delta.content === 'string' && delta.content) {
       yield* this.parseText(delta.content)
@@ -127,17 +166,24 @@ export class ChatContent {
       for (const part of parts(delta.content, false)) {
         if (part.text) {
           yield* this.parseText(part.text)
-        } else if (!direct && !structured.length && !summary) {
-          this.hasSeparateReasoning = true
-          yield part
+        } else if (part.reasoning) {
+          yield* this.thought(
+            part.summary ? 'content.summary' : 'content.text',
+            part.reasoning,
+            part.summary
+          )
         }
       }
     }
   }
 
   *finish(): Generator<Chunk> {
-    if (this.pending && (this.state === 'start' || !this.hasSeparateReasoning)) {
-      yield this.state === 'start' ? { text: this.pending } : { reasoning: this.pending }
+    if (this.pending) {
+      if (this.state === 'start') {
+        yield { text: this.pending }
+      } else {
+        yield* this.thought('tag', this.pending)
+      }
       this.pending = ''
     }
   }

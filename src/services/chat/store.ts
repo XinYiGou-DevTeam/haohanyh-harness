@@ -70,10 +70,12 @@ import {
   prepareDraftMessage,
   setDraftMaterial,
 } from './drafts.js'
+import { ResponseBlocks } from './responseBlocks.js'
 import { createLatestReminder } from './latestReminder.js'
 import { cleanTitle, needsTitle, splitTitle, titleInstruction, trimReplyEnd } from './title.js'
 import {
   applyEvent,
+  type MessageBlockState,
   parseFunctionCall,
   applyProviderActivity,
   canContinueReply,
@@ -1094,17 +1096,21 @@ async function* openAiEvents(
   }
 }
 
-const appendOpenAiThinking = (reply: AssistantMessage, value: string, event: ChatDelta): AssistantMessage => {
+const appendOpenAiThinking = (
+  reply: AssistantMessage,
+  value: string,
+  event: ChatDelta,
+  roundStart: number
+): AssistantMessage => {
   const blocks = [...reply.blocks]
-  // Some gateways only attach the summary to response.completed. It still
-  // belongs before the answer, otherwise that answer becomes a preamble.
+  // Late summaries stay before this round’s answer without moving continuation text.
   let index = blocks.length
   if (event.beforeAnswer) {
-    while (index && blocks[index - 1].type === 'text') {
+    while (index > roundStart && blocks[index - 1].type === 'text') {
       index--
     }
   }
-  const last = blocks[index - 1]
+  const last = index > roundStart ? blocks[index - 1] : undefined
   if (last?.type === 'thinking' && !!last.summary === !!event.summary) {
     blocks[index - 1] = { ...last, thinking: last.thinking + value }
   } else {
@@ -1118,9 +1124,10 @@ const appendOpenAiThinking = (reply: AssistantMessage, value: string, event: Cha
 const appendOpenAiText = (
   reply: AssistantMessage,
   value: string,
+  roundStart: number,
   citations?: Array<{ title?: string; url: string }>
 ): AssistantMessage => {
-  const last = reply.blocks.at(-1)
+  const last = reply.blocks.length > roundStart ? reply.blocks.at(-1) : undefined
   const mapped: TextCitation[] = (citations ?? []).map((citation) => ({
     type: 'web_search_result_location',
     url: citation.url,
@@ -1691,7 +1698,8 @@ const streamReply = async (
                 chatConnection?.revision
               )
         const roundStart = reply.blocks.length
-        const blockIndexes = new Map<number, number>()
+        const blockIndexes = new Map<number, MessageBlockState>()
+        const responseBlocks = new ResponseBlocks(roundStart)
         for await (const event of events) {
           if ('type' in event) {
             receivedContent ||= event.type === 'content_block_start'
@@ -1699,20 +1707,23 @@ const streamReply = async (
               generatedTitle = cleanTitle(event.delta.title)
             }
             reply = applyEvent(reply, event, Date.now(), blockIndexes)
+          } else if (event.position) {
+            receivedContent ||= !!(event.text || event.reasoning || event.toolCalls?.length)
+            reply = responseBlocks.apply(reply, event, Date.now())
           } else {
             if (event.activity) {
-              reply = applyProviderActivity(reply, event.activity, Date.now())
+              reply = applyProviderActivity(reply, event.activity, Date.now(), roundStart)
             }
             if (event.reasoningUsed && initial.thinkingLevel !== 'none') {
               reply = { ...reply, reasoningUsed: true }
             }
             if (event.reasoning && initial.thinkingLevel !== 'none') {
               receivedContent = true
-              reply = appendOpenAiThinking(reply, event.reasoning, event)
+              reply = appendOpenAiThinking(reply, event.reasoning, event, roundStart)
             }
             if (event.text) {
               receivedContent = true
-              reply = appendOpenAiText(reply, event.text, event.citations)
+              reply = appendOpenAiText(reply, event.text, roundStart, event.citations)
             }
             if (event.toolCalls?.length) {
               receivedContent = true
