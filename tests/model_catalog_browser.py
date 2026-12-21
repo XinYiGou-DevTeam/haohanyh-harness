@@ -307,6 +307,8 @@ def check(browser, url):
             model = body['model']
             if billing:
                 route.fulfill(status=402, json={'error':{'message':'Payment required'}})
+            elif model == 'gpt-5' and path == 'responses' and deny:
+                route.fulfill(status=401, json={'error':{'message':'private fixture'}})
             elif model == 'gpt-5' and path == 'responses' and not deny:
                 route.fulfill(content_type='text/event-stream',body=(
                     'data: {"type":"response.output_text.delta","delta":"OK"}\n\n'
@@ -436,6 +438,9 @@ def check(browser, url):
     expect(picker).to_contain_text('✓ Chat Completions')
     expect(picker).to_contain_text('✓ Images')
     expect(picker).to_contain_text('404 · 模型不可用')
+    # A successful fallback counts as one pass, even when the first protocol failed.
+    expect(page.get_by_role('status').filter(has_text='打开设置查看')).to_contain_text(
+        'Fixture provider 模型检测完成，5 个通过，2 个未通过。')
     picker.screenshot(path=out/'selection.png')
     click(picker,'更新列表')
     expect(panel.locator('summary').first).to_have_text('模型目录 (5 / 7)')
@@ -486,7 +491,10 @@ def check(browser, url):
     open_catalog()
     click(gpt,'检测协议 gpt-5')
     click(confirm,'开始检测')
-    expect(gpt).to_contain_text('404 · 模型不可用')
+    # The last fallback returns 404. Keep the actionable provider error from Responses.
+    expect(gpt).to_contain_text('401 · 密钥无效或无权限')
+    expect(page.get_by_role('status').filter(has_text='打开设置查看')).to_contain_text(
+        'gpt-5 · 密钥无效或无权限 · HTTP 401')
     expect(show).not_to_be_checked()
     expect(gpt).not_to_contain_text('✓')
     billing = True
@@ -495,6 +503,8 @@ def check(browser, url):
     confirm.get_by_label('文本模型并发数').select_option('1')
     click(confirm, '开始检测')
     expect(panel.get_by_role('alert')).to_contain_text('提供商返回 402，请检查账户余额、密钥额度和套餐')
+    expect(page.get_by_role('status').filter(has_text='打开设置查看')).to_contain_text(
+        'glm-denied · 请检查计费与额度 · HTTP 402')
     # Batch detection skips verified models and stops at the first billing error.
     expect(claude).to_contain_text('✓ Anthropic')
     expect(row('glm-denied')).to_contain_text('402 · 请检查计费与额度')
@@ -564,6 +574,8 @@ def check_background_detection(browser, url):
     panel = page.get_by_role('tabpanel')
     picker = page.get_by_role('dialog', name='选择模型', exact=True)
     confirm = page.get_by_role('dialog', name='自动检测协议', exact=True)
+    notice = page.get_by_role('status').filter(
+        has=page.get_by_role('button', name='打开设置查看', exact=True))
 
     def click(name, root=page):
         root.get_by_role('button', name=name, exact=True).click()
@@ -587,6 +599,22 @@ def check_background_detection(browser, url):
     click('自动检测', picker)
     outside(confirm)
     assert not calls
+    # A provider limit stops the batch, even if the picker and settings are both closed.
+    start(api)
+    outside(picker)
+    outside(panel)
+    pending.pop(0).fulfill(status=429, json={'error': {'message': 'private fixture'}})
+    expect(notice).to_contain_text('Images 模型检测已停止，0 个通过，1 个未通过，1 个未完成。')
+    expect(notice).to_contain_text('gpt-image-2 · 服务限流 · HTTP 429')
+    expect(notice).not_to_contain_text('private fixture')
+    click('打开设置查看', notice)
+    expect(notice).to_be_hidden()
+    click('查看检测结果')
+    expect(picker).to_contain_text('提供商限流')
+    click('取消', picker)
+    assert calls == [images[0]]
+    calls.clear()
+    click('选择模型')
     start(api)
     outside(picker)
     expect(panel).to_contain_text('后台检测中 0 / 2')
@@ -601,7 +629,12 @@ def check_background_detection(browser, url):
     expect(picker.get_by_role('button', name='更新列表')).to_be_disabled()
     page.keyboard.press('Escape')
     expect(picker).to_be_hidden()
+    page.get_by_role('tab', name='数据管理').click()
     pending.pop(0).fulfill(json={'data': []})
+    expect(notice).to_contain_text('Images 模型检测完成，1 个通过，1 个未通过。')
+    expect(notice).to_contain_text('Z-Image · 未返回图片')
+    click('打开设置查看', notice)
+    expect(notice).to_be_hidden()
     expect(panel.locator('summary')).to_have_text('模型目录 (2)')
     click('查看检测结果')
     expect(picker).to_contain_text('检测完成 2 / 2 · 通过 1 · 未通过 1')
@@ -621,7 +654,11 @@ def check_background_detection(browser, url):
         click('开始检测', confirm)
     panel.locator('summary').click()
     expect(panel).to_contain_text('后台检测中 0 / 1')
+    outside(panel)
     pending.pop(0).fulfill(json={'data': [{'url': 'https://example.invalid/image'}]})
+    expect(notice).to_contain_text('Images 模型检测完成。')
+    expect(notice).not_to_contain_text('未通过')
+    click('打开设置查看', notice)
     expect(panel.locator('summary')).to_have_text('模型目录 (2)')
 
     # New providers have no saved connection ID. Resume the original editor and
@@ -642,6 +679,7 @@ def check_background_detection(browser, url):
     click('后台检测中 0 / 2')
     click('停止 0 / 2', picker)
     expect(picker).to_contain_text('已停止 0 / 2')
+    expect(notice).to_be_hidden()
     expect(picker.locator('input:checked')).to_have_count(0)
     click('取消', picker)
     expect(page.get_by_label('连接名称')).to_have_value('Unsaved images')
@@ -657,6 +695,7 @@ def check_background_detection(browser, url):
     settings()
     expect(panel).to_contain_text('后台检测中 1 / 2')
     pending.pop(0).fulfill(json={'data': [{'url': 'https://example.invalid/image'}]})
+    expect(notice).to_contain_text('Unsaved images 模型检测完成，1 个通过，1 个未通过。')
     click('查看检测结果')
     expect(picker.get_by_role('checkbox', name=images[1])).to_be_checked()
     click('更新列表', picker)

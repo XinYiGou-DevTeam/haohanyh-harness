@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { applyDetection, withDetection } from '../connections.js'
-import { scopedKey, useSettings, type Connection } from '../settings.js'
+import { scopedKey, useSettings, type Connection, type ModelCheck } from '../settings.js'
 import { detectBatch, type DetectionPlan, type DetectionProgress } from './protocolBatch.js'
 
 // A provider being edited can have a new candidate ID. Keep the job under the
@@ -52,6 +52,19 @@ export function updateDetectionDraft(owner: Owner, draft: Connection) {
   }
 }
 
+// A working fallback supersedes earlier errors. A provider block takes
+// precedence over authorization, connectivity and unsupported endpoints.
+export function detectionFailure(checks: ModelCheck[]) {
+  if (checks.some((check) => check.status === 'ok')) {
+    return
+  }
+  return (
+    checks.find((m) => m.status === 'limited' || m.status === 'billing' || m.httpStatus === 402) ??
+    checks.find((m) => m.status !== 'unavailable') ??
+    checks[0]
+  )
+}
+
 export async function startDetection(
   connection: Connection,
   plan: DetectionPlan,
@@ -65,6 +78,7 @@ export async function startDetection(
   }
   const controller = new AbortController()
   let draft = selection && connection
+  let failure: ModelCheck | undefined
   const editor = selection?.editor
   const publish = (state: DetectionJob) => {
     if (useJobs.getState().jobs.get(owner)?.controller === controller) {
@@ -78,6 +92,10 @@ export async function startDetection(
       signal: controller.signal,
       onProgress: (progress) => publish({ controller, progress }),
       onResult: (checks) => {
+        const error = detectionFailure(checks)
+        if (error && (!failure || error.status === 'limited' || error.status === 'billing')) {
+          failure = error
+        }
         if (draft) {
           draft = withDetection(draft, checks)
         } else {
@@ -86,9 +104,16 @@ export async function startDetection(
       },
     })
     publish({ result })
+    if (!controller.signal.aborted && result.total) {
+      return { result, failure }
+    }
   } catch {
     publish({ failed: true })
+    if (!controller.signal.aborted) {
+      return { failed: true as const }
+    }
   }
+  return undefined
 }
 
 // Drop the in-memory draft and stop using credentials when a provider goes

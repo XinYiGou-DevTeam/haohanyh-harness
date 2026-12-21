@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { translate, type TranslationKey } from '../../i18n/index.js'
 import { imageModelFor } from '../../services/connections.js'
 import {
+  detectionFailure,
   startDetection,
   useDetectionJob,
   type DetectionEditor,
@@ -23,7 +25,9 @@ import {
 } from '../../services/settings.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
+import { showToast } from '../base/toastState.js'
 import { statuses, useCopy } from './providerCopy.js'
+import { openSettings } from './settingsDialogState.js'
 import s from './Providers.module.css'
 
 const names = { ...protocols, images: 'OpenAI Images' }
@@ -62,6 +66,63 @@ export function BackgroundDetection({
   )
 }
 
+function checkLabel(check: ModelCheck): TranslationKey {
+  if (check.streamingDisabled) {
+    return 'uiStreamingDisabled'
+  }
+  // Earlier builds stored 402 as "unavailable". Keep existing records readable.
+  if (check.httpStatus === 402 || check.status === 'billing') {
+    switch (check.billingIssue) {
+      case 'balance':
+        return 'uiInsufficientBalance'
+      case 'quota':
+        return 'uiInsufficientQuota'
+      case 'subscription':
+        return 'uiCheckSubscription'
+      default:
+        return statuses.billing
+    }
+  }
+  if (check.status === 'unavailable' && !check.httpStatus) {
+    return check.protocol === 'images' ? 'uiNoImage' : 'uiNoValidReply'
+  }
+  return statuses[check.status]
+}
+
+function notifyDetection(name: string, outcome: Awaited<ReturnType<typeof startDetection>>) {
+  if (!outcome) {
+    return
+  }
+  const provider = name.trim() || translate('uiCustomModelAPI')
+  const action = { key: 'uiOpenSettingsToView' as const, onClick: () => openSettings('models') }
+  if (outcome.failed) {
+    showToast({
+      type: 'error',
+      key: 'uiModelDetectionInterruptedNotice',
+      params: { provider },
+      action,
+    })
+    return
+  }
+  const { result, failure } = outcome
+  const { total, completed, passed } = result
+  if (passed === total) {
+    showToast({ type: 'success', key: 'uiModelDetectionCompletedNotice', params: { provider }, action })
+    return
+  }
+  const detail = failure
+    ? [failure.id, translate(checkLabel(failure)), failure.httpStatus && 'HTTP ' + failure.httpStatus]
+        .filter(Boolean)
+        .join(' · ')
+    : translate('uiDetectionInterruptedTryAgain')
+  showToast({
+    type: 'error',
+    key: completed < total ? 'uiModelDetectionStoppedNotice' : 'uiModelDetectionCompletedWithErrors',
+    params: { provider, passed, failed: completed - passed, remaining: total - completed, detail },
+    action,
+  })
+}
+
 export function ProtocolNote({
   c,
   id,
@@ -82,36 +143,10 @@ export function ProtocolNote({
   const checks =
     c.checks?.filter((m) => m.id === id && m.protocol && (m.protocol === 'images') === image) ?? []
   const ok = checks.find((m) => m.status === 'ok')
-  const failure =
-    checks.find((m) => m.status === 'limited' || m.httpStatus === 402) ??
-    checks.find((m) => m.status !== 'unavailable') ??
-    checks[0]
   const explain = (check: ModelCheck) =>
-    [names[check.protocol ?? c.protocol], check.httpStatus, describe(check)]
+    [names[check.protocol ?? c.protocol], check.httpStatus, tr(checkLabel(check))]
       .filter(Boolean)
       .join(' · ')
-  function describe(check: ModelCheck) {
-    if (check.streamingDisabled) {
-      return tr('uiStreamingDisabled')
-    }
-    // Earlier builds stored 402 as "unavailable". Keep existing records readable.
-    if (check.httpStatus === 402 || check.status === 'billing') {
-      switch (check.billingIssue) {
-        case 'balance':
-          return tr('uiInsufficientBalance')
-        case 'quota':
-          return tr('uiInsufficientQuota')
-        case 'subscription':
-          return tr('uiCheckSubscription')
-        default:
-          return tr(statuses.billing)
-      }
-    }
-    if (check.status === 'unavailable' && !check.httpStatus) {
-      return image ? tr('uiNoImage') : tr('uiNoValidReply')
-    }
-    return tr(statuses[check.status])
-  }
   const note = checks.map(explain).join('\n')
   if (full && checks.length) {
     return (
@@ -132,11 +167,12 @@ export function ProtocolNote({
       </span>
     )
   }
+  const failure = detectionFailure(checks)
   if (failure) {
     return (
       <span className={s.failure} title={note}>
         {failure.httpStatus && failure.httpStatus + ' · '}
-        {describe(failure)}
+        {tr(checkLabel(failure))}
       </span>
     )
   }
@@ -207,7 +243,9 @@ export function useProtocolDetection(c: Connection, selection?: { editor?: Detec
       saveDetectionConcurrency(c.id, concurrency)
     }
     const confirmed = { ...plan, image: includeImages ? plan.image : [] }
-    void startDetection(c, confirmed, concurrency, selection)
+    void startDetection(c, confirmed, concurrency, selection).then((outcome) =>
+      notifyDetection(c.name, outcome)
+    )
   }
   const confirmation = plan && (
     <Modal

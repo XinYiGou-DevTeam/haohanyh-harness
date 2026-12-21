@@ -36,7 +36,21 @@
   font-weight: 500;
   animation:
     drop 320ms cubic-bezier(0.2, 0.85, 0.3, 1.1),
-    leave 200ms ease-in 2800ms forwards;
+    leave 200ms ease-in var(--leave-delay, 2800ms) forwards;
+}
+
+.actionable {
+  --leave-delay: 9800ms;
+}
+
+.actionable .content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.actionable .link {
+  margin-inline-start: 8px;
+  white-space: nowrap;
 }
 
 .success .icon {
@@ -79,8 +93,14 @@
 
 /* 整条提示不拦截点击，只有链接可点 */
 .link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
   color: var(--dsw-static-blue-400);
   text-decoration: none;
+  cursor: pointer;
   pointer-events: auto;
 
   &:hover {

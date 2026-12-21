@@ -16,6 +16,7 @@ export type TranslationMessage = { key: TranslationKey; params?: TranslationPara
 export type LinkedMessage = TranslationMessage & {
   type?: 'error' | 'success'
   link?: { key: TranslationKey; href: string }
+  action?: { key: TranslationKey; onClick: () => void }
 }
 
 export const isTranslationKey = isTranslationMessageKey

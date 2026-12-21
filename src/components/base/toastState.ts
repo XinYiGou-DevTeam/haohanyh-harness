@@ -9,11 +9,18 @@ export const useToast = create<ToastState>(() => ({ id: 0, message: null }))
 const DURATION = 3000
 /** 带链接时多留一些时间，方便点击 */
 const LINK_DURATION = 5000
+const ACTION_DURATION = 10000
 let timer = 0
 
 export const showToast = (message: LinkedMessage | string) => {
   window.clearTimeout(timer)
   useToast.setState((state) => ({ id: state.id + 1, message }))
-  const duration = typeof message !== 'string' && message.link ? LINK_DURATION : DURATION
-  timer = window.setTimeout(() => useToast.setState({ message: null }), duration)
+  const rich = typeof message === 'string' ? undefined : message
+  const duration = rich?.action ? ACTION_DURATION : rich?.link ? LINK_DURATION : DURATION
+  timer = window.setTimeout(dismissToast, duration)
+}
+
+export const dismissToast = () => {
+  window.clearTimeout(timer)
+  useToast.setState({ message: null })
 }
