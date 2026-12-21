@@ -35,6 +35,11 @@ export type AnchoredOptions = {
    * 未给出时按浮层自身高度整体摆放。
    */
   maxHeight?: number
+  /**
+   * 给出 maxHeight 时浮层贴齐触发元素的哪一侧：end 让右边缘对齐（默认），
+   * start 让左边缘对齐。未给出 maxHeight 时由 align 决定。
+   */
+  maxHeightAlign?: 'start' | 'end'
   /** 判定「空间不足、需要翻面」的最小纵向空间 */
   minSpace?: number
   /**
@@ -90,6 +95,7 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
     alignOffset = 0,
     offset = 4,
     maxHeight,
+    maxHeightAlign = 'end',
     minSpace = 160,
     measureFirstChild = false,
     measureKey,
@@ -152,17 +158,32 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
         resolved === 'top'
           ? Math.max(VIEWPORT_PADDING, rect.top - offset - height)
           : rect.bottom + offset,
-      // 进阶模式的第一个模型按钮离右侧较远，菜单左边缘仍须留在视口内。
-      right: Math.max(
-        VIEWPORT_PADDING,
-        Math.min(
-          window.innerWidth - rect.right,
-          window.innerWidth - floating.offsetWidth - VIEWPORT_PADDING
-        )
-      ),
+      ...(maxHeightAlign === 'start'
+        ? { left: alignLeft(rect, floating.offsetWidth, align, alignOffset) }
+        : {
+            // 进阶模式的第一个模型按钮离右侧较远，菜单左边缘仍须留在视口内。
+            right: Math.max(
+              VIEWPORT_PADDING,
+              Math.min(
+                window.innerWidth - rect.right,
+                window.innerWidth - floating.offsetWidth - VIEWPORT_PADDING
+              )
+            ),
+          }),
       maxHeight: limit,
     })
-  }, [align, alignOffset, applyPosition, floatingRef, getAnchor, maxHeight, minSpace, offset, side])
+  }, [
+    align,
+    alignOffset,
+    applyPosition,
+    floatingRef,
+    getAnchor,
+    maxHeight,
+    maxHeightAlign,
+    minSpace,
+    offset,
+    side,
+  ])
 
   // 打开时与内容变化时同步测量，必须在绘制前完成
   useLayoutEffect(() => {
