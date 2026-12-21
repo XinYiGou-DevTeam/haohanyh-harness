@@ -16,6 +16,7 @@ import type {
   ToolResultPart,
   UserMessage,
 } from './types.js'
+import { translateCurrentMessage } from '../../i18n/messages.js'
 
 /**
  * 文件按 Files API 的 file_id（附件的 serverId）引用：图片用 image 块，其余用 document 块。
@@ -195,19 +196,39 @@ export const settleReply = (
   status: Extract<ReplyStatus, 'done' | 'stopped' | 'error'>,
   now: number,
   error?: AssistantMessage['error']
-): AssistantMessage => ({
-  ...reply,
-  status,
-  error,
-  blocks: reply.blocks.flatMap((block): ReplyBlock[] => {
+): AssistantMessage => {
+  const blocks = reply.blocks.flatMap((block): ReplyBlock[] => {
     if (reply.stopReason === 'refusal' && (block.type === 'thinking' || block.type === 'text')) {
       return []
     }
     return block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
       ? [{ ...block, endedAt: now }]
       : [block]
-  }),
-})
+  })
+  const matched = new Set(
+    blocks.flatMap((block) => (block.type === 'tool_result' ? [block.tool_use_id] : []))
+  )
+  const unresolved = blocks.filter(
+    (block): block is ToolCallPart => block.type === 'tool_use' && !matched.has(block.id)
+  )
+  if (unresolved.length) {
+    const resultStatus = status === 'stopped' ? 'stopped' : 'failed'
+    const content = translateCurrentMessage(
+      resultStatus === 'stopped' ? 'workspaceStopped' : 'workspaceBadCall'
+    )
+    blocks.push(
+      ...unresolved.map(
+        (call): ToolResultPart => ({
+          type: 'tool_result',
+          tool_use_id: call.id,
+          status: resultStatus,
+          content,
+        })
+      )
+    )
+  }
+  return { ...reply, status, error, blocks }
+}
 
 /** 回复里所有文本块拼起来，用于复制与判断是否有回答 */
 export const getReplyText = (reply: AssistantMessage) =>

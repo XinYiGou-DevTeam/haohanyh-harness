@@ -14,7 +14,7 @@ Object.assign(globalThis, {
 const { relativePath } = await import('../src/services/workspace/fileSystem.js')
 const { executeTool, permissionFor, tools } = await import('../src/services/tools/registry.js')
 const { runToolRound } = await import('../src/services/tools/loop.js')
-const { toRequestMessages } = await import('../src/services/chat/reply.js')
+const { settleReply, toRequestMessages } = await import('../src/services/chat/reply.js')
 const { buildChatCompletionBody } = await import('../src/services/api/openai.js')
 const { alternateBody } = await import('../src/services/api/alternate.js')
 
@@ -174,6 +174,27 @@ test('stopping before execution pairs every pending call with a stopped result',
   const outcome = await runToolRound(reply, 0, context(fs, 'full', controller.signal), next => { reply = next })
   assert.equal(outcome, 'stopped')
   assert.deepEqual(reply.blocks.slice(-2).map((block) => block.type === 'tool_result' ? [block.tool_use_id, block.status] : null), [['s1', 'stopped'], ['s2', 'stopped']])
+})
+
+test('stopping or failing a stream pairs tool calls that never reached execution', () => {
+  const pending: AssistantMessage = {
+    id: 'pending', role: 'assistant', createdAt: 2, model: 'test', prefix: true,
+    status: 'streaming', stopReason: 'tool_use', blocks: [
+      call('write_file', 'never-ran', { path: 'a.txt', content: 'change' }),
+    ],
+  }
+  for (const [status, expected] of [['stopped', 'stopped'], ['error', 'failed']] as const) {
+    const settled = settleReply(pending, status, 3)
+    assert.deepEqual(
+      settled.blocks.filter(block => block.type === 'tool_result').map(block => block.type === 'tool_result' ? [block.tool_use_id, block.status] : null),
+      [['never-ran', expected]]
+    )
+    assert.ok(toRequestMessages([], { id: 'question', role: 'user', content: 'test', files: [], createdAt: 1 }, settled).every(message =>
+      message.role !== 'assistant' || message.content.every(block => block.type !== 'tool_use') ||
+      (message.content.filter(block => block.type === 'tool_use').every(callBlock =>
+        settled.blocks.some(block => block.type === 'tool_result' && block.tool_use_id === callBlock.id))))
+    )
+  }
 })
 
 test('tool history is returned as paired calls and results for native and OpenAI protocols', () => {
