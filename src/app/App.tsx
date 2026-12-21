@@ -21,10 +21,10 @@ import { Toast } from '../components/base/Toast.js'
 import { showToast } from '../components/base/toastState.js'
 import { onUploadNotice } from '../services/attachments.js'
 import { Button } from '../components/base/Button.js'
-import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider } from '../components/sider/mobileSiderState.js'
 import { initImageAssets } from '../services/images/store.js'
-import { MobileSider, Sider } from '../components/sider/Sider.js'
+import { Sider } from '../components/sider/Sider.js'
+import { SessionActivityProvider } from '../components/sider/SessionActivity.js'
 import styles from './App.module.css'
 
 export const App = () => {
@@ -94,9 +94,9 @@ export const App = () => {
   }, [])
 
   return (
-    <>
+    <SessionActivityProvider>
       <div ref={frameRef} className={styles.frame}>
-        {isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />}
+        <Sider mobile={isMobile} collapsed={siderCollapsed} />
         <main className={styles.main}>
           {saveError ? (
             <div className={styles.saveError} role="alert">
@@ -112,7 +112,6 @@ export const App = () => {
             </div>
           ) : null}
           <div className={styles.content}>
-            {siderCollapsed ? <CollapsedSider /> : null}
             {!ready || (activeId !== null && !session) ? (
               <div className={styles.loadingView}>
                 {isMobile ? <MobileHeader /> : null}
@@ -155,6 +154,6 @@ export const App = () => {
       <SettingsDialog />
       <BrowserKeyDialog />
       <Toast />
-    </>
+    </SessionActivityProvider>
   )
 }

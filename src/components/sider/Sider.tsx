@@ -1,6 +1,6 @@
 import { BrandMark } from '../base/Brand.js'
 import clsx from 'clsx'
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { IconPanelLeftOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
 import { setSiderCollapsed } from '../../services/settings.js'
@@ -12,19 +12,59 @@ import { IconButton } from '../base/IconButton.js'
 import { Modal } from '../base/Modal.js'
 import { showToast } from '../base/toastState.js'
 import { openSettings } from '../settings/settingsDialogState.js'
+import { CollapsedSider } from './CollapsedSider.js'
 import { closeMobileSider, useMobileSider } from './mobileSiderState.js'
 import { SessionItem } from './SessionItem.js'
+import { useSessionActivity } from './SessionActivity.js'
 import styles from './Sider.module.css'
 
-/** 展开的侧边栏：名称与收起按钮、开启新对话、按时间分组的会话列表、底部设置；移动端放在抽屉里，收起按钮关闭抽屉 */
-export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+/** 收起时保留列表的滚动位置，移动端抽屉与桌面端共用同一份内容。 */
+export const Sider = memo(function Sider({
+  mobile,
+  collapsed,
+}: {
+  mobile: boolean
+  collapsed: boolean
+}) {
+  const drawerOpen = useMobileSider((state) => state.open)
+  const hidden = mobile ? !drawerOpen : collapsed
+
+  return (
+    <>
+      {mobile ? (
+        <div className={styles.drawerMask} aria-hidden={!drawerOpen} onClick={closeMobileSider} />
+      ) : (
+        <CollapsedSider visible={collapsed} />
+      )}
+      <aside
+        id="chat-sider"
+        className={mobile ? styles.drawer : styles.panel}
+        aria-hidden={hidden}
+        {...(hidden && { inert: '' })}
+      >
+        <SiderContent mobile={mobile} />
+      </aside>
+    </>
+  )
+})
+
+const SiderContent = ({ mobile }: { mobile: boolean }) => {
   const t = useTranslate()
   const sessions = useChatStore((state) => state.sessions)
   const activeId = useChatStore((state) => state.activeId)
+  const activity = useSessionActivity()
   const [now, setNow] = useState(Date.now)
   const groups = useMemo(() => groupSessions(sessions, now, t), [sessions, now, t])
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [deletePending, setDeletePending] = useState(false)
+  const listRef = useRef<HTMLDivElement>(null)
+  const latestId = sessions[0]?.id
+
+  useLayoutEffect(() => {
+    if (listRef.current && latestId && latestId === useChatStore.getState().activeId) {
+      listRef.current.scrollTop = 0
+    }
+  }, [latestId])
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -60,6 +100,8 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         <IconButton
           size="m"
           icon={<IconPanelLeftOutline16 />}
+          aria-controls="chat-sider"
+          aria-expanded
           tooltip={t('collapseSiderbarButton')}
           tooltipPlacement="bottom"
           onClick={() => (mobile ? closeMobileSider() : setSiderCollapsed(true))}
@@ -79,7 +121,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         {t('newChat')}
       </button>
       <div className={styles.listWrap}>
-        <div className={styles.list}>
+        <div className={styles.list} ref={listRef}>
           {groups.map((group) => (
             <div key={group.key} className={styles.section}>
               <div className={styles.sectionHeader}>{group.label}</div>
@@ -88,7 +130,8 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
                   key={session.id}
                   session={session}
                   active={session.id === activeId}
-                  onDelete={() => setDeleting(session)}
+                  activity={activity.get(session.id)}
+                  onDelete={setDeleting}
                 />
               ))}
             </div>
@@ -141,21 +184,5 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         </Modal>
       ) : null}
     </div>
-  )
-}
-
-/** 移动端抽屉：浮在页面上方，点空白区域关闭。 */
-export const MobileSider = () => {
-  const open = useMobileSider((state) => state.open)
-  if (!open) {
-    return null
-  }
-  return (
-    <>
-      <div className={styles.drawerMask} onClick={closeMobileSider} />
-      <div className={styles.drawer}>
-        <Sider mobile />
-      </div>
-    </>
   )
 }

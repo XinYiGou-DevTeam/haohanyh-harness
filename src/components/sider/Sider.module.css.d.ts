@@ -1,4 +1,5 @@
 declare const styles: {
+  readonly panel: string
   readonly sider: string
   readonly top: string
   readonly appName: string
@@ -14,6 +15,7 @@ declare const styles: {
   readonly settingsLabel: string
   readonly collapsed: string
   readonly collapsedGroup: string
+  readonly menuIcon: string
   readonly drawer: string
   readonly drawerMask: string
   readonly mobile: string

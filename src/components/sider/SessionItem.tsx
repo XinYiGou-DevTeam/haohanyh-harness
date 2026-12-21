@@ -1,26 +1,81 @@
 import clsx from 'clsx'
 import { memo, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { IconEditOutline16, IconEllipsisOutline16, IconTrashOutline16 } from '../base/icons.js'
+import {
+  IconEditOutline16,
+  IconEllipsisOutline16,
+  IconTrashOutline16,
+  IconWarningOutline16,
+} from '../base/icons.js'
 import { renameSession, selectSession } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { IconButton } from '../base/IconButton.js'
 import { Menu } from '../base/Menu.js'
 import { closeMobileSider } from './mobileSiderState.js'
+import type { SessionActivity } from './SessionActivity.js'
 import styles from './SessionItem.module.css'
+
+const activityLabels = {
+  generating: 'sessionGenerating',
+  done: 'sessionCompleted',
+  unread: 'sessionUnread',
+  error: 'sessionFailed',
+} as const
+
+const ActivityIcon = ({ activity }: { activity: SessionActivity }) => {
+  if (activity === 'error') {
+    return <IconWarningOutline16 />
+  }
+  if (activity === 'unread') {
+    return <span className={styles.dot} />
+  }
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {activity === 'generating' ? (
+        <>
+          <circle cx="8" cy="8" r="6" opacity="0.2" />
+          <path className={styles.arc} d="M8 2a6 6 0 0 1 6 6" />
+        </>
+      ) : (
+        <path className={styles.check} pathLength="1" d="m2.75 8.3 3.4 3.4 7.1-7.4" />
+      )}
+    </svg>
+  )
+}
 
 export const SessionItem = memo(function SessionItem({
   session,
   active,
+  activity,
   onDelete,
 }: {
   session: SessionSummary
   active: boolean
-  onDelete: () => void
+  activity?: SessionActivity
+  onDelete: (session: SessionSummary) => void
 }) {
   const t = useTranslate()
   const [editing, setEditing] = useState(false)
+  const [entering, setEntering] = useState(
+    active && session.createdAt === session.updatedAt && activity === 'generating'
+  )
+  // 提示结束时保留图形直到淡出，读屏状态立即清除。
+  const [icon, setIcon] = useState(activity)
+  if (activity && activity !== icon) {
+    setIcon(activity)
+  }
   const displayTitle = session.title || t('untitledChat')
+  const label = activity && t(activityLabels[activity])
 
   if (editing) {
     const finish = (title: string) => {
@@ -49,14 +104,35 @@ export const SessionItem = memo(function SessionItem({
 
   return (
     <div
-      className={clsx(styles.item, active && styles.active)}
-      onClick={() => {
-        selectSession(session.id)
-        closeMobileSider()
-      }}
+      className={clsx(styles.item, active && styles.active, entering && styles.entering)}
+      onAnimationEnd={entering ? () => setEntering(false) : undefined}
     >
-      <div className={styles.title}>{displayTitle}</div>
-      <div className={styles.action} onClick={(event) => event.stopPropagation()}>
+      <button
+        className={styles.select}
+        type="button"
+        aria-label={displayTitle}
+        aria-description={label}
+        aria-current={active ? 'true' : undefined}
+        onClick={() => {
+          selectSession(session.id)
+          closeMobileSider()
+        }}
+      >
+        <span
+          className={styles.activity}
+          data-state={activity}
+          data-icon={icon}
+          role={activity && 'status'}
+          aria-hidden={!activity}
+          aria-label={label}
+          title={label}
+          onTransitionEnd={!activity && icon ? () => setIcon(undefined) : undefined}
+        >
+          {icon && <ActivityIcon activity={icon} />}
+        </span>
+        <span className={styles.title}>{displayTitle}</span>
+      </button>
+      <div className={styles.action}>
         <Menu
           options={[
             {
@@ -70,12 +146,17 @@ export const SessionItem = memo(function SessionItem({
               label: t('delete'),
               icon: <IconTrashOutline16 />,
               danger: true,
-              onSelect: onDelete,
+              onSelect: () => onDelete(session),
             },
           ]}
         >
-          {({ toggle }) => (
-            <IconButton icon={<IconEllipsisOutline16 />} aria-label={t('more')} onClick={toggle} />
+          {({ open, toggle }) => (
+            <IconButton
+              icon={<IconEllipsisOutline16 />}
+              aria-label={t('more')}
+              aria-expanded={open}
+              onClick={toggle}
+            />
           )}
         </Menu>
       </div>

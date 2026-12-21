@@ -12,6 +12,10 @@ export const en = {
   advanced: 'Advanced',
   sessionMode: '{mode} mode',
   sessionLoading: 'Loading chats...',
+  sessionGenerating: 'Generating a reply',
+  sessionCompleted: 'Reply ready',
+  sessionUnread: 'New reply',
+  sessionFailed: 'Generation failed',
   sessionListLoadFailed: 'Unable to load the chat list. Please try again.',
   sessionLoadFailed: 'Unable to load this chat. Please try again.',
   sessionSaveFailed:

@@ -11,6 +11,9 @@
   flex-shrink: 0;
   height: 60px;
   padding: 12px 18px 0;
+  @media (prefers-reduced-motion: no-preference) {
+    transition: padding-left var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  }
   box-sizing: border-box;
   background: var(--dsw-alias-bg-base);
 }
