@@ -12,6 +12,7 @@ import {
 } from '../base/icons.js'
 import { renameSession, selectSession } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
+import { useWorkspace } from '../../services/workspace/store.js'
 import { IconButton } from '../base/IconButton.js'
 import { Menu } from '../base/Menu.js'
 import { closeMobileSider } from './mobileSiderState.js'
@@ -70,6 +71,10 @@ export const SessionItem = memo(function SessionItem({
 }) {
   const t = useTranslate()
   const locale = useSettings((state) => state.locale)
+  // 旧会话可能没有工作区记录。仅当前会话可借用选择器显示的目录名。
+  const workspaceName = useWorkspace(
+    (state) => session.workspaceName ?? (active ? state.name : undefined)
+  )
   const anchorRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const { open, setOpen, schedule, cancel } = useDelayedOpen()
@@ -195,7 +200,10 @@ export const SessionItem = memo(function SessionItem({
           }
         }}
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          if (
+            !event.currentTarget.matches(':hover') &&
+            !event.currentTarget.contains(event.relatedTarget as Node | null)
+          ) {
             schedule(false, 0)
           }
         }}
@@ -276,10 +284,10 @@ export const SessionItem = memo(function SessionItem({
               onMouseLeave={() => schedule(false, 120)}
             >
               <strong className={cardStyles.title}>{displayTitle}</strong>
-              {session.workspaceName ? (
-                <div className={cardStyles.workspace} title={session.workspaceName}>
+              {workspaceName ? (
+                <div className={cardStyles.workspace} title={workspaceName}>
                   <span>{t('sessionWorkspace')}</span>
-                  <bdi>{session.workspaceName}</bdi>
+                  <bdi>{workspaceName}</bdi>
                 </div>
               ) : null}
               <div className={cardStyles.lastChat}>

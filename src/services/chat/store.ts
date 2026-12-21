@@ -695,6 +695,7 @@ export const sendMessage = (targetSessionId: string | null) => {
     return false
   }
   const now = Date.now()
+  const workspaceName = useWorkspace.getState().name ?? target?.workspaceName
   const history = target ? getVisibleMessages(target) : []
   const question: UserMessage = {
     id: createId(),
@@ -720,6 +721,7 @@ export const sendMessage = (targetSessionId: string | null) => {
     updateSession(sessionId, (session) => ({
       ...appendBranch(session, history.at(-1)?.id ?? null, [question, reply]),
       models,
+      workspaceName,
       updatedAt: now,
     }))
   } else {
@@ -728,6 +730,7 @@ export const sendMessage = (targetSessionId: string | null) => {
       id: sessionId,
       title: text.replace(/\s+/g, ' ').slice(0, 32) || files[0]?.name || '',
       titlePending: mode !== 'image',
+      workspaceName,
       createdAt: now,
       updatedAt: now,
       messages: [question, reply],
@@ -752,6 +755,19 @@ export const sendMessage = (targetSessionId: string | null) => {
   clearSentDraft(targetSessionId, question.materialId)
   void streamReply(sessionId, reply, { history, question }, settings)
   return { sessionId, messageId: reply.id }
+}
+
+/** 保存会话选中的目录名，不改动上次聊天时间和列表顺序。 */
+export const setSessionWorkspace = (id: string, workspaceName?: string) => {
+  if (get().importingHistory || deletingSessions.has(id)) {
+    return
+  }
+  const session = getSession(id)
+  if (!session || session.workspaceName === workspaceName) {
+    return
+  }
+  updateSession(id, (current) => ({ ...current, workspaceName }))
+  persist(id)
 }
 
 /** 切换分支后，不能继续使用已隐藏的旧回答图片。重画时从原问题的参考图开始。 */
@@ -1454,9 +1470,8 @@ const streamReply = async (
   const { fs, name } = useWorkspace.getState()
   const workspace = initial.mode !== 'image' && capability.supportsTools === true ? fs : undefined
   const tools = workspace ? toolDefinitions() : undefined
-  if (workspace && name && session?.workspaceName !== name) {
-    updateSession(sessionId, (current) => ({ ...current, workspaceName: name }))
-    persist(sessionId)
+  if (name) {
+    setSessionWorkspace(sessionId, name)
   }
   const requestTitle = !!session && initial.mode !== 'image' && needsTitle(session)
   let inlineTitle = false

@@ -135,7 +135,7 @@ export type Session = {
   permissionMode?: PermissionMode
   id: string
   title: string
-  /** 最近一次回复使用的工作区根目录名称；浏览器未提供绝对路径。 */
+  /** 会话最近选中的工作区根目录名称，浏览器未提供绝对路径。 */
   workspaceName?: string
   /** 首次成功回复可替换临时标题。旧记录仅在标题为空时允许补齐。 */
   titlePending?: boolean

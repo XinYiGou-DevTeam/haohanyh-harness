@@ -125,7 +125,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
       </button>
       {canPickDirectory() ? (
         <div className={styles.workspaceSection}>
-          <WorkspacePicker placement="sidebar" />
+          <WorkspacePicker placement="sidebar" sessionId={activeId} />
           <WorkspaceFiles />
         </div>
       ) : null}

@@ -96,27 +96,29 @@ export async function restoreWorkspace() {
 export async function addWorkspace() {
   const handle = await window.showDirectoryPicker?.(access)
   if (!handle) {
-    return
+    return false
   }
   const id = createId()
   roots.set(id, handle)
   await saveWorkspaceHandle(id, handle)
   const current = useWorkspace.getState().workspaces
   useWorkspace.setState({ workspaces: [...current.filter((workspace) => workspace.id !== id), { id, name: handle.name }] })
-  await setActiveWorkspace(id, true)
+  return setActiveWorkspace(id, true)
 }
 
+/** 仅当本次选择仍然有效时返回 true，授权结果不影响目录名的显示。 */
 export async function setActiveWorkspace(id?: string, requestPermission = false) {
-  selectionEpoch++
   const handle = id ? roots.get(id) : undefined
   if (id && !handle) {
-    return
+    return false
   }
+  const epoch = ++selectionEpoch
   publish(id)
   await saveActiveWorkspaceId(id)
   if (id) {
     await checkWorkspace(requestPermission, id)
   }
+  return epoch === selectionEpoch && useWorkspace.getState().activeId === id
 }
 
 /** Compatibility for callers that replace the single initial selection. */
@@ -126,18 +128,16 @@ export const closeWorkspace = () => setActiveWorkspace(undefined)
 
 export async function forgetWorkspace(id: string) {
   if (!roots.has(id)) {
-    return
+    return false
   }
-  const activeId = useWorkspace.getState().activeId
   roots.delete(id)
   await removeWorkspaceHandle(id)
   const workspaces = useWorkspace.getState().workspaces.filter((workspace) => workspace.id !== id)
-  if (activeId === id) {
-    useWorkspace.setState({ workspaces, activeId: undefined, name: undefined, fs: undefined })
-    await saveActiveWorkspaceId(undefined)
-  } else {
-    useWorkspace.setState({ workspaces })
+  useWorkspace.setState({ workspaces })
+  if (useWorkspace.getState().activeId === id) {
+    return setActiveWorkspace(undefined)
   }
+  return false
 }
 
 export function watchWorkspace(fs: WorkspaceFileSystem, controller: AbortController) {

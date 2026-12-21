@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslate } from '../../i18n/index.js'
+import { setSessionWorkspace } from '../../services/chat/store.js'
 import {
   addWorkspace,
   canPickDirectory,
@@ -25,9 +26,11 @@ import { showToast } from '../base/toastState.js'
 import styles from './WorkspacePicker.module.css'
 
 export function WorkspacePicker({
+  sessionId,
   placement = 'composer',
   unsupported = false,
 }: {
+  sessionId: string | null
   placement?: 'composer' | 'sidebar'
   unsupported?: boolean
 }) {
@@ -55,13 +58,18 @@ export function WorkspacePicker({
       showToast(t('workspaceOpenFailed'))
     }
   }
+  const saveSelection = (selected: boolean) => {
+    if (selected && sessionId) {
+      setSessionWorkspace(sessionId, useWorkspace.getState().name)
+    }
+  }
   const add = () => {
     setOpen(false)
-    void addWorkspace().catch(onError)
+    void addWorkspace().then(saveSelection).catch(onError)
   }
-  const close = () => {
+  const select = (id?: string) => {
     setOpen(false)
-    void setActiveWorkspace(undefined).catch(onError)
+    void setActiveWorkspace(id, true).then(saveSelection).catch(onError)
   }
   const activeName = name || t('workspaceChoose')
   return (
@@ -115,10 +123,7 @@ export function WorkspacePicker({
                       aria-checked={workspace.id === activeId}
                       className={styles.option}
                       title={workspace.name}
-                      onClick={() => {
-                        setOpen(false)
-                        void setActiveWorkspace(workspace.id, true).catch(onError)
-                      }}
+                      onClick={() => select(workspace.id)}
                     >
                       <span className={styles.icon}>
                         <IconFolderCloseOutline16 />
@@ -135,7 +140,9 @@ export function WorkspacePicker({
                       className={styles.forget}
                       icon={<IconCloseFill14 />}
                       tooltip={t('workspaceForget', { name: workspace.name })}
-                      onClick={() => void forgetWorkspace(workspace.id).catch(onError)}
+                      onClick={() =>
+                        void forgetWorkspace(workspace.id).then(saveSelection).catch(onError)
+                      }
                     />
                   </div>
                 ))}
@@ -148,7 +155,12 @@ export function WorkspacePicker({
                   <span className={styles.label}>{t('workspaceAdd')}</span>
                 </button>
                 {activeId ? (
-                  <button type="button" role="menuitem" className={styles.option} onClick={close}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.option}
+                    onClick={() => select()}
+                  >
                     <span className={styles.icon}>
                       <IconCloseOutline16 />
                     </span>

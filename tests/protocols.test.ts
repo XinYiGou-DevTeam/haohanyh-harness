@@ -534,13 +534,23 @@ test('chat titles follow the first completed reply and never override a manual r
   const { setDraftText } = await import('../src/services/chat/drafts.ts')
   const { loadSession, loadSessionSummaries } = await import('../src/services/chat/db.ts')
   const { getReplyText } = await import('../src/services/chat/reply.ts')
-  const { initChat, sendMessage, stopReply, regenerateReply, renameSession, useChatStore } =
-    await import('../src/services/chat/store.ts')
+  const {
+    initChat,
+    sendMessage,
+    stopReply,
+    regenerateReply,
+    renameSession,
+    setSessionWorkspace,
+    useChatStore,
+  } = await import('../src/services/chat/store.ts')
+  const { useWorkspace } = await import('../src/services/workspace/store.ts')
   const original = { settings: useSettings.getState(), fetch: globalThis.fetch }
+  const originalWorkspace = useWorkspace.getState()
   Object.assign(globalThis, { document: { visibilityState: 'hidden' }, cancelAnimationFrame() {} })
   t.after(() => {
     globalThis.fetch = original.fetch
     useSettings.setState(original.settings, true)
+    useWorkspace.setState(originalWorkspace, true)
     Reflect.deleteProperty(globalThis, 'document')
     Reflect.deleteProperty(globalThis, 'cancelAnimationFrame')
   })
@@ -580,10 +590,30 @@ test('chat titles follow the first completed reply and never override a manual r
   const connection = { ...provider, models: ['gpt-5'], enabledModels: ['gpt-5'] }
   applyConnections([connection], connection.id, '', 'gpt-5', '')
   useSettings.setState({ mode: 'chat' })
+  useWorkspace.setState({ name: 'flow-mythos', fs: undefined })
   const id = send('请分析这个问题')
   assert.equal(getState().sessionCache[id].title, '请分析这个问题')
+  assert.equal(getState().sessionCache[id].workspaceName, 'flow-mythos')
   const first = await finish(id)
   assert.equal(first.title, '新标题')
+  assert.equal(first.workspaceName, 'flow-mythos')
+  assert.equal(
+    (await loadSessionSummaries()).find((summary) => summary.id === id)?.workspaceName,
+    'flow-mythos'
+  )
+  setSessionWorkspace(id, 'other-folder')
+  assert.equal(getState().sessionCache[id].workspaceName, 'other-folder')
+  assert.equal(getState().sessionCache[id].updatedAt, first.updatedAt)
+  assert.equal((await loadSession(id))?.workspaceName, 'other-folder')
+  assert.equal(
+    (await loadSessionSummaries()).find((summary) => summary.id === id)?.workspaceName,
+    'other-folder'
+  )
+  setSessionWorkspace(id, undefined)
+  assert.equal(getState().sessionCache[id].workspaceName, undefined)
+  assert.equal((await loadSession(id))?.workspaceName, undefined)
+  assert.equal((await loadSessionSummaries()).find((s) => s.id === id)?.workspaceName, undefined)
+  useWorkspace.setState(originalWorkspace, true)
   assert.match(requests[0], /flow-mythos:title/)
   const reply = first.messages.at(-1)
   assert.ok(reply?.role === 'assistant')

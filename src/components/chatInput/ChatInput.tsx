@@ -165,7 +165,10 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
     <>
       {canPickDirectory() ? (
         <div className={styles.workspaceBar}>
-          <WorkspacePicker unsupported={!!workspaceFs && capability.supportsTools !== true} />
+          <WorkspacePicker
+            sessionId={sessionId}
+            unsupported={!!workspaceFs && capability.supportsTools !== true}
+          />
         </div>
       ) : null}
       <div
