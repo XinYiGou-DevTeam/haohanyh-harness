@@ -255,6 +255,7 @@ type WebAuthnOperation =
   | 'registration'
   | 'registration-fallback'
   | 'registration-minimal'
+  | 'registration-rsa'
   | 'verification'
 type NormalizedWebAuthnError = Error & { operation?: WebAuthnOperation }
 
@@ -459,23 +460,25 @@ async function registerPasskey(salt: Uint8Array) {
     name: 'haohanyh-harness-api-key-vault',
     displayName: 'Haohanyh Harness API key vault',
   }
-  const create = (variant: 'prf' | 'standard' | 'minimal') => {
+  const create = (variant: 'prf' | 'standard' | 'minimal' | 'rsa') => {
     const publicKey = {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       rp:
-        variant === 'minimal'
+        variant === 'minimal' || variant === 'rsa'
           ? { name: 'Haohanyh AI' }
           : { id: currentRpId(), name: 'Haohanyh AI' },
       user,
       pubKeyCredParams:
         variant === 'minimal'
           ? [{ type: 'public-key' as const, alg: -7 }]
-          : [
+          : variant === 'rsa'
+            ? [{ type: 'public-key' as const, alg: -257 }]
+            : [
               { type: 'public-key' as const, alg: -7 },
               { type: 'public-key' as const, alg: -257 },
             ],
-      ...(variant === 'minimal' ? {} : { timeout: 120000 }),
-      ...(variant === 'minimal'
+      ...(variant === 'minimal' || variant === 'rsa' ? {} : { timeout: 120000 }),
+      ...(variant === 'minimal' || variant === 'rsa'
         ? {}
         : {
             authenticatorSelection: {
@@ -509,7 +512,14 @@ async function registerPasskey(salt: Uint8Array) {
       try {
         credential = await create('minimal')
       } catch (minimalError) {
-        throw normalizeWebAuthnError(minimalError, 'registration-minimal')
+        if (!(minimalError instanceof Error) || minimalError.name !== 'NotSupportedError') {
+          throw normalizeWebAuthnError(minimalError, 'registration-minimal')
+        }
+        try {
+          credential = await create('rsa')
+        } catch (rsaError) {
+          throw normalizeWebAuthnError(rsaError, 'registration-rsa')
+        }
       }
     }
   }
@@ -974,9 +984,11 @@ export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US'
         ? t('uiPasskeyStageRegistrationFallback')
         : operation === 'registration-minimal'
           ? t('uiPasskeyStageRegistrationMinimal')
-          : operation === 'verification'
-            ? t('uiPasskeyStageVerification')
-            : ''
+          : operation === 'registration-rsa'
+            ? t('uiPasskeyStageRegistrationRsa')
+            : operation === 'verification'
+              ? t('uiPasskeyStageVerification')
+              : ''
   if (
     code === 'passkey-provider-unavailable' ||
     code === 'passkey-browser-denied'

@@ -721,6 +721,7 @@ export const zh = {
   uiPasskeyStageRegistration: 'Passkey 创建阶段',
   uiPasskeyStageRegistrationFallback: '不带 PRF 的 Passkey 创建阶段',
   uiPasskeyStageRegistrationMinimal: '精简参数的 Passkey 创建阶段',
+  uiPasskeyStageRegistrationRsa: 'RSA 参数的 Passkey 创建阶段',
   uiPasskeyStageVerification: 'Passkey PRF 验证阶段',
   uiErrorPasskeyProviderUnavailable: '{stage}{name}：{message}。Android 请检查系统“密码、密钥和账号”中的通行密钥提供方，并确认设备已设置安全锁屏；再重试。',
   uiErrorPasskeyBrowser: '{stage}{name}：{message}。请检查浏览器是否支持创建 Passkey 及 PRF 扩展，再重试。',
