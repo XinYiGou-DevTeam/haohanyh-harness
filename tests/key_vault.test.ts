@@ -175,6 +175,42 @@ test('Passkey registration retries without PRF when the browser rejects the regi
   t.after(() => vault.removeKeyVault())
 })
 
+test('Passkey registration retries with minimal standard options after a strict NotSupportedError', async (t) => {
+  storage.clear()
+  vault.removeKeyVault()
+  const created: CredentialCreationOptions[] = []
+  t.mock.method(credentials, 'create', async (options?: CredentialCreationOptions) => {
+    created.push(options as CredentialCreationOptions)
+    if (created.length < 3) {
+      throw new DOMException('Not implemented', 'NotSupportedError')
+    }
+    return {
+      rawId: new Uint8Array([16, 17, 18]).buffer,
+      getClientExtensionResults: () => ({ prf: { enabled: false } }),
+    }
+  })
+  const assertionPrf = new Uint8Array(32).fill(34)
+  const get = t.mock.method(credentials, 'get', async () => ({
+    getClientExtensionResults: () => ({ prf: { results: { first: assertionPrf.slice().buffer } } }),
+  }))
+
+  await assert.rejects(
+    enableKeyVault({ demo: 'fixture-minimal-passkey-fallback-key' }),
+    /passkey-registration-pending/
+  )
+  assert.equal(created.length, 3)
+  assert.ok((created[0].publicKey?.extensions as { prf?: unknown }).prf)
+  assert.equal(created[1].publicKey?.extensions, undefined)
+  assert.equal(created[2].publicKey?.extensions, undefined)
+  assert.equal(created[2].publicKey?.authenticatorSelection, undefined)
+  assert.deepEqual(created[2].publicKey?.pubKeyCredParams, [{ type: 'public-key', alg: -7 }])
+  await vault.completePendingVaultSetup()
+  assert.equal(get.mock.callCount(), 1)
+  assert.equal(hasKeyVault(), true)
+  assert.deepEqual(await readKeyVaultRecords(), { demo: 'fixture-minimal-passkey-fallback-key' })
+  t.after(() => vault.removeKeyVault())
+})
+
 test('Passkey registration still reports NotSupportedError if the browser cannot create a credential', async (t) => {
   storage.clear()
   vault.removeKeyVault()
@@ -188,7 +224,7 @@ test('Passkey registration still reports NotSupportedError if the browser cannot
       assert.equal(reason instanceof Error, true)
       assert.equal(reason?.message, 'passkey-browser-error')
       const shown = vault.keyVaultErrorMessage(reason, 'zh-CN')
-      assert.match(shown, /Passkey 创建阶段NotSupportedError：Not implemented/)
+      assert.match(shown, /精简参数的 Passkey 创建阶段NotSupportedError：Not implemented/)
       return true
     }
   )

@@ -728,6 +728,7 @@ export const en = {
   uiErrorPasskeyRegistrationPending: 'The passkey was created. Tap Finish key setup to complete the final verification.',
   uiPasskeyStageRegistration: 'Passkey creation stage · ',
   uiPasskeyStageRegistrationFallback: 'Passkey creation without PRF · ',
+  uiPasskeyStageRegistrationMinimal: 'Minimal Passkey creation · ',
   uiPasskeyStageVerification: 'Passkey PRF verification stage · ',
   uiErrorPasskeyProviderUnavailable: '{stage}{name}: {message}. On Android, check the passkey provider under Passwords, passkeys and accounts, and make sure the device has a secure screen lock. Then retry.',
   uiErrorPasskeyBrowser: '{stage}{name}: {message}. Check that this browser supports passkey creation and the PRF extension, then try again.',

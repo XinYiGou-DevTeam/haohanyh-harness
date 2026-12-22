@@ -251,7 +251,11 @@ function isValidVaultKey(value: unknown): value is CryptoKey {
   )
 }
 
-type WebAuthnOperation = 'registration' | 'registration-fallback' | 'verification'
+type WebAuthnOperation =
+  | 'registration'
+  | 'registration-fallback'
+  | 'registration-minimal'
+  | 'verification'
 type NormalizedWebAuthnError = Error & { operation?: WebAuthnOperation }
 
 function withWebAuthnOperation(error: Error, operation: WebAuthnOperation) {
@@ -450,29 +454,42 @@ async function requestPrf(credentialId: string, salt: Uint8Array): Promise<Array
 
 async function registerPasskey(salt: Uint8Array) {
   assertWebAuthn()
-  const publicKey = {
-    challenge: crypto.getRandomValues(new Uint8Array(32)),
-    rp: { id: currentRpId(), name: 'Haohanyh AI' },
-    user: {
-      id: crypto.getRandomValues(new Uint8Array(16)),
-      name: 'haohanyh-harness-api-key-vault',
-      displayName: 'Haohanyh Harness API key vault',
-    },
-    pubKeyCredParams: [
-      { type: 'public-key', alg: -7 },
-      { type: 'public-key', alg: -257 },
-    ],
-    authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
-    timeout: 120000,
+  const user = {
+    id: crypto.getRandomValues(new Uint8Array(16)),
+    name: 'haohanyh-harness-api-key-vault',
+    displayName: 'Haohanyh Harness API key vault',
+  }
+  const create = (variant: 'prf' | 'standard' | 'minimal') => {
+    const publicKey = {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { id: currentRpId(), name: 'Haohanyh AI' },
+      user,
+      pubKeyCredParams:
+        variant === 'minimal'
+          ? [{ type: 'public-key' as const, alg: -7 }]
+          : [
+              { type: 'public-key' as const, alg: -7 },
+              { type: 'public-key' as const, alg: -257 },
+            ],
+      timeout: 120000,
+      ...(variant === 'minimal'
+        ? {}
+        : {
+            authenticatorSelection: {
+              residentKey: 'preferred' as const,
+              userVerification: 'required' as const,
+            },
+          }),
+      ...(variant === 'prf'
+        ? { extensions: { prf: { eval: { first: bufferSource(salt) } } } }
+        : {}),
+    }
+    return navigator.credentials.create({ publicKey } as unknown as CredentialCreationOptions) as
+      Promise<PublicKeyCredential | null>
   }
   let credential: PublicKeyCredential | null
   try {
-    credential = (await navigator.credentials.create({
-      publicKey: {
-        ...publicKey,
-        extensions: { prf: { eval: { first: bufferSource(salt) } } },
-      },
-    } as unknown as CredentialCreationOptions)) as PublicKeyCredential | null
+    credential = await create('prf')
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'NotSupportedError') {
       throw normalizeWebAuthnError(error, 'registration')
@@ -481,11 +498,16 @@ async function registerPasskey(salt: Uint8Array) {
     // evaluation during a later assertion. Register first, then require the
     // separate assertion before storing any vault data.
     try {
-      credential = (await navigator.credentials.create({
-        publicKey,
-      } as unknown as CredentialCreationOptions)) as PublicKeyCredential | null
+      credential = await create('standard')
     } catch (fallbackError) {
-      throw normalizeWebAuthnError(fallbackError, 'registration-fallback')
+      if (!(fallbackError instanceof Error) || fallbackError.name !== 'NotSupportedError') {
+        throw normalizeWebAuthnError(fallbackError, 'registration-fallback')
+      }
+      try {
+        credential = await create('minimal')
+      } catch (minimalError) {
+        throw normalizeWebAuthnError(minimalError, 'registration-minimal')
+      }
     }
   }
   if (!credential) {
@@ -947,9 +969,11 @@ export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US'
       ? t('uiPasskeyStageRegistration')
       : operation === 'registration-fallback'
         ? t('uiPasskeyStageRegistrationFallback')
-        : operation === 'verification'
-          ? t('uiPasskeyStageVerification')
-          : ''
+        : operation === 'registration-minimal'
+          ? t('uiPasskeyStageRegistrationMinimal')
+          : operation === 'verification'
+            ? t('uiPasskeyStageVerification')
+            : ''
   if (
     code === 'passkey-provider-unavailable' ||
     code === 'passkey-browser-denied'
