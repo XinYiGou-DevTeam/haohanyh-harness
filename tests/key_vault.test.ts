@@ -138,6 +138,63 @@ test('Android Credential Manager registration failures retain their native diagn
   assert.equal(hasKeyVault(), false)
 })
 
+test('Passkey registration retries without PRF when the browser rejects the registration extension', async (t) => {
+  storage.clear()
+  vault.removeKeyVault()
+  let created: CredentialCreationOptions[] = []
+  t.mock.method(credentials, 'create', async (options?: CredentialCreationOptions) => {
+    created.push(options as CredentialCreationOptions)
+    if (created.length === 1) {
+      throw new DOMException('Not implemented', 'NotSupportedError')
+    }
+    return {
+      rawId: new Uint8Array([10, 11, 12]).buffer,
+      getClientExtensionResults: () => ({ prf: { enabled: false } }),
+    }
+  })
+  const assertionPrf = new Uint8Array(32).fill(31)
+  const get = t.mock.method(credentials, 'get', async () => ({
+    getClientExtensionResults: () => ({ prf: { results: { first: assertionPrf.slice().buffer } } }),
+  }))
+
+  await assert.rejects(
+    enableKeyVault({ demo: 'fixture-prf-registration-fallback-key' }),
+    /passkey-registration-pending/
+  )
+
+  assert.equal(created.length, 2)
+  assert.ok((created[0].publicKey?.extensions as { prf?: unknown }).prf)
+  assert.equal(created[1].publicKey?.extensions, undefined)
+  assert.equal(vault.hasPendingVaultSetup(), true)
+  assert.equal(hasKeyVault(), false)
+  await vault.completePendingVaultSetup()
+  assert.equal(get.mock.callCount(), 1)
+  assert.equal(vault.hasPendingVaultSetup(), false)
+  assert.equal(hasKeyVault(), true)
+  assert.deepEqual(await readKeyVaultRecords(), { demo: 'fixture-prf-registration-fallback-key' })
+  t.after(() => vault.removeKeyVault())
+})
+
+test('Passkey registration still reports NotSupportedError if the browser cannot create a credential', async (t) => {
+  storage.clear()
+  vault.removeKeyVault()
+  t.mock.method(credentials, 'create', async () => {
+    throw new DOMException('Not implemented', 'NotSupportedError')
+  })
+
+  await assert.rejects(
+    enableKeyVault({ demo: 'fixture-passkey-unimplemented-key' }),
+    (reason) => {
+      assert.equal(reason instanceof Error, true)
+      assert.equal(reason?.message, 'passkey-browser-error')
+      const shown = vault.keyVaultErrorMessage(reason, 'zh-CN')
+      assert.match(shown, /NotSupportedError：Not implemented/)
+      return true
+    }
+  )
+  assert.equal(hasKeyVault(), false)
+})
+
 test('WebAuthn NotAllowedError remains a cancellation instead of a provider failure', async () => {
   storage.clear()
   vault.removeKeyVault()

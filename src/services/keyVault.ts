@@ -440,29 +440,43 @@ async function requestPrf(credentialId: string, salt: Uint8Array): Promise<Array
 
 async function registerPasskey(salt: Uint8Array) {
   assertWebAuthn()
-  const options = {
-    publicKey: {
-      challenge: crypto.getRandomValues(new Uint8Array(32)),
-      rp: { id: currentRpId(), name: 'Haohanyh AI' },
-      user: {
-        id: crypto.getRandomValues(new Uint8Array(16)),
-        name: 'haohanyh-harness-api-key-vault',
-        displayName: 'Haohanyh Harness API key vault',
-      },
-      pubKeyCredParams: [
-        { type: 'public-key', alg: -7 },
-        { type: 'public-key', alg: -257 },
-      ],
-      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
-      timeout: 120000,
-      extensions: { prf: { eval: { first: bufferSource(salt) } } },
+  const publicKey = {
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    rp: { id: currentRpId(), name: 'Haohanyh AI' },
+    user: {
+      id: crypto.getRandomValues(new Uint8Array(16)),
+      name: 'haohanyh-harness-api-key-vault',
+      displayName: 'Haohanyh Harness API key vault',
     },
-  } as unknown as CredentialCreationOptions
+    pubKeyCredParams: [
+      { type: 'public-key', alg: -7 },
+      { type: 'public-key', alg: -257 },
+    ],
+    authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+    timeout: 120000,
+  }
   let credential: PublicKeyCredential | null
   try {
-    credential = (await navigator.credentials.create(options)) as PublicKeyCredential | null
+    credential = (await navigator.credentials.create({
+      publicKey: {
+        ...publicKey,
+        extensions: { prf: { eval: { first: bufferSource(salt) } } },
+      },
+    } as unknown as CredentialCreationOptions)) as PublicKeyCredential | null
   } catch (error) {
-    throw normalizeWebAuthnError(error)
+    if (!(error instanceof Error) || error.name !== 'NotSupportedError') {
+      throw normalizeWebAuthnError(error)
+    }
+    // Some mobile browsers reject PRF during registration but support PRF
+    // evaluation during a later assertion. Register first, then require the
+    // separate assertion before storing any vault data.
+    try {
+      credential = (await navigator.credentials.create({
+        publicKey,
+      } as unknown as CredentialCreationOptions)) as PublicKeyCredential | null
+    } catch (fallbackError) {
+      throw normalizeWebAuthnError(fallbackError)
+    }
   }
   if (!credential) {
     throw new Error('passkey-cancelled')
