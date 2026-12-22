@@ -16,7 +16,6 @@ declare const styles: {
   readonly functionRow: string
   readonly workspaceControls: string
   readonly permissionButton: string
-  readonly workspaceHint: string
   readonly modeSwitch: string
   readonly modeButton: string
   readonly modeSelected: string

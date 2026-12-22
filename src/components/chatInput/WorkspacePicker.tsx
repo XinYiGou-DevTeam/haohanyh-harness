@@ -24,10 +24,8 @@ import styles from './WorkspacePicker.module.css'
 
 export function WorkspacePicker({
   sessionId,
-  unsupported = false,
 }: {
   sessionId: string | null
-  unsupported?: boolean
 }) {
   const t = useTranslate()
   const { workspaces, activeId, name, fs, ready } = useWorkspace()
@@ -88,9 +86,6 @@ export function WorkspacePicker({
         >
           {t('workspaceReauthorize')}
         </button>
-      ) : null}
-      {unsupported && fs ? (
-        <small className={styles.hint}>{t('workspaceUnsupportedModel')}</small>
       ) : null}
       {open
         ? createPortal(

@@ -233,6 +233,29 @@ test('Kimi image input follows an explicit managed-provider declaration', () => 
   assert.equal(resolveModel({ ...declared, managed: false }, id).cap.supportsVision, undefined)
   assert.equal(resolveModel(declared, 'kimi-k3.1-pro').cap.supportsVision, undefined)
 })
+test('official tool support applies through its managed upstream and stays model- and protocol-specific', () => {
+  const id = 'gpt-5'
+  const upstream = {
+    ...connection('/_hm/fixture/v1'),
+    managed: true,
+    upstreamBaseUrl: 'https://api.openai.com/v1',
+  }
+  assert.equal(resolveModel(upstream, id).cap.supportsTools, true)
+  assert.equal(resolveModel(upstream, id).origin('supportsTools'), 'official')
+  assert.equal(
+    resolveModel({ ...upstream, upstreamBaseUrl: 'https://api.openai.com.attacker.test/v1' }, id)
+      .cap.supportsTools,
+    undefined
+  )
+  assert.equal(resolveModel(upstream, id, {}, {}, 'anthropic').cap.supportsTools, undefined)
+  assert.equal(resolveModel(upstream, id, { supportsTools: false }).cap.supportsTools, false)
+  const declaredFalse = {
+    ...upstream,
+    catalog: [{ id, protocols: ['openai' as const], capabilities: { supportsTools: false } }],
+  }
+  assert.equal(resolveModel(declaredFalse, id).cap.supportsTools, false)
+  assert.equal(resolveModel(upstream, 'custom-unknown').cap.supportsTools, undefined)
+})
 test('managed image input declarations apply only to the matching model and protocol', () => {
   const id = 'custom-vision'
   const pro = { ...connection('/_hm/fixture/v1'), managed: true, visionModels: [id] }

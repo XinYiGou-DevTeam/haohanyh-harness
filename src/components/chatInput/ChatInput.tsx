@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { memo, useCallback, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   IconPaperclipOutline16,
   IconSendOutline16,
@@ -45,6 +45,8 @@ import { useImageStore } from '../../services/images/store.js'
 import { ImageParameters } from './ImageParameters.js'
 import { ModelPicker } from './ModelPicker.js'
 import { PermissionSelect } from '../settings/PermissionSelect.js'
+import { Button } from '../base/Button.js'
+import { Modal } from '../base/Modal.js'
 
 type ChatInputProps = { sessionId: string | null; lockedMode?: AppMode }
 
@@ -77,7 +79,29 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const { cap: capability, levels } = getChatModelContext(settings)
-  const workspaceFs = useWorkspace((state) => state.fs)
+  const activeWorkspaceId = useWorkspace((state) => state.activeId)
+  const workspaceName = useWorkspace((state) => state.name)
+  const sessionWorkspaceId = useChatStore((state) =>
+    sessionId === null ? undefined : state.sessionCache[sessionId]?.workspaceId
+  )
+  const [unsupportedToolsNoticeOpen, setUnsupportedToolsNoticeOpen] = useState(false)
+  useEffect(() => {
+    setUnsupportedToolsNoticeOpen(
+      mode !== 'image' &&
+        Boolean(workspaceName) &&
+        (sessionId === null || sessionWorkspaceId === activeWorkspaceId) &&
+        capability.supportsTools !== true
+    )
+  }, [
+    activeWorkspaceId,
+    capability.supportsTools,
+    mode,
+    sessionId,
+    sessionWorkspaceId,
+    settings.chatId,
+    settings.chatModel,
+    workspaceName,
+  ])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const acceptFiles = (files: File[]) => {
@@ -165,10 +189,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
     <>
       {canPickDirectory() ? (
         <div className={styles.workspaceBar}>
-          <WorkspacePicker
-            sessionId={sessionId}
-            unsupported={!!workspaceFs && capability.supportsTools !== true}
-          />
+          <WorkspacePicker sessionId={sessionId} />
         </div>
       ) : null}
       <div
@@ -265,7 +286,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       <div className={styles.functionRow} data-mode={mode}>
         {lockedMode === undefined ? <ModeSwitch mode={mode} /> : null}
         {!isMobile && mode !== 'image' ? (
-          <PermissionControl sessionId={sessionId} supported={capability.supportsTools === true} />
+          <PermissionControl sessionId={sessionId} />
         ) : null}
         <div className={styles.right}>
           <IconButton
@@ -323,6 +344,20 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       </div>
       {dragging ? <DragMask /> : null}
       </div>
+      {unsupportedToolsNoticeOpen ? (
+        <Modal
+          title={t('workspaceUnsupportedModelTitle')}
+          closable
+          onClose={() => setUnsupportedToolsNoticeOpen(false)}
+          footer={
+            <Button size="m" autoFocus onClick={() => setUnsupportedToolsNoticeOpen(false)}>
+              {t('confirm')}
+            </Button>
+          }
+        >
+          {t('workspaceUnsupportedModelMessage')}
+        </Modal>
+      ) : null}
     </>
   )
 }
@@ -348,11 +383,13 @@ const ModeSwitch = ({ mode }: { mode: AppMode }) => {
   )
 }
 
-const PermissionControl = ({sessionId, supported}: {sessionId: string | null; supported: boolean}) => {
-  const t = useTranslate()
-  const workspaceName = useWorkspace((state) => state.name)
-  const defaultMode = useSettings(state => state.defaultPermissionMode)
-  const permission = useChatStore(state => sessionId === null ? state.draftPermissionMode ?? defaultMode : state.sessionCache[sessionId]?.permissionMode ?? 'ask')
+const PermissionControl = ({ sessionId }: { sessionId: string | null }) => {
+  const defaultMode = useSettings((state) => state.defaultPermissionMode)
+  const permission = useChatStore((state) =>
+    sessionId === null
+      ? (state.draftPermissionMode ?? defaultMode)
+      : (state.sessionCache[sessionId]?.permissionMode ?? 'ask')
+  )
   return (
     <div className={styles.workspaceControls}>
       <PermissionSelect
@@ -364,7 +401,6 @@ const PermissionControl = ({sessionId, supported}: {sessionId: string | null; su
         value={permission}
         onChange={(value) => setSessionPermissionMode(sessionId, value)}
       />
-      {workspaceName && !supported ? <small className={styles.workspaceHint}>{t('workspaceUnsupportedModel')}</small> : null}
     </div>
   )
 }

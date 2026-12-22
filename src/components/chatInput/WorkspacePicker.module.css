@@ -9,13 +9,6 @@
   cursor: default;
 }
 
-.hint {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
 /* 与 dsh 的 WorkspaceChip 一致：文件夹 + 名称 + 下拉箭头 */
 .trigger {
   display: inline-flex;
@@ -223,7 +216,4 @@
     font-size: 12px;
   }
 
-  .hint {
-    display: none;
-  }
 }

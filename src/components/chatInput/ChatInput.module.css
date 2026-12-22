@@ -260,13 +260,6 @@
   gap: 5px;
   padding-left: 10px;
 }
-.workspaceHint {
-  flex-basis: 100%;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
-  line-height: 16px;
-}
-
 .modeSwitch {
   display: flex;
   flex-shrink: 0;

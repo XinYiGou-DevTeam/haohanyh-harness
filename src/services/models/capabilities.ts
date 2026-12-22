@@ -68,9 +68,16 @@ export function resolveModel(
 ) {
   const { info, family, defaults, image } = modelIdentity(c, id, manual)
   const { entry, cap: native, direct } = lookup(id, c.baseUrl, protocol)
-  // Registered tool features apply only on the matching official endpoint.
+  // A managed route is called locally, so consult its configured public
+  // upstream specifically for registered tool support.
+  const registeredToolRoute = c.upstreamBaseUrl
+    ? lookup(id, c.upstreamBaseUrl, protocol)
+    : { entry, direct }
   const registeredTools: Caps =
-    !image && direct && entry?.protocols.includes(protocol) && entry.cap.supportsTools === true
+    !image &&
+    registeredToolRoute.direct &&
+    registeredToolRoute.entry?.protocols.includes(protocol) &&
+    registeredToolRoute.entry.cap.supportsTools === true
       ? { supportsTools: true }
       : {}
   const listedToolSupport = !image ? modelToolSupport(c, id, protocol) : undefined

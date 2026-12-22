@@ -19,7 +19,19 @@ def check():
             if url == URL or url.startswith(URL + 'static/'):
                 route.continue_()
             elif url == URL + '_hm/profiles':
-                route.fulfill(json=[])
+                route.fulfill(
+                    json=[
+                        {
+                            'id': 'fixture',
+                            'name': 'Fixture provider',
+                            'baseUrl': 'https://api.openai.com/v1',
+                            'protocol': 'openai',
+                        }
+                    ],
+                    headers={'X-Profile-Revisions': '{"fixture":"test"}'},
+                )
+            elif url == URL + '_hm/fixture/v1/models':
+                route.fulfill(json={'data': [{'id': 'gpt-5'}, {'id': 'fixture-unknown'}]})
             else:
                 route.abort()
 
@@ -64,6 +76,25 @@ def check():
         editor.wait_for()
         sidebar = page.locator('#chat-sider')
         composer = page.locator('main')
+        # Registered official upstreams enable tools automatically. Unknown
+        # models instead show a dismissible notice away from the chat input.
+        notice = page.get_by_role('dialog')
+        expect(notice).to_have_count(0)
+
+        def select_chat_model(model_id):
+            picker = composer.locator('button[class*=modelPicker]').first
+            picker.click()
+            menu = page.get_by_role('menu')
+            menu.get_by_role('menuitem').first.click()
+            menu.get_by_role('menuitemradio', name=model_id, exact=True).click()
+
+        select_chat_model('fixture-unknown')
+        expect(notice).to_be_visible()
+        expect(composer.locator('small')).to_have_count(0)
+        notice.locator('button').last.click()
+        expect(notice).to_have_count(0)
+        select_chat_model('gpt-5')
+        expect(notice).to_have_count(0)
         entry = sidebar.get_by_role('button', name='项目开发进度评估', exact=True)
         assigned = sidebar.get_by_role('button', name='确认用户具体需求', exact=True)
         card = page.locator('#session-info-legacy')

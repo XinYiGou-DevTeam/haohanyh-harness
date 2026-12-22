@@ -139,7 +139,7 @@ export function modelLimits(
 }
 
 // Tool support is opt-in by exact model ID. Preserve explicit catalog declarations
-// on compatible gateways, and use the generated directory only for OpenRouter routes.
+// on compatible gateways, and use the generated directory for official OpenRouter routes.
 export function modelToolSupport(
   c: Pick<Connection, 'baseUrl' | 'upstreamBaseUrl' | 'catalog'>,
   id: string,
