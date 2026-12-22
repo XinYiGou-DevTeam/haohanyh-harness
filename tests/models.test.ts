@@ -42,6 +42,7 @@ const {
   classifyError,
 } = await import('../src/services/connections.ts')
 const { fetchProvider } = await import('../src/services/api/transport.ts')
+const { isDeploymentProxyBase } = await import('../src/services/api/providerUrl.ts')
 const { buildChatCompletionBody, streamChat } = await import('../src/services/api/openai.ts')
 const { alternateBody } = await import('../src/services/api/alternate.ts')
 const { streamMessage } = await import('../src/services/api/client.ts')
@@ -63,7 +64,7 @@ test('Toumingren preset targets its OpenAI-compatible v1 endpoint', () => {
     'openai',
   ])
 })
-test('deployment Worker enables proxy routing only for the Toumingren endpoint', async (t) => {
+test('deployment Worker enables proxy routing for its supported endpoints', async (t) => {
   const originalFetch = globalThis.fetch
   const originalLocation = globalThis.location
   const originalSettings = useSettings.getState()
@@ -89,13 +90,18 @@ test('deployment Worker enables proxy routing only for the Toumingren endpoint',
         headers: {
           'Content-Type': 'application/json',
           'X-Haohanyh-Proxy': '1',
-          'X-Haohanyh-Proxy-Mode': 'toumingren',
+          'X-Haohanyh-Proxy-Mode': 'deployment',
         },
       })
     }
     assert.equal(input, '/_hm/custom/models')
-    assert.equal(new Headers(init?.headers).get('X-Haohanyh-Base'), 'https://api.toumingren.xyz/v1')
     assert.equal(init?.mode, 'same-origin')
+    assert.ok(
+      [
+        'https://api.toumingren.xyz/v1',
+        'https://api.deepseek.com/v1',
+      ].includes(new Headers(init?.headers).get('X-Haohanyh-Base') ?? '')
+    )
     return new Response(null, { status: 204 })
   }
   await initConnections()
@@ -105,7 +111,34 @@ test('deployment Worker enables proxy routing only for the Toumingren endpoint',
     { headers: { Authorization: 'Bearer fixture-key' } }
   )
   assert.equal(proxied.status, 204)
+  const deepseek = await fetchProvider(
+    'https://api.deepseek.com/v1',
+    '/models',
+    { headers: { Authorization: 'Bearer fixture-key' } }
+  )
+  assert.equal(deepseek.status, 204)
   assert.equal(useSettings.getState().deploymentProxy, true)
+  assert.equal(isDeploymentProxyBase('https://api.deepseek.com/v1'), true)
+  assert.equal(isDeploymentProxyBase('https://api.openai.com/v1'), false)
+})
+test('deployment proxy fetch errors do not claim the local Node.js service is down', async (t) => {
+  const originalFetch = globalThis.fetch
+  const originalSettings = useSettings.getState()
+  t.after(() => {
+    globalThis.fetch = originalFetch
+    useSettings.setState(originalSettings, true)
+  })
+  globalThis.fetch = async () => { throw new TypeError('Failed to fetch') }
+  useSettings.setState({ customProxy: false, deploymentProxy: true })
+  await assert.rejects(
+    fetchProvider('https://api.deepseek.com/v1', '/models', { headers: {} }),
+    /无法连接部署代理/
+  )
+  useSettings.setState({ customProxy: true, deploymentProxy: false })
+  await assert.rejects(
+    fetchProvider('https://api.example.com/v1', '/models', { headers: {} }),
+    /无法连接本机 Node\.js 服务/
+  )
 })
 for (const [id, family] of Object.entries({
   'Studio/Claude-Sonnet-4-6-20260501': 'Claude',

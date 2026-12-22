@@ -1,4 +1,7 @@
-const TOUMINGREN_BASE = 'https://api.toumingren.xyz/v1'
+const DEPLOYMENT_BASES = new Map([
+  ['https://api.toumingren.xyz/v1', '透明人中转站'],
+  ['https://api.deepseek.com/v1', 'DeepSeek'],
+])
 const API_KEY_HEADERS = ['authorization']
 const ALLOWED_POSTS = new Set([
   '/chat/completions', '/responses', '/images/generations', '/images/edits',
@@ -58,7 +61,7 @@ function errorResponse(status, message) {
   return Response.json({ error: { message } }, { status, headers: { 'Cache-Control': 'no-store' } })
 }
 
-async function proxyToumingren(request, url) {
+async function proxyDeploymentProvider(request, url) {
   const path = url.pathname.slice('/_hm/custom'.length)
   if (!allowedOperation(request.method, path, url.search)) {
     return errorResponse(404, '该提供商接口不可用')
@@ -67,8 +70,10 @@ async function proxyToumingren(request, url) {
     return errorResponse(403, '请求未授权')
   }
   const origin = request.headers.get('Origin')
-  const fetchSite = request.headers.get('Sec-Fetch-Site')
-  if ((origin && origin !== url.origin) || fetchSite !== 'same-origin') {
+  const fetchSite = request.headers.get('Sec-Fetch-Site')?.toLowerCase()
+  // Some mobile browsers omit Fetch Metadata headers. Origin and the private
+  // request marker still protect this endpoint when those headers are absent.
+  if ((origin && origin !== url.origin) || (fetchSite && fetchSite !== 'same-origin')) {
     return errorResponse(403, '仅供同源使用')
   }
   let base
@@ -77,8 +82,10 @@ async function proxyToumingren(request, url) {
   } catch {
     return errorResponse(400, '请检查提供商 API 地址')
   }
-  if (base.origin !== new URL(TOUMINGREN_BASE).origin || base.pathname.replace(/\/+$/, '') !== '/v1' || base.search || base.hash || base.username || base.password) {
-    return errorResponse(403, '部署版转发目前仅支持透明人中转站')
+  const normalizedBase = base.href.replace(/\/+$/, '')
+  const providerName = DEPLOYMENT_BASES.get(normalizedBase)
+  if (!providerName || base.search || base.hash || base.username || base.password) {
+    return errorResponse(403, '部署版转发不支持此提供商地址')
   }
   const auth = credential(request)
   if (!auth) {return errorResponse(400, '请检查 API Key')}
@@ -89,7 +96,7 @@ async function proxyToumingren(request, url) {
     if (value) {headers.set(name, value)}
   }
   const secret = auth.name === 'authorization' ? auth.value.replace(/^Bearer\s+/i, '') : auth.value
-  const target = TOUMINGREN_BASE + path + url.search
+  const target = normalizedBase + path + url.search
   try {
     const upstream = await fetch(target, {
       method: request.method,
@@ -99,7 +106,7 @@ async function proxyToumingren(request, url) {
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(370_000)]),
     })
     if (upstream.status >= 300 && upstream.status < 400) {
-      return errorResponse(502, '透明人中转站返回了不受支持的重定向')
+      return errorResponse(502, providerName + '返回了不受支持的重定向')
     }
     const responseHeaders = new Headers({
       'Cache-Control': 'no-store',
@@ -118,8 +125,8 @@ async function proxyToumingren(request, url) {
       ? { name: error.name, message: error.message.replaceAll(secret, '[redacted]') }
       : { name: 'UnknownError', message: 'Unknown upstream connection error' }
     // eslint-disable-next-line no-console
-    console.error('Toumingren upstream request failed', detail)
-    return errorResponse(502, '无法连接透明人中转站，请检查网络后重试')
+    console.error(providerName + ' upstream request failed', detail)
+    return errorResponse(502, '无法连接提供商，请检查网络后重试')
   }
 }
 
@@ -138,13 +145,13 @@ export default {
         headers: {
           'Cache-Control': 'no-store',
           'X-Haohanyh-Proxy': '1',
-          'X-Haohanyh-Proxy-Mode': 'toumingren',
+          'X-Haohanyh-Proxy-Mode': 'deployment',
           'X-Profile-Revisions': '{}',
         },
       })
     }
     if (url.pathname.startsWith('/_hm/custom/')) {
-      return proxyToumingren(request, url)
+      return proxyDeploymentProvider(request, url)
     }
     return env.ASSETS.fetch(request)
   },

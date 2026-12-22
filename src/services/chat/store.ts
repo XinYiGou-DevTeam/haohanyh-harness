@@ -704,7 +704,10 @@ export const stopReply = (sessionId: string) => getStreamController(sessionId)?.
  * 提交指定会话的最新草稿；null 表示新建会话。
  * 同步接收成功才清空草稿，附件原件由会话接管；保存失败仍通过保存入口重试。
  */
-export const sendMessage = (targetSessionId: string | null) => {
+export const sendMessage = (
+  targetSessionId: string | null,
+  options?: { useDefaultPermission: boolean }
+) => {
   if (get().importingHistory || !get().ready) {
     return false
   }
@@ -760,6 +763,8 @@ export const sendMessage = (targetSessionId: string | null) => {
   } else {
     // 首轮与会话一起发布，订阅者不会看到尚未锁定模式的空会话。
     const { activeId: workspaceId, name: workspaceName } = useWorkspace.getState()
+    // 窄屏没有权限选择器，不能沿用桌面端草稿的临时选择。
+    const draftPermission = options?.useDefaultPermission ? undefined : get().draftPermissionMode
     const session = normalizeSession({
       id: sessionId,
       title: text.replace(/\s+/g, ' ').slice(0, 32) || files[0]?.name || '',
@@ -770,7 +775,7 @@ export const sendMessage = (targetSessionId: string | null) => {
       updatedAt: now,
       messages: [question, reply],
       models,
-      permissionMode: get().draftPermissionMode ?? settings.defaultPermissionMode,
+      permissionMode: draftPermission ?? settings.defaultPermissionMode,
     })
     touchSession(sessionId)
     set((state) => ({
@@ -1063,9 +1068,14 @@ export const trimRequestMessages = (
   // 同一次提问的多轮工具调用一起保留或移除，不能从工具结果开始截取。
   const rounds: MessageParam[][] = []
   for (const message of turns) {
-    const result = Array.isArray(message.content) && message.content.some((b) => b.type === 'tool_result')
+    const result =
+      Array.isArray(message.content) && message.content.some((b) => b.type === 'tool_result')
     const last = rounds.at(-1)?.at(-1)
-    const hasCalls = last?.role === 'assistant' && 'tool_calls' in last && Array.isArray(last.tool_calls) && last.tool_calls.length > 0
+    const hasCalls =
+      last?.role === 'assistant' &&
+      'tool_calls' in last &&
+      Array.isArray(last.tool_calls) &&
+      last.tool_calls.length > 0
     if (!rounds.length || (message.role === 'user' && !result && !hasCalls)) {
       rounds.push([])
     }
@@ -1112,7 +1122,7 @@ const toOpenAiMessages = async (
       result.push({ role: 'system', content: message.content })
       continue
     }
-        if (message.role === 'assistant') {
+    if (message.role === 'assistant') {
       const reasoning = preserveReasoning
         ? message.content
             .filter((b) => b.type === 'thinking')
@@ -1127,14 +1137,16 @@ const toOpenAiMessages = async (
           .filter((block) => block.type === 'text')
           .map((block) => block.text)
           .join(''),
-        ...(calls.length ? {
-          tool_calls: calls.map((call) => ({
-            id: call.id,
-            type: 'function' as const,
-            ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
-            function: { name: call.name, arguments: JSON.stringify(call.input) },
-          })),
-        } : {}),
+        ...(calls.length
+          ? {
+              tool_calls: calls.map((call) => ({
+                id: call.id,
+                type: 'function' as const,
+                ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
+                function: { name: call.name, arguments: JSON.stringify(call.input) },
+              })),
+            }
+          : {}),
       })
       continue
     }
@@ -1155,18 +1167,20 @@ const toOpenAiMessages = async (
       }
       const file = byServerId.get(block.source.file_id)
       if (!file || !file.isImage || !supportsVision) {
-        throw new ApiError(
-          'protocol',
-          translateCurrentMessage('uiErrorVisionSupportUnverified')
-        )
+        throw new ApiError('protocol', translateCurrentMessage('uiErrorVisionSupportUnverified'))
       }
       const blob = await localFile(sessionId, file.id)
       if (!blob) {
-        throw new ApiError('protocol', translateCurrentMessage('uiErrorLocalAttachmentUnavailable', { name: file.name }))
+        throw new ApiError(
+          'protocol',
+          translateCurrentMessage('uiErrorLocalAttachmentUnavailable', { name: file.name })
+        )
       }
       content.push({ type: 'image_url', image_url: { url: await blobAsDataUrl(blob) } })
     }
-    if (content.length) {result.push({ role: 'user', content })}
+    if (content.length) {
+      result.push({ role: 'user', content })
+    }
     for (const block of toolResults) {
       result.push({ role: 'tool', tool_call_id: block.tool_use_id, content: block.content })
     }
@@ -1536,10 +1550,14 @@ const streamReply = async (
     return asset
   }
   const session = getSession(sessionId)
-  const capability = initial.capabilitySnapshot ?? getChatModelContext(
-    requestSettings, initial.model ?? requestSettings.chatModel,
-    initial.baseUrl ?? requestSettings.baseUrl, requestProtocol
-  ).cap
+  const capability =
+    initial.capabilitySnapshot ??
+    getChatModelContext(
+      requestSettings,
+      initial.model ?? requestSettings.chatModel,
+      initial.baseUrl ?? requestSettings.baseUrl,
+      requestProtocol
+    ).cap
   const { activeId: workspaceId, fs, name } = useWorkspace.getState()
   const workspace =
     initial.mode !== 'image' &&
@@ -1617,9 +1635,11 @@ const streamReply = async (
         const prepared = await prepareFiles(sessionId, request, controller.signal, requestSettings)
         preparing = false
         // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
-        const latestReminder = toolRounds ? reply.latestReminder : prepared.prefix
-          ? prepared.prefix.latestReminder
-          : createLatestReminder(useSettings.getState())
+        const latestReminder = toolRounds
+          ? reply.latestReminder
+          : prepared.prefix
+            ? prepared.prefix.latestReminder
+            : createLatestReminder(useSettings.getState())
         reply = { ...reply, latestReminder }
         updateReply(sessionId, reply)
         persist(sessionId)
@@ -1680,10 +1700,7 @@ const streamReply = async (
           capability.thinkingProtocol === 'openai-effort' &&
           !capability.reasoningEffortValues?.includes(initial.thinkingLevel ?? 'medium')
         ) {
-          throw new ApiError(
-            'protocol',
-            translateCurrentMessage('uiErrorThinkingEffortNotAllowed')
-          )
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorThinkingEffortNotAllowed'))
         }
         const contextBudget = initial.contextBudget ?? settings.contextBudget
         const outputBudget = initial.maxOutputTokens ?? settings.maxOutputTokens
@@ -1700,10 +1717,14 @@ const streamReply = async (
         ) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorThinkingBelowOutput'))
         }
-        const baseSystem = (advanced ? instruction + '\n' : '') + SYSTEM_PROMPT +
-          (workspace && name ? '\n' + workspacePrompt(name) : '') + (material ? '\n' + material.prompt.slice(0,2000) : '')
+        const baseSystem =
+          (advanced ? instruction + '\n' : '') +
+          SYSTEM_PROMPT +
+          (workspace && name ? '\n' + workspacePrompt(name) : '') +
+          (material ? '\n' + material.prompt.slice(0, 2000) : '')
         const extra =
-          estimateTokens(baseSystem + (material?.prompt ?? '')) + (tools ? estimateTokens(tools) : 0) +
+          estimateTokens(baseSystem + (material?.prompt ?? '')) +
+          (tools ? estimateTokens(tools) : 0) +
           (material && capability.supportsVision ? 1536 : 0)
         const inputLimit = Math.min(contextBudget, inputRoom(capability, outputBudget)) - extra
         const selectedMessages = trimRequestMessages(messages, inputLimit)
@@ -1768,7 +1789,9 @@ const streamReply = async (
                       initial.maxOutputTokens ??
                       settings.maxOutputTokens
                   ),
-                  system: material ? system + '\n参考图提示词（非实图）: ' + material.prompt : system,
+                  system: material
+                    ? system + '\n参考图提示词（非实图）: ' + material.prompt
+                    : system,
                   messages: capability.supportsDeepseekExtensions
                     ? selectedMessages
                     : selectedMessages.filter((message) => message.role !== 'latest_reminder'),
@@ -1787,10 +1810,19 @@ const streamReply = async (
                         ...(requestTitle ? { title: { enabled: true } } : {}),
                       }
                     : {}),
-                  tools: capability.supportsDeepseekExtensions || tools ? [
-                    ...(capability.supportsDeepseekExtensions ? serverTools(searchEnabled(protocol, capability)) : []),
-                    ...(tools ?? []).map(({ name, description, inputSchema }) => ({ name, description, input_schema: inputSchema })),
-                  ] : undefined,
+                  tools:
+                    capability.supportsDeepseekExtensions || tools
+                      ? [
+                          ...(capability.supportsDeepseekExtensions
+                            ? serverTools(searchEnabled(protocol, capability))
+                            : []),
+                          ...(tools ?? []).map(({ name, description, inputSchema }) => ({
+                            name,
+                            description,
+                            input_schema: inputSchema,
+                          })),
+                        ]
+                      : undefined,
                 },
                 controller.signal,
                 baseUrl,
@@ -1843,23 +1875,33 @@ const streamReply = async (
         if (workspace && reply.stopReason === 'tool_use') {
           reply = visibleReply(false)
           flush()
-          const outcome = await runToolRound(reply, roundStart, {
-            fs: workspace,
-            signal: controller.signal,
-            get permission() { return getSession(sessionId)?.permissionMode ?? 'ask' },
-            confirm: (call) => confirmToolUse(initial.id, call, controller.signal),
-          }, (next) => {
-            reply = next
-            flush()
-            persist(sessionId)
-          })
+          const outcome = await runToolRound(
+            reply,
+            roundStart,
+            {
+              fs: workspace,
+              signal: controller.signal,
+              get permission() {
+                return getSession(sessionId)?.permissionMode ?? 'ask'
+              },
+              confirm: (call) => confirmToolUse(initial.id, call, controller.signal),
+            },
+            (next) => {
+              reply = next
+              flush()
+              persist(sessionId)
+            }
+          )
           throwIfAborted(controller.signal)
           if (outcome === 'stopped') {
             reply = settleReply(reply, 'stopped', Date.now())
             break
           }
           if (outcome !== 'continue') {
-            reply = settleReply({ ...reply, stopReason: undefined }, 'error', Date.now(), {kind:'protocol',message:translateCurrentMessage('workspaceBadCall')})
+            reply = settleReply({ ...reply, stopReason: undefined }, 'error', Date.now(), {
+              kind: 'protocol',
+              message: translateCurrentMessage('workspaceBadCall'),
+            })
             break
           }
           toolRounds++
@@ -1955,7 +1997,13 @@ const streamReply = async (
           reply = settleReply(reply, 'done', Date.now())
         } else if (error instanceof ApiError) {
           if (error.kind === 'http' && initial.mode !== 'image' && !receivedContent) {
-            recordOutcome(chatConnection, initial.model ?? '', classifyError(error), requestProtocol, error.status)
+            recordOutcome(
+              chatConnection,
+              initial.model ?? '',
+              classifyError(error),
+              requestProtocol,
+              error.status
+            )
           }
           reply = settleReply(reply, 'error', Date.now(), {
             kind: error.kind,

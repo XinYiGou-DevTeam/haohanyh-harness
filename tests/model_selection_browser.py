@@ -12,6 +12,77 @@ class Static(SimpleHTTPRequestHandler):
         pass
 
 
+def check_mobile_api_key(browser, url):
+    page = browser.new_page(locale='zh-CN', is_mobile=True, has_touch=True,
+                            viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
+    page.set_default_timeout(5000)
+    models = url + '/_hm/custom/models'
+    calls, errors = [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+
+    def fixture(route):
+        target = route.request.url
+        if target == url + '/_hm/profiles':
+            route.fulfill(json=[], headers={'X-Haohanyh-Proxy': '1'})
+        elif target == models:
+            calls.append(route)
+            if len(calls) > 1:
+                route.fulfill(json={'data': ['gpt-5']})
+        elif target == url + '/' or target.startswith(url + '/static/'):
+            route.continue_()
+        else:
+            errors.append(target)
+            route.abort()
+
+    def tap(name):
+        page.get_by_role('button', name=name, exact=True).tap()
+
+    page.route('**/*', fixture)
+    page.goto(url)
+    tap('打开边栏')
+    tap('设置')
+    page.get_by_role('tab', name='模型与 API').tap()
+    tap('＋ 添加提供商')
+    panel = page.get_by_role('tabpanel')
+    panel.get_by_label('连接名称').fill('Mobile fixture')
+    panel.locator('input[type=url]').fill('https://fixture.invalid')
+    key = panel.get_by_label('API Key', exact=True)
+    key.tap()
+    # Pausing longer than the debounce must not send a partial key or dismiss the keyboard.
+    for part in ('fix', 'ture'):
+        page.keyboard.type(part)
+        page.wait_for_timeout(750)
+        expect(key).to_be_focused()
+        expect(key).to_be_editable()
+        assert not calls
+    expect(key).to_have_value('•' * len('fixture'))
+
+    # Leave the field, then resume typing while the first check is still pending.
+    with page.expect_request(models):
+        panel.get_by_text('模型目录', exact=True).tap()
+    expect(key).to_be_editable()
+    key.tap()
+    page.keyboard.press('End')
+    page.keyboard.type('-only')
+    calls[0].fulfill(status=401, json={'error': {'message': 'invalid_api_key'}})
+    page.wait_for_timeout(750)
+    expect(key).to_be_focused()
+    expect(key).to_have_value('•' * len('fixture-only'))
+    expect(panel.get_by_role('status')).to_have_count(0)
+    assert len(calls) == 1
+
+    # A manual check takes precedence over the timer scheduled by blur.
+    tap('测试连接')
+    expect(panel.get_by_text('连接正常 · 1 个模型')).to_be_visible()
+    page.wait_for_timeout(750)
+    tap('保存')
+    expect(panel.get_by_text('Mobile fixture', exact=True)).to_be_visible()
+    assert [call.request.headers.get('authorization') for call in calls] == [
+        'Bearer fixture', 'Bearer fixture-only']
+    assert not errors, errors
+    page.close()
+
+
 def check(browser, url):
     page = browser.new_page(locale='zh-CN', color_scheme='dark')
     page.set_default_timeout(4000)
@@ -105,6 +176,7 @@ def check(browser, url):
     api_key.fill('fixture-only')
     expect(api_key).to_have_value('•' * len('fixture-only'))
     expect(panel.get_by_text('连接正常 · 79 个模型')).to_be_visible()
+    expect(api_key).to_be_focused()
     click('获取可用模型')
     expect(checked).to_have_count(0)
     click('全选', picker)
@@ -382,6 +454,7 @@ if __name__ == '__main__':
         try:
             with sync_playwright() as pw:
                 chrome = pw.chromium.launch(channel='chrome', headless=True)
+                check_mobile_api_key(chrome, f'http://127.0.0.1:{server.server_port}')
                 check(chrome, f'http://127.0.0.1:{server.server_port}')
                 chrome.close()
         finally:

@@ -13,7 +13,7 @@ import {
   standardEfforts,
   testedKind,
 } from './detection.js'
-import { modelLimits } from './modelLimits.js'
+import { modelLimits, modelToolSupport } from './modelLimits.js'
 import { identify, lookup, suggestedReasoning } from './registry.js'
 const minimum = (...values: unknown[]) => {
   const limits = values.filter(positive)
@@ -70,9 +70,12 @@ export function resolveModel(
   const { entry, cap: native, direct } = lookup(id, c.baseUrl, protocol)
   // Exact registered releases share their explicit tool feature across compatible gateways.
   const registeredTools: Caps =
-    !image && entry?.protocols.includes(protocol) && native.supportsTools === true
+    !image && entry?.protocols.includes(protocol) && entry.cap.supportsTools === true
       ? { supportsTools: true }
       : {}
+  const listedToolSupport = !image ? modelToolSupport(c, id, protocol) : undefined
+  const listedTools: Caps =
+    typeof listedToolSupport === 'boolean' ? { supportsTools: listedToolSupport } : {}
   const gateway: Caps = {
     ...(c.managed && protocol === 'openai' && c.visionModels?.includes(id)
       ? { supportsVision: true }
@@ -113,6 +116,7 @@ export function resolveModel(
     ...suggested,
     ...native,
     ...registeredTools,
+    ...listedTools,
     ...gateway,
     ...normalizeEfforts(manual),
   }
@@ -247,6 +251,9 @@ export function resolveModel(
     if (manual[field] !== undefined) {
       return 'manual'
     }
+    if (field === 'supportsTools' && listedTools.supportsTools === false) {
+      return 'official'
+    }
     if (verified && field === 'supportsStreaming') {
       return 'tested'
     }
@@ -254,6 +261,9 @@ export function resolveModel(
       return 'gateway'
     }
     if (field === 'supportsTools' && registeredTools.supportsTools) {
+      return 'official'
+    }
+    if (field === 'supportsTools' && listedTools.supportsTools) {
       return 'official'
     }
     if (native[field] !== undefined) {

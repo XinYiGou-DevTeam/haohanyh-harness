@@ -1,7 +1,7 @@
 import { useSettings } from '../settings.js'
 import { isKeyVaultUnlocked, keyVaultErrorMessage } from '../keyVault.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
-import { isToumingrenBase, providerBaseUrl } from './providerUrl.js'
+import { isDeploymentProxyBase, providerBaseUrl } from './providerUrl.js'
 
 // Keep the original provider URL for model settings, history and credential scoping.
 // Route only at the network boundary. Never replay a failed POST via another transport.
@@ -17,7 +17,7 @@ export async function fetchProvider(
   if (!managed && saveKeysInBrowser && !isKeyVaultUnlocked()) {
     throw new Error(keyVaultErrorMessage(new Error('passkey-locked'), locale))
   }
-  const deploymentRoute = deploymentProxy && isToumingrenBase(base)
+  const deploymentRoute = deploymentProxy && isDeploymentProxyBase(base)
   if (!managed && !customProxy && !deploymentRoute) {
     return fetch(base + path, { ...init, redirect: 'error' })
   }
@@ -38,6 +38,11 @@ export async function fetchProvider(
     if (init.signal?.aborted) {
       throw error
     }
-    throw new Error(translateCurrentMessage('uiErrorLocalServiceUnavailable'), { cause: error })
+    throw new Error(
+      translateCurrentMessage(
+        deploymentRoute ? 'uiErrorDeploymentProxyUnavailable' : 'uiErrorLocalServiceUnavailable'
+      ),
+      { cause: error }
+    )
   }
 }

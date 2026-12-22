@@ -75,6 +75,9 @@ type ClientExtensionResults = {
 }
 
 let session: { salt: string; key: CryptoKey; unlockedAt: number } | undefined
+let pendingVaultSetup:
+  | { salt: Uint8Array; vaultKey: Uint8Array; registration: { id: string; prf?: ArrayBuffer }; keys: Record<string, string> }
+  | undefined
 let lockVersion = 0
 let channel: BroadcastChannel | undefined
 let recordWriteQueue: Promise<void> = Promise.resolve()
@@ -398,7 +401,15 @@ async function requestPrf(credentialId: string, salt: Uint8Array): Promise<Array
       extensions: { prf: { eval: { first: bufferSource(salt) } } },
     },
   } as unknown as CredentialRequestOptions
-  const credential = (await navigator.credentials.get(options)) as PublicKeyCredential | null
+  let credential: PublicKeyCredential | null
+  try {
+    credential = (await navigator.credentials.get(options)) as PublicKeyCredential | null
+  } catch (error) {
+    if (error instanceof Error && error.name === 'NotAllowedError') {
+      throw new Error('passkey-cancelled')
+    }
+    throw error
+  }
   if (!credential) {
     throw new Error('passkey-cancelled')
   }
@@ -434,12 +445,23 @@ async function registerPasskey(salt: Uint8Array) {
   if (!credential) {
     throw new Error('passkey-cancelled')
   }
-  return encodeBase64Url(new Uint8Array(credential.rawId))
+  const results = credential.getClientExtensionResults() as ClientExtensionResults
+  const first = results.prf?.enabled ? results.prf.results?.first : undefined
+  return {
+    id: encodeBase64Url(new Uint8Array(credential.rawId)),
+    ...(first && first.byteLength >= 16 ? { prf: first } : {}),
+  }
 }
 
-async function makeCredentialRecord(credentialId: string, salt: Uint8Array, vaultKey: Uint8Array) {
-  const prf = await requestPrf(credentialId, salt)
+async function makeCredentialRecord(
+  credentialId: string,
+  salt: Uint8Array,
+  vaultKey: Uint8Array,
+  registrationPrf?: ArrayBuffer
+) {
+  const prf = registrationPrf ?? (await requestPrf(credentialId, salt))
   const wrappingKey = await deriveWrappingKey(prf, salt)
+  new Uint8Array(prf).fill(0)
   return {
     id: credentialId,
     wrapped: await seal(vaultKey, wrappingKey, `credential:${credentialId}:${currentRpId()}`),
@@ -504,6 +526,42 @@ export function lockKeyVault(preserveSessionResume = false, clearAllTabs = false
   ) {
     void clearSavedSession(previous.salt, clearAllTabs)
   }
+}
+
+export async function completePendingVaultSetup() {
+  const pending = pendingVaultSetup
+  if (!pending) {
+    throw new Error('passkey-registration-pending')
+  }
+  const credential = await makeCredentialRecord(
+    pending.registration.id,
+    pending.salt,
+    pending.vaultKey
+  )
+  const key = await importVaultKey(pending.vaultKey)
+  const vault: Vault = {
+    version: vaultVersion,
+    rpId: currentRpId(),
+    salt: encodeBase64(pending.salt),
+    credentials: [credential],
+    ...(await encryptRecords(pending.keys, key)),
+  }
+  if (pendingVaultSetup !== pending || hasKeyVault()) {
+    throw new Error('passkey-locked')
+  }
+  writeVault(vault)
+  pending.vaultKey.fill(0)
+  pending.salt.fill(0)
+  if (pending.registration.prf) {
+    new Uint8Array(pending.registration.prf).fill(0)
+  }
+  pendingVaultSetup = undefined
+  session = { salt: vault.salt, key, unlockedAt: Date.now() }
+  await persistSession()
+}
+
+export function hasPendingVaultSetup() {
+  return pendingVaultSetup !== undefined
 }
 
 export function clearKeyVaultSessionResumeFor(salt: string) {
@@ -641,10 +699,18 @@ export async function enableKeyVault(keys: Record<string, string>) {
   }
   const salt = crypto.getRandomValues(new Uint8Array(32))
   const vaultKey = crypto.getRandomValues(new Uint8Array(32))
-  const credentialId = await registerPasskey(salt)
-  const credential = await makeCredentialRecord(credentialId, salt, vaultKey)
+  const registration = await registerPasskey(salt)
+  if (!registration.prf) {
+    pendingVaultSetup = { salt, vaultKey, registration, keys: { ...keys } }
+    throw new Error('passkey-registration-pending')
+  }
+  const credential = await makeCredentialRecord(registration.id, salt, vaultKey, registration.prf)
   const key = await importVaultKey(vaultKey)
   vaultKey.fill(0)
+  salt.fill(0)
+  if (registration.prf) {
+    new Uint8Array(registration.prf).fill(0)
+  }
   const vault: Vault = {
     version: vaultVersion,
     rpId: currentRpId(),
@@ -780,6 +846,11 @@ export async function readKeyVaultRecords() {
 }
 
 export function removeKeyVault() {
+  if (pendingVaultSetup) {
+    pendingVaultSetup.vaultKey.fill(0)
+    pendingVaultSetup.salt.fill(0)
+    pendingVaultSetup = undefined
+  }
   const salt = readVault()?.salt
   lockKeyVault()
   if (salt) {
@@ -812,6 +883,8 @@ export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US'
           ? t('uiErrorPasskeyPrfUnsupported')
           : code === 'passkey-cancelled'
             ? t('uiErrorPasskeyCancelled')
+            : code === 'passkey-registration-pending'
+              ? t('uiErrorPasskeyRegistrationPending')
             : code === 'passkey-locked'
               ? t('uiErrorPasskeyLocked')
               : t('uiErrorPasskeyFailed')

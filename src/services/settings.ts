@@ -111,7 +111,7 @@ export type Settings = {
   /** Present while the browser vault is locked. Only connection IDs, never secrets. */
   lockedKeyIds?: ReadonlySet<string>
   customProxy: boolean
-  /** The same-origin deployment Worker forwards the Toumingren endpoint only. */
+  /** The same-origin deployment Worker forwards its allowlisted provider endpoints. */
   deploymentProxy: boolean
   connections: Connection[]
   removedManaged: ManagedProfile[]

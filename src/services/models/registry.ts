@@ -133,7 +133,11 @@ const effort = (values: ThinkingLevel[] = [...standard]): Caps => ({
   reasoningEffortValues: values,
 })
 const vision: Caps = { supportsVision: true, supportsStreaming: true, supportsTools: true }
-const toggle: Caps = { supportsThinking: true, thinkingProtocol: 'deepseek-toggle' }
+const toggle: Caps = {
+  supportsTools: true,
+  supportsThinking: true,
+  thinkingProtocol: 'deepseek-toggle',
+}
 const deepseekEffort: Caps = {
   ...effort(['none', 'low', 'high', 'max']),
   thinkingProtocol: 'deepseek-effort',
@@ -169,7 +173,7 @@ const records: RecordEntry[] = [
     ids: ['gpt-5.2'],
     context: 400000,
     output: 128000,
-    cap: { ...reasoning, ...effort(['none', ...standard, 'xhigh']) },
+    cap: { supportsTools: true, ...reasoning, ...effort(['none', ...standard, 'xhigh']) },
   },
   {
     ...openai,
@@ -185,7 +189,7 @@ const records: RecordEntry[] = [
     input: 922000,
     context: 1050000,
     output: 128000,
-    cap: { ...reasoning, ...effort([...standard, 'xhigh', 'max']) },
+    cap: { supportsTools: true, ...reasoning, ...effort([...standard, 'xhigh', 'max']) },
   },
   {
     host: /^api\.z\.ai$/,
@@ -193,7 +197,7 @@ const records: RecordEntry[] = [
     ids: ['glm-5.3'],
     context: 1000000,
     output: 128000,
-    cap: { supportsVision: false, ...effort(['low', 'high', 'max']) },
+    cap: { supportsVision: false, supportsTools: true, ...effort(['low', 'high', 'max']) },
   },
   {
     ...openai,
@@ -245,7 +249,7 @@ const records: RecordEntry[] = [
     ],
     context: 1000000,
     output: 128000,
-    cap: adaptive,
+    cap: { ...adaptive, supportsTools: true },
   },
   {
     ...anthropic,
@@ -303,12 +307,17 @@ const records: RecordEntry[] = [
   {
     host: /^api\.z\.ai$/,
     protocols: ['openai'],
-    ids: ['glm-5.3-flash', 'glm-5.4'],
+    ids: ['glm-5.3', 'glm-5.3-flash', 'glm-5.4'],
     context: 1000000,
     output: 128000,
     cap: { supportsTools: true, supportsThinking: true, thinkingProtocol: 'automatic' },
   },
-  { ...miniMax, ids: ['minimax-m4', 'minimax-m4-highspeed'], output: 262144 },
+  {
+    ...miniMax,
+    ids: ['minimax-m4', 'minimax-m4-highspeed'],
+    output: 262144,
+    cap: { ...miniMax.cap, supportsTools: true },
+  },
   { ...miniMax, ids: ['minimax-m3.1-flash'], output: 524288 },
   {
     host: /^dashscope(-intl)?\.aliyuncs\.com$/,
@@ -324,6 +333,7 @@ const records: RecordEntry[] = [
     output: 65536,
     cap: {
       ...vision,
+      supportsTools: true,
       supportsThinking: true,
       thinkingProtocol: 'gemini-budget',
       supportsThinkingBudget: true,
@@ -358,7 +368,7 @@ export const registeredModel = (key: string) => records.find((r) => r.ids.includ
 
 export function lookup(id: string, baseUrl: string, protocol: ChatProtocol) {
   const key = id.toLowerCase().replace(/^models\//, '')
-  const entry = registeredModel(key)
+  const entry = registeredModel(key) ?? registeredModel(key.slice(key.lastIndexOf('/') + 1))
   let host = ''
   try {
     host = new URL(baseUrl).hostname

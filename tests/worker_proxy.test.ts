@@ -27,7 +27,7 @@ test('deployment Worker advertises its endpoint-specific same-origin proxy', asy
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), [])
   assert.equal(response.headers.get('X-Haohanyh-Proxy'), '1')
-  assert.equal(response.headers.get('X-Haohanyh-Proxy-Mode'), 'toumingren')
+  assert.equal(response.headers.get('X-Haohanyh-Proxy-Mode'), 'deployment')
   assert.equal(response.headers.get('Cache-Control'), 'no-store')
 })
 
@@ -59,6 +59,11 @@ test('model catalog and streaming requests forward to the fixed endpoint and red
   const models = await worker.fetch(request('/_hm/custom/models'), { ASSETS: assets } as never)
   assert.equal(models.status, 200)
   assert.deepEqual(await models.json(), { data: [{ id: 'demo-model' }] })
+  const deepseek = await worker.fetch(request('/_hm/custom/models', {
+    headers: { 'X-Haohanyh-Base': 'https://api.deepseek.com/v1' },
+  }), { ASSETS: assets } as never)
+  assert.equal(deepseek.status, 200)
+  assert.deepEqual(await deepseek.json(), { data: [{ id: 'demo-model' }] })
   const stream = await worker.fetch(request('/_hm/custom/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -79,6 +84,7 @@ test('model catalog and streaming requests forward to the fixed endpoint and red
   }
   assert.deepEqual(calls, [
     { url: base + '/models', authorization: 'Bearer sk-private-test' },
+    { url: 'https://api.deepseek.com/v1/models', authorization: 'Bearer sk-private-test' },
     { url: base + '/chat/completions', authorization: 'Bearer sk-private-test' },
     { url: base + '/responses', authorization: 'Bearer sk-private-test' },
     { url: base + '/images/generations', authorization: 'Bearer sk-private-test' },
@@ -106,11 +112,20 @@ test('deployment proxy rejects other hosts, unknown paths, and cross-origin call
     headers: { Origin: 'https://evil.example' },
   }), { ASSETS: assets } as never)
   assert.equal(crossOrigin.status, 403)
-  const noFetchMetadata = await worker.fetch(request('/_hm/custom/models', {
-    headers: { 'Sec-Fetch-Site': '' },
+  const mobileRequest = new Request(origin + '/_hm/custom/models', {
+    headers: {
+      'X-Haohanyh': '1',
+      'X-Haohanyh-Base': base,
+      Authorization: 'Bearer sk-private-test',
+    },
+  })
+  const noFetchMetadata = await worker.fetch(mobileRequest, { ASSETS: assets } as never)
+  assert.equal(noFetchMetadata.status, 200)
+  const wrongFetchMetadata = await worker.fetch(request('/_hm/custom/models', {
+    headers: { 'Sec-Fetch-Site': 'cross-site' },
   }), { ASSETS: assets } as never)
-  assert.equal(noFetchMetadata.status, 403)
-  assert.equal(calls, 0)
+  assert.equal(wrongFetchMetadata.status, 403)
+  assert.equal(calls, 1)
 })
 
 test('deployment proxy handles upstream redirects without following them', async (t) => {

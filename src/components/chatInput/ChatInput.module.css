@@ -551,7 +551,19 @@
   }
 }
 
+/* 单模型入口收紧间距，保留附件和发送按钮的点击区域。 */
+@container (max-width: 360px) {
+  .home .functionRow[data-mode='chat'] .right > button[aria-haspopup='menu'] {
+    padding-inline: 2px;
+    gap: 2px;
+    font-size: 12px;
+  }
+}
+
 @container (max-width: 340px) {
+  .home .functionRow[data-mode='chat'] .right {
+    flex-basis: 160px;
+  }
   .modeButton {
     padding: 0 3px;
   }

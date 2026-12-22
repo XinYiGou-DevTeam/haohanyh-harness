@@ -1,5 +1,6 @@
-import type { Connection } from '../settings.js'
+import type { ChatProtocol, Connection } from '../settings.js'
 import { openRouter, siliconFlow } from './modelLimits.generated.js'
+import { openRouterToolSupport } from './modelToolSupport.generated.js'
 import { registeredModel } from './registry.js'
 
 type Limits = { id: string; context?: number; input?: number; output?: number }
@@ -135,4 +136,25 @@ export function modelLimits(
     budget: outputBudgets.get(key),
     reference: !native?.output && !!reference?.output,
   }
+}
+
+// Tool support is opt-in by exact model ID. Preserve explicit catalog declarations
+// on compatible gateways, and use the generated directory only for OpenRouter routes.
+export function modelToolSupport(
+  c: Pick<Connection, 'baseUrl' | 'upstreamBaseUrl' | 'catalog'>,
+  id: string,
+  protocol: ChatProtocol
+): boolean | undefined {
+  const exact = c.catalog?.find((model) => model.id === id)
+  if (exact && (!exact.protocols || exact.protocols.includes(protocol))) {
+    const listed = exact.capabilities?.supportsTools
+    if (typeof listed === 'boolean') {
+      return listed
+    }
+  }
+  const upstream = c.upstreamBaseUrl ?? c.baseUrl
+  if (!/^https:\/\/openrouter\.ai(?:\/|$)/i.test(upstream)) {
+    return undefined
+  }
+  return openRouterToolSupport[id.toLowerCase()]
 }

@@ -7,6 +7,7 @@ import { modelIdentity, resolveModel } from './models/capabilities.js'
 import { chatProtocolFor, chatProtocolsFor } from './models/detection.js'
 import {
   enableKeyVault,
+  completePendingVaultSetup,
   isKeyVaultUnlocked,
   keyVaultInfo,
   keyVaultTimeLeft,
@@ -749,6 +750,13 @@ export async function setBrowserKeyStorage(enabled: boolean) {
   }
   updateConnections(useSettings.getState().connections)
 }
+
+export async function completeBrowserKeyStorageSetup() {
+  await completePendingVaultSetup()
+  setSaveKeysInBrowserState(true)
+  removeStorageKey(sessionKeys, getStorageArea('session'))
+  updateConnections(useSettings.getState().connections)
+}
 export function selectModel(kind: Kind, id: string, model: string) {
   updateConnections(
     useSettings.getState().connections,
@@ -874,7 +882,7 @@ export async function initConnections() {
       // The local build has its own broader proxy and must not be downgraded.
       if (response.headers.get('X-Haohanyh-Proxy') === '1') {
         const mode = response.headers.get('X-Haohanyh-Proxy-Mode')
-        if (mode === 'toumingren') {
+        if (mode === 'deployment' || mode === 'toumingren') {
           useSettings.setState({ deploymentProxy: true })
         } else if (location.protocol === 'http:' && isLoopback(location.hostname)) {
           useSettings.setState({ customProxy: true })

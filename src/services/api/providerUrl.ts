@@ -18,11 +18,17 @@ export function providerBaseUrl(input: string): URL {
   return url
 }
 
-/** The deployment Worker currently forwards only the Toumingren OpenAI-compatible endpoint. */
-export function isToumingrenBase(input: string): boolean {
+const deploymentBases = [
+  ['https://api.toumingren.xyz', '/v1'],
+  ['https://api.deepseek.com', '/v1'],
+] as const
+
+/** The deployment Worker forwards a small allowlist of OpenAI-compatible endpoints. */
+export function isDeploymentProxyBase(input: string): boolean {
   try {
     const url = providerBaseUrl(input)
-    return url.origin === 'https://api.toumingren.xyz' && url.pathname.replace(/\/+$/, '') === '/v1'
+    const path = url.pathname.replace(/\/+$/, '')
+    return deploymentBases.some(([origin, expectedPath]) => url.origin === origin && path === expectedPath)
   } catch {
     return false
   }

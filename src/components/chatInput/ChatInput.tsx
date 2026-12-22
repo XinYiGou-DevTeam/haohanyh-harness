@@ -151,7 +151,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       showToast(t('uiImageGenerationSupportsOneReferenceImage'))
       return
     }
-    if (!sendMessage(sessionId)) {
+    if (!sendMessage(sessionId, { useDefaultPermission: isMobile })) {
       return
     }
     if (isMobile) {
@@ -264,7 +264,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       </div>
       <div className={styles.functionRow} data-mode={mode}>
         {lockedMode === undefined ? <ModeSwitch mode={mode} /> : null}
-        {mode !== 'image' ? (
+        {!isMobile && mode !== 'image' ? (
           <PermissionControl sessionId={sessionId} supported={capability.supportsTools === true} />
         ) : null}
         <div className={styles.right}>

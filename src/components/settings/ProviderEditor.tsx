@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useIsMobile } from '../../app/viewport.js'
 import {
   addModelAlias,
   customBase,
@@ -12,7 +13,7 @@ import {
 import { presets, protocols } from '../../services/models/registry.js'
 import { dismissDetection, newProvider, useDetectionJob } from '../../services/models/detectionJobs.js'
 import { useSettings, type ChatProtocol, type Connection } from '../../services/settings.js'
-import { isToumingrenBase } from '../../services/api/providerUrl.js'
+import { isDeploymentProxyBase } from '../../services/api/providerUrl.js'
 import { Button } from '../base/Button.js'
 import { ModelLabel } from '../base/ModelLabel.js'
 import { ApiKeyInput } from './ApiKeyInput.js'
@@ -39,9 +40,15 @@ export function ProviderEditor({
   const editor = job?.editor
   const [draft, set] = useState(editor?.draft ?? item),
     [key, setKey] = useState(editor?.key ?? ''),
-    [busy, setBusy] = useState(false),
+    [inputFocused, setInputFocused] = useState(false),
+    [checking, setChecking] = useState<'auto' | 'manual'>(),
     [error, setError] = useState('')
-  const toumingrenProxy = deploymentProxy && isToumingrenBase(draft.baseUrl)
+  const deferUntilBlur = useIsMobile() || window.matchMedia('(pointer: coarse)').matches
+  const waitForBlur = deferUntilBlur && inputFocused
+  const busy = !!checking
+  // 禁用 fieldset 会让正在输入的控件失焦，自动检测期间保持表单可编辑。
+  const fieldsDisabled = checking === 'manual' || !!editor
+  const deploymentProxyRoute = deploymentProxy && isDeploymentProxyBase(draft.baseUrl)
   const [preview, setPreview] = useState(editor?.preview)
   const [picking, setPicking] = useState(resume ? job?.draft : undefined)
   const active = useRef(true)
@@ -57,7 +64,7 @@ export function ProviderEditor({
     }
   }, [])
   useEffect(() => {
-    if (item.managed) {
+    if (item.managed || waitForBlur) {
       return
     }
     let baseUrl: string
@@ -106,18 +113,13 @@ export function ProviderEditor({
         ...(fillingKey && !preview ? { checks: undefined } : {}),
       }
       const version = ++probeVersion.current
-      setBusy(true)
-      void discover(candidate)
-        .then((result) => {
-          if (active.current && version === probeVersion.current) {
-            setPreview(result)
-          }
-        })
-        .finally(() => {
-          if (active.current && version === probeVersion.current) {
-            setBusy(false)
-          }
-        })
+      setChecking('auto')
+      void discover(candidate).then((result) => {
+        if (active.current && version === probeVersion.current) {
+          setPreview(result)
+          setChecking(undefined)
+        }
+      })
     }, 500)
     probeTimer.current = timer
     return () => {
@@ -126,12 +128,29 @@ export function ProviderEditor({
         probeTimer.current = undefined
       }
     }
-  }, [draft.baseUrl, draft.name, draft.providerId, draft.protocol, key, item, existing, preview])
+  }, [
+    draft.baseUrl,
+    draft.name,
+    draft.providerId,
+    draft.protocol,
+    key,
+    item,
+    existing,
+    preview,
+    waitForBlur,
+  ])
   const [alias, setAlias] = useState(editor?.alias ?? '')
+  function resetPreview() {
+    // 输入变化时立即作废旧请求，即使新值为空或仍在等待失焦。
+    probeVersion.current++
+    autoProbeSignature.current = ''
+    setChecking(undefined)
+    setPreview(undefined)
+  }
   function change(patch: Partial<Connection>) {
     set({ ...draft, ...patch })
     if ('baseUrl' in patch || 'protocol' in patch) {
-      setPreview(undefined)
+      resetPreview()
     }
     setError('')
   }
@@ -164,7 +183,7 @@ export function ProviderEditor({
       const changed =
         !fillingKey &&
         (token !== item.key || baseUrl !== item.baseUrl || draft.protocol !== item.protocol)
-      setBusy(true)
+      setChecking('manual')
       // 修改名称、记住密钥或重新检测时，沿用本次编辑中已勾选的列表。
       const candidate: Connection = {
         ...(preview ??
@@ -221,7 +240,7 @@ export function ProviderEditor({
     } catch (e) {
       setError(e instanceof Error ? e.message : tr('uiConnectionFailed'))
     } finally {
-      setBusy(false)
+      setChecking(undefined)
     }
   }
   const listed =
@@ -256,7 +275,12 @@ export function ProviderEditor({
             ? tr('uiEditConnection')
             : tr('uiAddModelProvider')}
         </h3>
-        <fieldset disabled={busy || !!editor} className={s.stack}>
+        <fieldset
+          disabled={fieldsDisabled}
+          className={s.stack}
+          onFocus={(event) => setInputFocused(event.target instanceof HTMLInputElement)}
+          onBlur={() => setInputFocused(false)}
+        >
           {!existing && (
             <label>
               {tr('uiProvider')}
@@ -299,7 +323,7 @@ export function ProviderEditor({
               >
                 {Object.entries(protocols)
                   .filter(([p]) => !item.managed || p !== 'gemini' || item.protocol === 'gemini')
-                  .filter(([p]) => !toumingrenProxy || p === 'openai' || p === 'responses')
+                  .filter(([p]) => !deploymentProxyRoute || p === 'openai' || p === 'responses')
                   .map(([p, name]) => (
                     <option key={p} value={p}>
                       {name}
@@ -327,7 +351,7 @@ export function ProviderEditor({
                 {tr('uiAHostAloneDefaults')}
               </small>
               <small>
-                {customProxy || toumingrenProxy
+                {customProxy || deploymentProxyRoute
                   ? tr('uiTheCurrentServiceForwards')
                   : tr('uiDirectBrowserAccessRequires')}
               </small>
@@ -342,13 +366,13 @@ export function ProviderEditor({
                   }
                   onValueChange={(value) => {
                     setKey(value)
-                    setPreview(undefined)
+                    resetPreview()
                     setError('')
                   }}
                 />
               </label>
               <small>
-                {tr('uiTheModelCatalogAnd')}
+                {tr(deferUntilBlur ? 'uiCheckConnectionOnBlur' : 'uiTheModelCatalogAnd')}
               </small>
             </>
           )}
@@ -369,7 +393,7 @@ export function ProviderEditor({
         {job?.draft && !picking && (
           <BackgroundDetection job={job} reopen={() => setPicking(job.draft)} />
         )}
-        <fieldset disabled={busy || !!editor} className={s.stack}>
+        <fieldset disabled={fieldsDisabled} className={s.stack}>
           {!!models?.length && (
             <div className={s.preview}>
               {models.map((id) => (

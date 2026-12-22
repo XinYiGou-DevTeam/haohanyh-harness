@@ -1,6 +1,11 @@
 import clsx from 'clsx'
 import { useRef, useState, type ReactNode } from 'react'
-import { keyVaultErrorMessage, vaultMinutes, type VaultPolicy } from '../../services/keyVault.js'
+import {
+  hasPendingVaultSetup,
+  keyVaultErrorMessage,
+  vaultMinutes,
+  type VaultPolicy,
+} from '../../services/keyVault.js'
 import { DisableBrowserKeysPrompt, unlockWithNotice } from './BrowserKeyDialog.js'
 import {
   IconChevronDownOutline14,
@@ -50,7 +55,10 @@ import {
   useSettings,
   type ThemePreference,
 } from '../../services/settings.js'
-import { setBrowserKeyStorage } from '../../services/connections.js'
+import {
+  completeBrowserKeyStorageSetup,
+  setBrowserKeyStorage,
+} from '../../services/connections.js'
 import {
   exportImageAssets,
   importImageAssets,
@@ -239,6 +247,22 @@ const BrowserKeyStorageSetting = () => {
                 {busy
                   ? tr('uiVerifying')
                   : tr('uiUnlockWithPasskey')}
+              </Button>
+            ) : null}
+            {hasPendingVaultSetup() ? (
+              <Button
+                variant="outlined"
+                size="m"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true)
+                  setError('')
+                  void completeBrowserKeyStorageSetup()
+                    .catch((reason) => setError(keyVaultErrorMessage(reason, locale)))
+                    .finally(() => setBusy(false))
+                }}
+              >
+                {busy ? tr('uiVerifying') : tr('uiFinishBrowserKeySetup')}
               </Button>
             ) : null}
             <label className={styles.switch}>

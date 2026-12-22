@@ -40,8 +40,11 @@ type Supplement = Record<
   string,
   { models: Record<string, { limit?: { context?: number; input?: number; output?: number } }> }
 >
+type DirectoryModel = Record<string, unknown>
 const [router, silicon, supplement] = await Promise.all([
-  download('https://openrouter.ai/api/v1/models').then((r) => r.json()),
+  download('https://openrouter.ai/api/v1/models').then(
+    (r) => r.json() as Promise<{ data: DirectoryModel[] }>
+  ),
   download('https://www.siliconflow.cn/models')
     .then((r) => r.text())
     .then(siliconModels),
@@ -137,4 +140,25 @@ const code = [
   rows(router.data, 'openRouter'),
   rows(silicon, 'siliconFlow'),
 ].join('\n')
-await writeFile(new URL('../src/services/models/modelLimits.generated.ts', import.meta.url), code)
+const toolRows = router.data.flatMap((model) => {
+  const [info] = parseListing({ data: [model] }, 'openai', 'file')
+  return !info || info.kind === 'image' || typeof info.capabilities?.supportsTools !== 'boolean'
+    ? []
+    : [[info.id.toLowerCase(), info.capabilities.supportsTools] as const]
+})
+const toolCode =
+  [
+    '// Generated from the OpenRouter model directory. See MODEL_CAPABILITIES.md for sources.',
+    'export const openRouterToolSupport: Record<string, boolean> = {',
+    ...toolRows
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([id, supported]) => '  ' + JSON.stringify(id) + ': ' + supported + ','),
+    '}',
+  ].join('\n') + '\n'
+await Promise.all([
+  writeFile(new URL('../src/services/models/modelLimits.generated.ts', import.meta.url), code),
+  writeFile(
+    new URL('../src/services/models/modelToolSupport.generated.ts', import.meta.url),
+    toolCode
+  ),
+])
