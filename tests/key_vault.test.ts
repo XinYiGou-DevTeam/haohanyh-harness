@@ -188,11 +188,40 @@ test('Passkey registration still reports NotSupportedError if the browser cannot
       assert.equal(reason instanceof Error, true)
       assert.equal(reason?.message, 'passkey-browser-error')
       const shown = vault.keyVaultErrorMessage(reason, 'zh-CN')
-      assert.match(shown, /NotSupportedError：Not implemented/)
+      assert.match(shown, /Passkey 创建阶段NotSupportedError：Not implemented/)
       return true
     }
   )
   assert.equal(hasKeyVault(), false)
+})
+
+test('Passkey verification failures identify the PRF assertion stage', async (t) => {
+  storage.clear()
+  vault.removeKeyVault()
+  t.mock.method(credentials, 'create', async () => ({
+    rawId: new Uint8Array([13, 14, 15]).buffer,
+    getClientExtensionResults: () => ({ prf: { enabled: false } }),
+  }))
+  t.mock.method(credentials, 'get', async () => {
+    throw new DOMException('Not implemented', 'NotSupportedError')
+  })
+
+  await assert.rejects(
+    enableKeyVault({ demo: 'fixture-prf-assertion-unimplemented-key' }),
+    /passkey-registration-pending/
+  )
+  await assert.rejects(vault.completePendingVaultSetup(), (reason) => {
+    assert.equal(reason instanceof Error, true)
+    assert.equal(reason?.message, 'passkey-browser-error')
+    assert.match(
+      vault.keyVaultErrorMessage(reason, 'zh-CN'),
+      /Passkey PRF 验证阶段NotSupportedError：Not implemented/
+    )
+    return true
+  })
+  assert.equal(vault.hasPendingVaultSetup(), true)
+  assert.equal(hasKeyVault(), false)
+  t.after(() => vault.removeKeyVault())
 })
 
 test('WebAuthn NotAllowedError remains a cancellation instead of a provider failure', async () => {

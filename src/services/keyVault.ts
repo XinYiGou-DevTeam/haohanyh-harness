@@ -251,7 +251,14 @@ function isValidVaultKey(value: unknown): value is CryptoKey {
   )
 }
 
-function normalizeWebAuthnError(error: unknown) {
+type WebAuthnOperation = 'registration' | 'registration-fallback' | 'verification'
+type NormalizedWebAuthnError = Error & { operation?: WebAuthnOperation }
+
+function withWebAuthnOperation(error: Error, operation: WebAuthnOperation) {
+  return Object.assign(error, { operation }) as NormalizedWebAuthnError
+}
+
+function normalizeWebAuthnError(error: unknown, operation: WebAuthnOperation) {
   if (!(error instanceof Error)) {
     return error
   }
@@ -262,13 +269,16 @@ function normalizeWebAuthnError(error: unknown) {
   // Android Credential Manager provider failures are reported as NotReadableError.
   if (error.name === 'NotAllowedError') {
     return /cancel|abort|tim(?:e|ed? out)|deadline/i.test(error.message)
-      ? new Error('passkey-cancelled', { cause: error })
-      : new Error('passkey-browser-denied', { cause: error })
+      ? withWebAuthnOperation(new Error('passkey-cancelled', { cause: error }), operation)
+      : withWebAuthnOperation(new Error('passkey-browser-denied', { cause: error }), operation)
   }
   if (error.name === 'NotReadableError') {
-    return new Error('passkey-provider-unavailable', { cause: error })
+    return withWebAuthnOperation(
+      new Error('passkey-provider-unavailable', { cause: error }),
+      operation
+    )
   }
-  return new Error('passkey-browser-error', { cause: error })
+  return withWebAuthnOperation(new Error('passkey-browser-error', { cause: error }), operation)
 }
 
 function encodeBase64(bytes: Uint8Array) {
@@ -425,7 +435,7 @@ async function requestPrf(credentialId: string, salt: Uint8Array): Promise<Array
   try {
     credential = (await navigator.credentials.get(options)) as PublicKeyCredential | null
   } catch (error) {
-    throw normalizeWebAuthnError(error)
+    throw normalizeWebAuthnError(error, 'verification')
   }
   if (!credential) {
     throw new Error('passkey-cancelled')
@@ -465,7 +475,7 @@ async function registerPasskey(salt: Uint8Array) {
     } as unknown as CredentialCreationOptions)) as PublicKeyCredential | null
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'NotSupportedError') {
-      throw normalizeWebAuthnError(error)
+      throw normalizeWebAuthnError(error, 'registration')
     }
     // Some mobile browsers reject PRF during registration but support PRF
     // evaluation during a later assertion. Register first, then require the
@@ -475,7 +485,7 @@ async function registerPasskey(salt: Uint8Array) {
         publicKey,
       } as unknown as CredentialCreationOptions)) as PublicKeyCredential | null
     } catch (fallbackError) {
-      throw normalizeWebAuthnError(fallbackError)
+      throw normalizeWebAuthnError(fallbackError, 'registration-fallback')
     }
   }
   if (!credential) {
@@ -931,17 +941,27 @@ export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US'
     error instanceof Error && error.cause instanceof Error ? error.cause : error
   const nativeName = nativeError instanceof Error ? nativeError.name : 'Error'
   const nativeMessage = nativeError instanceof Error ? nativeError.message : String(nativeError)
+  const operation = (error as NormalizedWebAuthnError | null)?.operation
+  const stage =
+    operation === 'registration'
+      ? t('uiPasskeyStageRegistration')
+      : operation === 'registration-fallback'
+        ? t('uiPasskeyStageRegistrationFallback')
+        : operation === 'verification'
+          ? t('uiPasskeyStageVerification')
+          : ''
   if (
     code === 'passkey-provider-unavailable' ||
     code === 'passkey-browser-denied'
   ) {
     return t('uiErrorPasskeyProviderUnavailable', {
+      stage,
       name: nativeName,
       message: nativeMessage,
     })
   }
   if (code === 'passkey-browser-error') {
-    return t('uiErrorPasskeyBrowser', { name: nativeName, message: nativeMessage })
+    return t('uiErrorPasskeyBrowser', { stage, name: nativeName, message: nativeMessage })
   }
   return code === 'passkey-secure-context'
     ? t('uiErrorPasskeySecureContext')
