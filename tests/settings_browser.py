@@ -23,6 +23,47 @@ def measure(page, w, h):
     return info['edges']
 
 
+def check_legal(page, en):
+    locale = 'en-US' if en else 'zh-CN'
+    tab = page.get_by_role('tab', name='Terms & Privacy' if en else '服务协议', exact=True)
+    tab.click()
+    panel = page.get_by_role('tabpanel')
+    assert panel.get_by_role('link').count() == 3
+    for w, h in [(1440, 900), (390, 844), (320, 680)]:
+        measure(page, w, h)
+        page.get_by_role('dialog').screenshot(path=OUT/f'legal-{locale}-{w}.png')
+    for name in ['terms', 'privacy', 'license']:
+        path = f'/static/legal/{locale}/{name}.html'
+        with page.expect_popup() as opened:
+            panel.locator(f'a[href=".{path}"]').click()
+        doc = opened.value
+        doc.wait_for_load_state('load')
+        assert doc.url == URL + path and doc.locator('html').get_attribute('lang') == locale
+        assert doc.evaluate('window.opener === null')
+        assert doc.locator('nav [aria-current]').get_attribute('href') == f'./{name}.html'
+        assert doc.locator('main h1').count() == 1
+        assert doc.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        assert all('/static/legal/' in url for url in doc.evaluate(
+            "performance.getEntriesByType('resource').map(r=>r.name)"))
+        if name == 'license':
+            assert doc.locator('pre').inner_text().strip() == Path('LICENSE').read_text().strip()
+        else:
+            body = doc.locator('main').inner_text()
+            assert '芯异构（福州）信息科技有限公司' in body
+            assert ('December 22, 2026' if en else '2026 年 12 月 22 日') in body
+            assert doc.locator('a[href="mailto:lmj-mc@outlook.com"]').count() == 1
+            doc.locator('summary').click()
+            assert doc.locator('details a').count() == doc.locator('h2').count() == 9
+            doc.locator('details a').nth(2).click()
+            assert doc.url.endswith('#section-3')
+        doc.locator('header a[hreflang]').click()
+        other = 'zh-CN' if en else 'en-US'
+        doc.wait_for_url(f'**/static/legal/{other}/{name}.html')
+        doc.close()
+        assert tab.get_attribute('aria-selected') == 'true'
+    measure(page, 1440, 900)
+
+
 def check(browser, en):
     context = browser.new_context(locale='en-US' if en else 'zh-CN', viewport={'width':1440,'height':900})
     page = context.new_page()
@@ -51,6 +92,7 @@ def check(browser, en):
     assert not re.search('朗读|音色|voice|aloud',page.get_by_role('tabpanel').inner_text(),re.I)
     capture('general')
     for w,h in SIZES:measure(page,w,h)
+    check_legal(page, en)
     measure(page,1440,900)
     switch('模型与 API','Models & API')
     page.locator('b').filter(has_text='Fixture provider').first.wait_for()

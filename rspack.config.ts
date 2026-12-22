@@ -1,4 +1,5 @@
 import { createGateway } from './server/gateway.ts'
+import { legalPages } from './scripts/legalPages.ts'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -90,8 +91,12 @@ export const createConfig = ({
       __API_ORIGIN__: JSON.stringify(apiOrigin),
       __LOCAL_GATEWAY__: JSON.stringify(local),
     }),
+    ...legalPages(root),
     new rspack.CopyRspackPlugin({
-      patterns: [{ from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' }],
+      patterns: [
+        { from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' },
+        { from: path.resolve(root, 'legal/reader.css'), to: 'static/legal/reader.css' },
+      ],
     }),
   ],
   performance: { hints: false },

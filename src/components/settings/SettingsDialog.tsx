@@ -13,6 +13,7 @@ import {
   IconDarkOutline16,
   IconDataOutline16,
   IconDownloadOutline16,
+  IconFileOutline16,
   IconFollowsystemOutline16,
   IconLightOutline16,
   IconLoadingOutline16,
@@ -66,6 +67,7 @@ import {
 } from '../../services/images/store.js'
 import { useTranslate, type TranslationKey, type TranslationMessage } from '../../i18n/index.js'
 import { Button } from '../base/Button.js'
+import buttons from '../base/Button.module.css'
 import { Modal } from '../base/Modal.js'
 import { Select } from '../base/Select.js'
 import { showToast } from '../base/toastState.js'
@@ -78,7 +80,6 @@ import {
 import styles from './Settings.module.css'
 
 /**
- * 设置弹窗：分「通用设置」（主题、语言、字号、位置）、「模型与 API」与「数据管理」（导入、导出、删除）。
  * 桌面端为居中弹窗、左侧导航；移动端为底部弹层、导航横排在内容上方
  */
 export const SettingsDialog = () => {
@@ -95,6 +96,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
   },
   { value: 'models', label: 'modelsAndApi', icon: <IconLinkOutline16 /> },
   { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
+  { value: 'legal', label: 'serviceAgreements', icon: <IconFileOutline16 /> },
 ]
 
 const SettingsContent = ({
@@ -158,6 +160,8 @@ const SettingsContent = ({
             <>
               <Connections />
             </>
+          ) : section === 'legal' ? (
+            <ServiceAgreements />
           ) : (
             <>
               <BrowserKeyStorageSetting />
@@ -192,6 +196,50 @@ const SettingsContent = ({
       </Modal>
       {historyImport.file ? <ImportConfirm historyImport={historyImport} /> : null}
       {historyDelete.opened ? <DeleteAllConfirm historyDelete={historyDelete} /> : null}
+    </>
+  )
+}
+
+const ServiceAgreements = () => {
+  const t = useTranslate()
+  const locale = useSettings((state) => state.locale)
+  const base = './static/legal/' + locale + '/'
+  const documents = [
+    { file: 'terms', title: t('userAgreement') },
+    { file: 'privacy', title: t('privacyPolicy') },
+  ]
+  return (
+    <>
+      {documents.map(({ file, title }) => (
+        <SettingCell
+          key={file}
+          label={title}
+          status={null}
+          action={
+            <a
+              className={clsx(buttons.button, buttons.outlined, buttons.m, styles.documentLink)}
+              href={base + file + '.html'}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t('openDocument', { title })}
+            >
+              {t('viewDocument')}
+            </a>
+          }
+        />
+      ))}
+      <a
+        className={styles.licenseLink}
+        href={base + 'license.html'}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={t('openDocument', { title: t('mitLicense') })}
+      >
+        {t('mitLicense')}
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
+          <path d="M2.5 9.5l7-7m-6 0h6v6" stroke="currentColor" strokeLinecap="round" />
+        </svg>
+      </a>
     </>
   )
 }

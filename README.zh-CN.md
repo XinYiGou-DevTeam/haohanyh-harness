@@ -76,4 +76,10 @@ Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`�
 
 启动本机服务后，在安装了 Chrome 和 Python Playwright 的环境运行 `python -X utf8 tests/settings_browser.py`。脚本使用隔离的浏览器数据和模拟提供商，检查中英文界面、连接刷新后的保留情况、临时密钥存储及页面布局。详见[验收记录](VERIFICATION.md)。
 
-项目保留 [MIT 许可证](LICENSE)。
+## 开源许可与官方服务
+
+项目采用 [MIT 许可证](LICENSE)，允许修改、商用和自行部署。分发时请在所有副本或实质性部分中保留版权及许可声明。详见[开源许可说明](legal/zh-CN/license.md)。
+
+芯异构（福州）信息科技有限公司运营的官方在线服务适用[《用户协议》](legal/zh-CN/terms.md)和[《隐私政策》](legal/zh-CN/privacy.md)。官方服务的使用条件不缩减 MIT 授予的软件权利。独立部署者请根据实际运营主体、转发、日志与存储配置提供自己的说明。
+
+在 **设置 → 服务协议** 可查看中英文文档。构建时会将 `legal/` 下的 Markdown 和根目录 `LICENSE` 生成为 `static/legal/` 下的独立页面。阅读这些页面无需配置模型。

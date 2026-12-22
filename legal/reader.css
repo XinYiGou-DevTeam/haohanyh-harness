@@ -1,0 +1,212 @@
+/* Standalone documents also work without JavaScript or the chat application. */
+:root {
+  color-scheme: light;
+  --paper: #fff;
+  --ink: #1c1d21;
+  --text: #393b42;
+  --muted: #646873;
+  --line: #e3e4e8;
+  --wash: #f6f7f9;
+  --link: #2255b0;
+  font:
+    16px/1.85 system-ui,
+    -apple-system,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  color: var(--text);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+  scroll-padding-top: 24px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+  }
+}
+
+@supports (color: light-dark(black, white)) {
+  :root {
+    --paper: light-dark(#fff, #19191b);
+    --ink: light-dark(#1c1d21, #f4f4f6);
+    --text: light-dark(#393b42, #dadbe0);
+    --muted: light-dark(#646873, #b4b6bf);
+    --line: light-dark(#e3e4e8, #3c3d42);
+    --wash: light-dark(#f6f7f9, #252629);
+    --link: light-dark(#2255b0, #98bcff);
+  }
+}
+
+body {
+  max-width: 780px;
+  margin: auto;
+  padding: 0 clamp(20px, 5vw, 48px);
+}
+
+header,
+nav,
+footer {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 3vw, 26px);
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+header,
+footer {
+  justify-content: space-between;
+  padding-block: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+footer {
+  border-top: 1px solid var(--line);
+  border-bottom: none;
+  margin-top: 56px;
+  padding-bottom: 40px;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 4px;
+}
+
+header a,
+footer a,
+details a {
+  color: inherit;
+  text-decoration: none;
+}
+
+[aria-current],
+a:hover,
+summary:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+
+[aria-current] {
+  font-weight: 600;
+  text-decoration-thickness: 2px;
+}
+
+h1,
+h2,
+strong,
+summary {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+h1 {
+  margin: 1.5em 0 0.4em;
+  line-height: 1.35;
+  font-size: clamp(25px, 4vw, 34px);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+main:not(.license) h1 + p {
+  margin: 0 0 2em;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+h2 {
+  font-size: 1.25em;
+  line-height: 1.5;
+  margin: 2em 0 0.6em;
+}
+
+p,
+ul {
+  margin: 0.85em 0;
+}
+
+ul {
+  padding-left: 1.4em;
+}
+
+li + li {
+  margin-top: 0.65em;
+}
+
+details,
+pre {
+  margin-block: 24px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: var(--wash);
+  font-size: 15px;
+}
+
+summary {
+  cursor: pointer;
+}
+
+details a {
+  display: block;
+  padding-block: 5px;
+}
+
+pre {
+  white-space: pre-wrap;
+  font:
+    14px/1.65 ui-monospace,
+    monospace;
+}
+
+@media (max-width: 620px) {
+  header,
+  nav {
+    font-size: 13px;
+    gap: 12px;
+  }
+
+  nav {
+    flex: 1;
+    min-width: 0;
+  }
+
+  h1 {
+    margin-top: 1.1em;
+  }
+}
+
+@media (max-width: 450px) {
+  html:lang(en) nav {
+    flex-basis: 100%;
+  }
+}
+
+@media print {
+  :root,
+  :root[data-theme] {
+    color-scheme: light;
+    font-size: 11pt;
+  }
+
+  body {
+    padding: 0;
+  }
+
+  header,
+  footer,
+  details {
+    display: none;
+  }
+
+  h1,
+  h2 {
+    break-after: avoid;
+  }
+}

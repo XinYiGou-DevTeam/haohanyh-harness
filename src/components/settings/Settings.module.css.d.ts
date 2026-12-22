@@ -10,6 +10,8 @@ declare const styles: {
   readonly row: string
   readonly text: string
   readonly label: string
+  readonly documentLink: string
+  readonly licenseLink: string
   readonly fontSizeControl: string
   readonly fontSizeExpand: string
   readonly fontSettings: string

@@ -78,4 +78,12 @@ After `pnpm build`, run `python -X utf8 tests/model_assets_browser.py` with Chro
 
 With a running local service, Google Chrome and Python Playwright, run `python -X utf8 tests/settings_browser.py` for an isolated bilingual UI check. The script mocks provider profiles and catalogs, then verifies provider persistence and uses simulated conversation responses.
 
-See [verification notes](VERIFICATION.md) for live coverage and limitations. This project retains the [MIT license](LICENSE).
+See [verification notes](VERIFICATION.md) for live coverage and limitations.
+
+## Open source and the official service
+
+The [MIT License](LICENSE) permits modification, commercial use and self-hosting. Retain the copyright and permission notices in all copies or substantial portions. See the [license overview](legal/en-US/license.md).
+
+The [User Agreement](legal/en-US/terms.md) and [Privacy Policy](legal/en-US/privacy.md) cover the official online service operated by 芯异构（福州）信息科技有限公司. Its terms do not limit MIT rights. Independent operators should provide their own disclosures reflecting their identity, relay, logging and storage practices.
+
+Open **Settings → Terms & Privacy** for the English and Chinese documents. The build turns the Markdown files in `legal/` and the root `LICENSE` into standalone pages under `static/legal/`. No model setup is needed to read them.

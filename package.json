@@ -49,6 +49,7 @@
     "@types/node": "~20.9.2",
     "cross-env": "7.0.3",
     "fake-indexeddb": "^6.2.9",
+    "micromark": "4.0.3",
     "oxfmt": "0.48.0",
     "oxlint": "1.63.0",
     "tsx": "^4.23.16",
