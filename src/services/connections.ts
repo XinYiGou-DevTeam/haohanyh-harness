@@ -878,7 +878,7 @@ export async function initConnections() {
       if (!response.ok || !Array.isArray(profiles)) {
         throw new Error('Profiles unavailable')
       }
-      // Static deployments may advertise an endpoint-specific same-origin Worker proxy.
+      // Static deployments may advertise a same-origin Worker proxy.
       // The local build has its own broader proxy and must not be downgraded.
       if (response.headers.get('X-Haohanyh-Proxy') === '1') {
         const mode = response.headers.get('X-Haohanyh-Proxy-Mode')

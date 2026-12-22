@@ -64,7 +64,7 @@ test('Toumingren preset targets its OpenAI-compatible v1 endpoint', () => {
     'openai',
   ])
 })
-test('deployment Worker enables proxy routing for its supported endpoints', async (t) => {
+test('deployment Worker enables proxy routing for arbitrary HTTPS endpoints', async (t) => {
   const originalFetch = globalThis.fetch
   const originalLocation = globalThis.location
   const originalSettings = useSettings.getState()
@@ -96,12 +96,7 @@ test('deployment Worker enables proxy routing for its supported endpoints', asyn
     }
     assert.equal(input, '/_hm/custom/models')
     assert.equal(init?.mode, 'same-origin')
-    assert.ok(
-      [
-        'https://api.toumingren.xyz/v1',
-        'https://api.deepseek.com/v1',
-      ].includes(new Headers(init?.headers).get('X-Haohanyh-Base') ?? '')
-    )
+    assert.match(new Headers(init?.headers).get('X-Haohanyh-Base') ?? '', /^https:\/\/api\.[^/]+\/v1$/)
     return new Response(null, { status: 204 })
   }
   await initConnections()
@@ -119,7 +114,9 @@ test('deployment Worker enables proxy routing for its supported endpoints', asyn
   assert.equal(deepseek.status, 204)
   assert.equal(useSettings.getState().deploymentProxy, true)
   assert.equal(isDeploymentProxyBase('https://api.deepseek.com/v1'), true)
-  assert.equal(isDeploymentProxyBase('https://api.openai.com/v1'), false)
+  assert.equal(isDeploymentProxyBase('https://api.openai.com/v1'), true)
+  assert.equal(isDeploymentProxyBase('https://custom.example/api/openai'), true)
+  assert.equal(isDeploymentProxyBase('http://custom.example/v1'), false)
 })
 test('deployment proxy fetch errors do not claim the local Node.js service is down', async (t) => {
   const originalFetch = globalThis.fetch

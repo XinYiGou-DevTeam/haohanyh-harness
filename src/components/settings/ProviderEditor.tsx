@@ -323,7 +323,6 @@ export function ProviderEditor({
               >
                 {Object.entries(protocols)
                   .filter(([p]) => !item.managed || p !== 'gemini' || item.protocol === 'gemini')
-                  .filter(([p]) => !deploymentProxyRoute || p === 'openai' || p === 'responses')
                   .map(([p, name]) => (
                     <option key={p} value={p}>
                       {name}

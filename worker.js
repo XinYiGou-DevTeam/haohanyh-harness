@@ -1,16 +1,15 @@
-const DEPLOYMENT_BASES = new Map([
-  ['https://api.toumingren.xyz/v1', '透明人中转站'],
-  ['https://api.deepseek.com/v1', 'DeepSeek'],
-])
-const API_KEY_HEADERS = ['authorization']
+const API_KEY_HEADERS = ['authorization', 'x-api-key', 'x-goog-api-key']
 const ALLOWED_POSTS = new Set([
-  '/chat/completions', '/responses', '/images/generations', '/images/edits',
+  '/chat/completions', '/responses', '/messages', '/images/generations', '/images/edits', '/files',
 ])
 
 function allowedOperation(method, path, search) {
   return (
     (method === 'GET' && path === '/models' && !search) ||
-    (method === 'POST' && ALLOWED_POSTS.has(path) && !search)
+    (method === 'POST' && ALLOWED_POSTS.has(path) && !search) ||
+    (method === 'POST' && /^\/models\/[\w.%-]+:streamGenerateContent$/.test(path) && search === '?alt=sse') ||
+    (method === 'DELETE' && /^\/files\/[\w-]+$/.test(path) && !search) ||
+    (method === 'GET' && /^\/images\/(?:generations|edits)\/[\w-]+$/.test(path) && !search)
   )
 }
 
@@ -83,9 +82,8 @@ async function proxyDeploymentProvider(request, url) {
     return errorResponse(400, '请检查提供商 API 地址')
   }
   const normalizedBase = base.href.replace(/\/+$/, '')
-  const providerName = DEPLOYMENT_BASES.get(normalizedBase)
-  if (!providerName || base.search || base.hash || base.username || base.password) {
-    return errorResponse(403, '部署版转发不支持此提供商地址')
+  if (base.protocol !== 'https:' || base.search || base.hash || base.username || base.password) {
+    return errorResponse(403, '部署版转发只支持无账号、无参数的 HTTPS 提供商地址')
   }
   const auth = credential(request)
   if (!auth) {return errorResponse(400, '请检查 API Key')}
@@ -106,7 +104,7 @@ async function proxyDeploymentProvider(request, url) {
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(370_000)]),
     })
     if (upstream.status >= 300 && upstream.status < 400) {
-      return errorResponse(502, providerName + '返回了不受支持的重定向')
+      return errorResponse(502, '提供商返回了不受支持的重定向')
     }
     const responseHeaders = new Headers({
       'Cache-Control': 'no-store',
@@ -125,7 +123,7 @@ async function proxyDeploymentProvider(request, url) {
       ? { name: error.name, message: error.message.replaceAll(secret, '[redacted]') }
       : { name: 'UnknownError', message: 'Unknown upstream connection error' }
     // eslint-disable-next-line no-console
-    console.error(providerName + ' upstream request failed', detail)
+    console.error('Deployment upstream request failed', detail)
     return errorResponse(502, '无法连接提供商，请检查网络后重试')
   }
 }

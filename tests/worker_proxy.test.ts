@@ -18,7 +18,7 @@ const request = (path: string, options: RequestInit = {}) =>
     },
   })
 
-test('deployment Worker advertises its endpoint-specific same-origin proxy', async () => {
+test('deployment Worker advertises its same-origin proxy', async () => {
   const response = await worker.fetch(
     request('/_hm/profiles'),
     { ASSETS: { fetch: async () => new Response('not used') } } as never
@@ -31,7 +31,7 @@ test('deployment Worker advertises its endpoint-specific same-origin proxy', asy
   assert.equal(response.headers.get('Cache-Control'), 'no-store')
 })
 
-test('model catalog and streaming requests forward to the fixed endpoint and redact credentials', async (t) => {
+test('model catalog and streaming requests forward to arbitrary HTTPS endpoints and redact credentials', async (t) => {
   const originalFetch = globalThis.fetch
   t.after(() => { globalThis.fetch = originalFetch })
   const calls: Array<{ url: string; authorization: string | null }> = []
@@ -92,6 +92,77 @@ test('model catalog and streaming requests forward to the fixed endpoint and red
   ])
 })
 
+test('deployment proxy forwards Anthropic, Gemini and custom HTTPS credentials', async (t) => {
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  const calls: Array<{ url: string; headers: Headers }> = []
+  globalThis.fetch = async (input, init) => {
+    calls.push({ url: String(input), headers: new Headers(init?.headers) })
+    return Response.json({ data: [{ id: 'demo-model' }] })
+  }
+  const assets = { fetch: async () => new Response('not used') }
+  const anthropicRequest = request('/_hm/custom/models', {
+    headers: { 'X-Haohanyh-Base': 'https://anthropic.example/v1' },
+  })
+  const anthropicHeaders = new Headers(anthropicRequest.headers)
+  anthropicHeaders.delete('authorization')
+  anthropicHeaders.set('x-api-key', 'anthropic-secret')
+  anthropicHeaders.set('anthropic-version', '2023-06-01')
+  const anthropic = await worker.fetch(new Request(anthropicRequest, { headers: anthropicHeaders }), { ASSETS: assets } as never)
+  assert.equal(anthropic.status, 200)
+  const geminiRequest = request('/_hm/custom/models', {
+    headers: { 'X-Haohanyh-Base': 'https://generativelanguage.example/v1beta' },
+  })
+  const geminiHeaders = new Headers(geminiRequest.headers)
+  geminiHeaders.delete('authorization')
+  geminiHeaders.set('x-goog-api-key', 'gemini-secret')
+  const gemini = await worker.fetch(new Request(geminiRequest, { headers: geminiHeaders }), { ASSETS: assets } as never)
+  assert.equal(gemini.status, 200)
+  assert.equal(calls[0].url, 'https://anthropic.example/v1/models')
+  assert.equal(calls[0].headers.get('x-api-key'), 'anthropic-secret')
+  assert.equal(calls[1].url, 'https://generativelanguage.example/v1beta/models')
+  assert.equal(calls[1].headers.get('x-goog-api-key'), 'gemini-secret')
+})
+
+test('deployment proxy supports application routes for Messages, Gemini, files and image status', async (t) => {
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  const calls: Array<{ url: string; method?: string; key: string | null }> = []
+  globalThis.fetch = async (input, init) => {
+    calls.push({
+      url: String(input),
+      method: init?.method,
+      key: new Headers(init?.headers).get('x-api-key') ??
+        new Headers(init?.headers).get('x-goog-api-key') ??
+        new Headers(init?.headers).get('authorization'),
+    })
+    return Response.json({ ok: true })
+  }
+  const assets = { fetch: async () => new Response('not used') }
+  const call = async (path: string, options: RequestInit, baseUrl: string, keyName: string, key: string) => {
+    const initial = request('/_hm/custom' + path, {
+      ...options,
+      headers: { 'X-Haohanyh-Base': baseUrl },
+    })
+    const headers = new Headers(initial.headers)
+    headers.delete('authorization')
+    headers.set(keyName, key)
+    return worker.fetch(new Request(initial, { headers }), { ASSETS: assets } as never)
+  }
+  assert.equal((await call('/messages', { method: 'POST', body: '{}' }, 'https://messages.example/v1', 'x-api-key', 'messages-secret')).status, 200)
+  assert.equal((await call('/models/gemini-flash:streamGenerateContent?alt=sse', { method: 'POST', body: '{}' }, 'https://gemini.example/v1beta', 'x-goog-api-key', 'gemini-secret')).status, 200)
+  assert.equal((await call('/files', { method: 'POST', body: 'file-body' }, 'https://messages.example/v1', 'x-api-key', 'messages-secret')).status, 200)
+  assert.equal((await call('/files/file-123', { method: 'DELETE' }, 'https://messages.example/v1', 'x-api-key', 'messages-secret')).status, 200)
+  assert.equal((await call('/images/generations/job-123', { method: 'GET' }, 'https://images.example/v1', 'authorization', 'Bearer image-secret')).status, 200)
+  assert.deepEqual(calls, [
+    { url: 'https://messages.example/v1/messages', method: 'POST', key: 'messages-secret' },
+    { url: 'https://gemini.example/v1beta/models/gemini-flash:streamGenerateContent?alt=sse', method: 'POST', key: 'gemini-secret' },
+    { url: 'https://messages.example/v1/files', method: 'POST', key: 'messages-secret' },
+    { url: 'https://messages.example/v1/files/file-123', method: 'DELETE', key: 'messages-secret' },
+    { url: 'https://images.example/v1/images/generations/job-123', method: 'GET', key: 'Bearer image-secret' },
+  ])
+})
+
 test('deployment proxy rejects other hosts, unknown paths, and cross-origin calls', async (t) => {
   const originalFetch = globalThis.fetch
   t.after(() => { globalThis.fetch = originalFetch })
@@ -105,7 +176,7 @@ test('deployment proxy rejects other hosts, unknown paths, and cross-origin call
   const otherHost = await worker.fetch(request('/_hm/custom/models', {
     headers: { 'X-Haohanyh-Base': 'https://attacker.example/v1' },
   }), { ASSETS: assets } as never)
-  assert.equal(otherHost.status, 403)
+  assert.equal(otherHost.status, 200)
   const unknownPath = await worker.fetch(request('/_hm/custom/admin'), { ASSETS: assets } as never)
   assert.equal(unknownPath.status, 404)
   const crossOrigin = await worker.fetch(request('/_hm/custom/models', {
@@ -125,7 +196,15 @@ test('deployment proxy rejects other hosts, unknown paths, and cross-origin call
     headers: { 'Sec-Fetch-Site': 'cross-site' },
   }), { ASSETS: assets } as never)
   assert.equal(wrongFetchMetadata.status, 403)
-  assert.equal(calls, 1)
+  const insecure = await worker.fetch(request('/_hm/custom/models', {
+    headers: { 'X-Haohanyh-Base': 'http://insecure.example/v1' },
+  }), { ASSETS: assets } as never)
+  assert.equal(insecure.status, 403)
+  const credentialInUrl = await worker.fetch(request('/_hm/custom/models', {
+    headers: { 'X-Haohanyh-Base': 'https://user:pass@example.com/v1' },
+  }), { ASSETS: assets } as never)
+  assert.equal(credentialInUrl.status, 403)
+  assert.equal(calls, 2)
 })
 
 test('deployment proxy handles upstream redirects without following them', async (t) => {

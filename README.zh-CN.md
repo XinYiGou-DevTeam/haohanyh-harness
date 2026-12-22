@@ -19,14 +19,14 @@
 
 [线上应用](https://chat.567890123.xyz/) 由 `flow-mythos` 提供服务。登录有该域名管理权限的 Cloudflare 账号后，在项目根目录执行 `npx wrangler@4.175.0 deploy`。只检查构建和打包时，在命令末尾加 `--dry-run`。更换站点时，先调整 [wrangler.jsonc](wrangler.jsonc) 中的 Worker 名称和域名。
 
-Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`。部署版 Cloudflare Worker 会同源代理透明人中转站和 DeepSeek 的模型目录及兼容 API 请求，无需提供商允许本站 CORS。其他自定义提供商仍由浏览器直连，需允许本站跨域请求。浏览器随每次请求发送提供商 Key，由 Worker 临时转发，不会写入 Worker 配置或服务器数据库。请在新站点添加提供商。本机的 `.env`、会话和密钥不会随部署迁移。
+Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`。部署版 Cloudflare Worker 会通过同源接口转发所有可信 HTTPS 提供商，无需提供商允许本站 CORS。浏览器随每次请求发送提供商 Key，由 Worker 临时转发，不会写入 Worker 配置或服务器数据库。Worker 只允许应用实际使用的 API 方法和路径。请在新站点添加提供商。本机的 `.env`、会话和密钥不会随部署迁移。
 
 ## 配置模型
 
 - 应用不预置模型提供商。用户可以在 **设置 → 模型与 API** 添加连接，也可以在根目录 `.env` 中自行配置任意数量的本机托管连接。参照 [.env.example](.env.example)，每条使用 `PROVIDER_<ID>_NAME`、`PROVIDER_<ID>_BASE_URL` 和 `PROVIDER_<ID>_API_KEY`，可选填写协议与视觉模型。`<ID>` 使用字母、数字和下划线，例如 `WORK`、`HOME_2`。修改 `.env` 后重启本机服务。不要提交 `.env` 或将其发布到公网。
 - 在 **设置 → 模型与 API** 点击 **添加提供商**，填写可信的 API 地址和密钥后，应用会自动读取模型目录并更新连接状态。连接和模型选择会保存在当前浏览器，刷新后仍在。同一地址可添加多把 Key。默认密钥只保存在内存中，刷新或关闭页面后需重新填写。更换地址需要重新输入密钥。
 - 若设备支持 WebAuthn PRF，可在 **设置 → 数据管理 → 浏览器密钥保存** 开启加密保存。默认不限时，同一浏览器、同一地址的标签页共享解锁，关闭最后一个本站标签页、退出浏览器或关机后需重新验证。选 **关闭当前页面** 时，每个标签页独立解锁，刷新也需重新验证。解锁时长从 Passkey 验证成功时算起。调整两项设置立即生效，无需验证。关闭密钥保存需等待 5 秒并确认，随后删除加密副本，已解锁的密钥仅在当前页面内存中临时可用。
-- `pnpm start` 和 `pnpm dev` 自动为自定义连接启用 **本机转发**。本机 Node.js 服务随请求转发该连接的密钥，无需提供商支持浏览器跨域访问。Cloudflare 部署版会同源转发透明人中转站和 DeepSeek 的模型目录及 API 调用。其他静态托管 `dist` 的场景使用 **浏览器直连**，提供商需允许 CORS。请勿将本机服务暴露到公网。
+- `pnpm start` 和 `pnpm dev` 自动为自定义连接启用 **本机转发**。本机 Node.js 服务随请求转发该连接的密钥，无需提供商支持浏览器跨域访问。Cloudflare 部署版会同源转发所有 HTTPS 提供商的模型目录及 API 调用。其他静态托管 `dist` 的场景使用 **浏览器直连**，提供商需允许 CORS。请勿将本机服务暴露到公网。
 - 添加连接时可直接选择 **透明人中转站** 预设，填入 API Key 后使用 **OpenAI Chat Completions** 获取模型目录。本机版通过同源转发，不要求中转站开放浏览器 CORS。操作步骤见[提供商指南](MODEL_PROVIDERS.md)。
 - 自定义网关支持 HTTPS 或本机 HTTP。只填域名时自动补齐 `/v1`。如提供商指定了路径，请填写完整 Base URL，例如 `https://example.com/api/v1` 或 `https://example.com/openai`。不要附加 `/chat/completions` 等接口名。预设和自定义连接可用 OpenAI Chat、OpenAI Responses、Anthropic Messages 或 Gemini GenerateContent。图片走兼容 OpenAI 的生成和编辑接口。
 - 展开 **模型目录** 可以调整显示状态、输入预算和思考选项。点击刻度或拖动滑条可切换四档输入预算，行内修改自动保存。应用按模型 ID 从[内置规格表](MODEL_CAPABILITIES.md)自动填写长度，忽略连接上报的长度。点击模型名可查看可用输入、调整上限或单独 **恢复自动输出**，修改后点 **保存**。目录不全时可手填别名。上下文按字符和附件估算。

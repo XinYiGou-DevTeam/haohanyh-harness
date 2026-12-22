@@ -18,17 +18,11 @@ export function providerBaseUrl(input: string): URL {
   return url
 }
 
-const deploymentBases = [
-  ['https://api.toumingren.xyz', '/v1'],
-  ['https://api.deepseek.com', '/v1'],
-] as const
-
-/** The deployment Worker forwards a small allowlist of OpenAI-compatible endpoints. */
+/** The deployment Worker can forward any trusted HTTPS provider address. */
 export function isDeploymentProxyBase(input: string): boolean {
   try {
     const url = providerBaseUrl(input)
-    const path = url.pathname.replace(/\/+$/, '')
-    return deploymentBases.some(([origin, expectedPath]) => url.origin === origin && path === expectedPath)
+    return url.protocol === 'https:'
   } catch {
     return false
   }
