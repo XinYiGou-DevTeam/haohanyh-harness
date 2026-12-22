@@ -68,9 +68,9 @@ export function resolveModel(
 ) {
   const { info, family, defaults, image } = modelIdentity(c, id, manual)
   const { entry, cap: native, direct } = lookup(id, c.baseUrl, protocol)
-  // Exact registered releases share their explicit tool feature across compatible gateways.
+  // Registered tool features apply only on the matching official endpoint.
   const registeredTools: Caps =
-    !image && entry?.protocols.includes(protocol) && entry.cap.supportsTools === true
+    !image && direct && entry?.protocols.includes(protocol) && entry.cap.supportsTools === true
       ? { supportsTools: true }
       : {}
   const listedToolSupport = !image ? modelToolSupport(c, id, protocol) : undefined
