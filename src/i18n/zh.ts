@@ -16,7 +16,6 @@ export const zh = {
   sessionFailed: '生成失败',
   sessionLastChat: '上一次聊天 · {time}',
   sessionJustNow: '刚刚',
-  sessionWorkspace: '工作区',
   sessionStatusIdle: '空闲',
   sessionListLoadFailed: '对话列表加载失败，请重试',
   sessionLoadFailed: '对话加载失败，请重试',

@@ -267,10 +267,9 @@ export const SessionItem = memo(function SessionItem({
             >
               <strong className={cardStyles.title}>{displayTitle}</strong>
               {workspaceName ? (
-                <div className={cardStyles.workspace} title={workspaceName}>
-                  <span>{t('sessionWorkspace')}</span>
-                  <bdi>{workspaceName}</bdi>
-                </div>
+                <bdi className={cardStyles.workspace} title={workspaceName}>
+                  {workspaceName}
+                </bdi>
               ) : null}
               <div className={cardStyles.lastChat}>
                 {t('sessionLastChat', { time: relativeLastChat() })}

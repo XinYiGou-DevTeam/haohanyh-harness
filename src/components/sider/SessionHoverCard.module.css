@@ -24,18 +24,10 @@
 }
 
 .workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   min-width: 0;
-  color: var(--dsw-alias-label-secondary);
-
-  bdi {
-    overflow: hidden;
-    color: var(--dsw-alias-label-primary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lastChat {

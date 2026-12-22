@@ -105,9 +105,10 @@ def check():
         expect(ungrouped).not_to_contain_text('项目开发进度评估')
         assigned.click()
         entry.hover()
-        expect(card.locator('bdi')).to_have_text('flow-mythos')
-        expect(card).to_contain_text('28分钟前')
-        expect(card).to_contain_text('空闲')
+        expect(card).to_be_visible()
+        assert card.inner_text().splitlines() == [
+            '项目开发进度评估', 'flow-mythos', '上一次聊天 · 28分钟前', '空闲',
+        ]
         page.reload()
         editor.wait_for()
         expect(groups.nth(0)).to_contain_text('(2)')

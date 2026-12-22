@@ -18,7 +18,6 @@ export const en = {
   sessionFailed: 'Generation failed',
   sessionLastChat: 'Last chat · {time}',
   sessionJustNow: 'just now',
-  sessionWorkspace: 'Workspace',
   sessionStatusIdle: 'Idle',
   sessionListLoadFailed: 'Unable to load the chat list. Please try again.',
   sessionLoadFailed: 'Unable to load this chat. Please try again.',
