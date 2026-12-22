@@ -2,15 +2,12 @@ import clsx from 'clsx'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslate } from '../../i18n/index.js'
-import { setSessionWorkspace } from '../../services/chat/store.js'
 import {
-  addWorkspace,
-  canPickDirectory,
-  checkWorkspace,
-  forgetWorkspace,
-  setActiveWorkspace,
-  useWorkspace,
-} from '../../services/workspace/store.js'
+  addChatWorkspace,
+  forgetChatWorkspace,
+  selectChatWorkspace,
+} from '../../services/chat/store.js'
+import { canPickDirectory, checkWorkspace, useWorkspace } from '../../services/workspace/store.js'
 import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
 import { IconButton } from '../base/IconButton.js'
 import {
@@ -56,18 +53,13 @@ export function WorkspacePicker({
       showToast(t('workspaceOpenFailed'))
     }
   }
-  const saveSelection = (selected: boolean) => {
-    if (selected && sessionId) {
-      setSessionWorkspace(sessionId, useWorkspace.getState().name)
-    }
-  }
   const add = () => {
     setOpen(false)
-    void addWorkspace().then(saveSelection).catch(onError)
+    void addChatWorkspace(sessionId).catch(onError)
   }
   const select = (id?: string) => {
     setOpen(false)
-    void setActiveWorkspace(id, true).then(saveSelection).catch(onError)
+    void selectChatWorkspace(sessionId, id).catch(onError)
   }
   const activeName = name || t('workspaceChoose')
   return (
@@ -136,7 +128,7 @@ export function WorkspacePicker({
                       icon={<IconCloseFill14 />}
                       tooltip={t('workspaceForget', { name: workspace.name })}
                       onClick={() =>
-                        void forgetWorkspace(workspace.id).then(saveSelection).catch(onError)
+                        void forgetChatWorkspace(sessionId, workspace.id).catch(onError)
                       }
                     />
                   </div>

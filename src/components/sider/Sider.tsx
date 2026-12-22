@@ -13,9 +13,15 @@ import {
 } from '../base/icons.js'
 import { setSiderCollapsed } from '../../services/settings.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
-import { newChat, removeSession, setSessionWorkspace, useChatStore } from '../../services/chat/store.js'
+import {
+  addChatWorkspace,
+  newChat,
+  removeSession,
+  selectChatWorkspace,
+  useChatStore,
+} from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
-import { addWorkspace, canPickDirectory, setActiveWorkspace, useWorkspace } from '../../services/workspace/store.js'
+import { canPickDirectory, useWorkspace } from '../../services/workspace/store.js'
 import { Button } from '../base/Button.js'
 import { IconButton } from '../base/IconButton.js'
 import { Modal } from '../base/Modal.js'
@@ -88,14 +94,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
       showToast(t('workspaceOpenFailed'))
     }
   }
-  // 与输入框的选择器一致：切换后当前会话归入所选工作区。
-  const saveSelection = (selected: boolean) => {
-    const id = useChatStore.getState().activeId
-    if (selected && id) {
-      setSessionWorkspace(id, useWorkspace.getState().name)
-    }
-  }
-  const activateWorkspace = (id: string) => {
+  const expandGroup = (id: string) => {
     setCollapsedGroups((prev) => {
       if (!prev.has(id)) {
         return prev
@@ -104,11 +103,17 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
       next.delete(id)
       return next
     })
-    if (id === activeWorkspaceId) {
-      return
-    }
-    void setActiveWorkspace(id, true).then(saveSelection).catch(onWorkspaceError)
   }
+
+  // 从输入框移动会话后，即使目标组之前折叠，也要能看到这条会话。
+  const activeGroup =
+    activeId &&
+    groups.find((group) => group.sessions.some((session) => session.id === activeId))?.key
+  useLayoutEffect(() => {
+    if (activeGroup) {
+      expandGroup(activeGroup)
+    }
+  }, [activeGroup, activeId])
 
   useLayoutEffect(() => {
     if (listRef.current && latestId && latestId === useChatStore.getState().activeId) {
@@ -178,7 +183,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
               size="xs"
               icon={<IconFolderAddOutline16 />}
               tooltip={t('workspaceAdd')}
-              onClick={() => void addWorkspace().then(saveSelection).catch(onWorkspaceError)}
+              onClick={() => void addChatWorkspace(activeId).catch(onWorkspaceError)}
             />
           </div>
           <div className={styles.workspaceFiles}>
@@ -213,7 +218,10 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
                       type="button"
                       className={styles.groupName}
                       title={group.label}
-                      onClick={() => activateWorkspace(workspaceId)}
+                      onClick={() => {
+                        expandGroup(workspaceId)
+                        void selectChatWorkspace(activeId, workspaceId).catch(onWorkspaceError)
+                      }}
                     >
                       <IconFolderCloseOutline16 />
                       <span className={styles.groupTitle}>{group.label}</span>
@@ -238,6 +246,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
                           <SessionItem
                             key={session.id}
                             session={session}
+                            workspaceName={workspaceId ? group.label : undefined}
                             active={session.id === activeId}
                             activity={activity.get(session.id)}
                             now={now}

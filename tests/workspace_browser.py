@@ -1,4 +1,4 @@
-"""Check workspace labels in chat hover cards against the local production service."""
+"""Check workspace membership, hover cards and selection on the local production service."""
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -43,9 +43,15 @@ def check():
           tx.objectStore('workspace').put(b, 'folder-b')
           tx.objectStore('workspaceMeta').put('folder-a', 'active')
           const now = Date.now()
-          for (const [id, title, minutes] of [['legacy','确认用户具体需求',28], ['other','其他聊天',40]]) {
+          for (const [id, title, minutes] of [
+            ['assigned','确认用户具体需求',4], ['legacy','项目开发进度评估',28],
+            ['other','其他聊天',40], ['detail','旧摘要',50]
+          ]) {
             const chat = {id, title, createdAt:now-3600000, updatedAt:now-minutes*60000}
-            tx.objectStore('sessions').put({...chat, messages:[], rootMessageId:null})
+            if (id === 'assigned') chat.workspaceName = a.name
+            const session = {...chat, messages:[], rootMessageId:null}
+            if (id === 'detail') session.workspaceName = b.name
+            tx.objectStore('sessions').put(session)
             tx.objectStore('sessionSummaries').put({...chat, fileIds:[]})
           }
           await new Promise((resolve, reject) => {
@@ -58,7 +64,8 @@ def check():
         editor.wait_for()
         sidebar = page.locator('#chat-sider')
         composer = page.locator('main')
-        entry = sidebar.get_by_role('button', name='确认用户具体需求', exact=True)
+        entry = sidebar.get_by_role('button', name='项目开发进度评估', exact=True)
+        assigned = sidebar.get_by_role('button', name='确认用户具体需求', exact=True)
         card = page.locator('#session-info-legacy')
 
         def select(where, current, name):
@@ -68,9 +75,15 @@ def check():
 
         # 侧栏按工作区分组：点击分组行切换工作区，"未分组"收纳没有工作区的会话。
         groups = sidebar.locator('[class*="groupHeader"]')
+        group_a = groups.nth(0).locator('..')
+        group_b = groups.nth(1).locator('..')
+        ungrouped = groups.nth(2).locator('..')
         expect(groups).to_have_count(3)
         expect(groups.nth(0)).to_contain_text('flow-mythos')
+        expect(groups.nth(0)).to_contain_text('(1)')
+        expect(group_a).to_contain_text('确认用户具体需求')
         expect(groups.nth(2)).to_contain_text('未分组')
+        expect(ungrouped).to_contain_text('项目开发进度评估')
         expect(sidebar.get_by_role('button', name='其他聊天', exact=True)).to_be_visible()
         expect(sidebar.locator('[class*="workspaceHeader"]')).to_contain_text('工作区')
 
@@ -81,11 +94,29 @@ def check():
         expect(card).to_be_hidden()
         entry.click()
         expect(editor).to_be_focused()
-        # The pointer is still over the row when the composer receives focus.
+        # Opening a legacy chat must not borrow the welcome page's workspace.
+        expect(composer.get_by_role('button', name='选择工作区', exact=True)).to_be_visible()
+        entry.hover()
+        expect(card).to_be_visible()
+        expect(card.locator('bdi')).to_have_count(0)
+        sidebar.get_by_role('button', name='flow-mythos', exact=True).click()
+        expect(group_a).to_contain_text('项目开发进度评估')
+        expect(groups.nth(0)).to_contain_text('(2)')
+        expect(ungrouped).not_to_contain_text('项目开发进度评估')
+        assigned.click()
+        entry.hover()
         expect(card.locator('bdi')).to_have_text('flow-mythos')
         expect(card).to_contain_text('28分钟前')
         expect(card).to_contain_text('空闲')
+        page.reload()
+        editor.wait_for()
+        expect(groups.nth(0)).to_contain_text('(2)')
+        entry.click()
+        expect(editor).to_be_focused()
+        sidebar.get_by_role('button', name='收起 other-workspace', exact=True).click()
         select(composer, 'flow-mythos', 'other-workspace')
+        expect(group_b).to_contain_text('项目开发进度评估')
+        expect(groups.nth(0)).to_contain_text('(1)')
         entry.hover()
         expect(card.locator('bdi')).to_have_text('other-workspace')
         sidebar.get_by_role('button', name='flow-mythos', exact=True).click()
@@ -93,9 +124,13 @@ def check():
         entry.hover()
         expect(card.locator('bdi')).to_have_text('flow-mythos')
         expect(card).to_contain_text('28分钟前')
+        sidebar.get_by_role('button', name='旧摘要', exact=True).click()
+        expect(group_b).to_contain_text('旧摘要')
+        expect(composer.get_by_role('button', name='other-workspace', exact=True)).to_be_visible()
 
         page.reload()
         editor.wait_for()
+        expect(group_b).to_contain_text('旧摘要')
         sidebar.get_by_role('button', name='other-workspace', exact=True).click()
         expect(composer.get_by_role('button', name='other-workspace', exact=True)).to_be_visible()
         entry.hover()
@@ -107,8 +142,9 @@ def check():
 
         entry.click()
         expect(editor).to_be_focused()
-        composer.get_by_role('button', name='other-workspace', exact=True).click()
+        composer.get_by_role('button', name='flow-mythos', exact=True).click()
         page.get_by_role('menuitem', name='关闭工作区').click()
+        expect(ungrouped).to_contain_text('项目开发进度评估')
         entry.hover()
         expect(card).to_be_visible()
         expect(card.locator('bdi')).to_have_count(0)
@@ -122,6 +158,8 @@ def check():
         }''')
         sidebar.get_by_role('button', name='打开文件夹', exact=True).click()
         expect(sidebar.get_by_role('button', name='notes', exact=True)).to_be_visible()
+        sidebar.get_by_role('button', name='打开文件夹', exact=True).click()
+        expect(sidebar.get_by_role('button', name='notes', exact=True)).to_have_count(1)
         entry.hover()
         expect(card.locator('bdi')).to_have_text('notes')
         page.evaluate('''() => {
@@ -142,9 +180,39 @@ def check():
         entry.hover()
         expect(card).to_be_visible()
         expect(card.locator('bdi')).to_have_count(0)
+
+        # A second directory with the same basename must not take the first one's sessions.
+        entry.click()
+        expect(editor).to_be_focused()
+        page.evaluate('''() => {
+          window.showDirectoryPicker = async () => {
+            const root = await navigator.storage.getDirectory()
+            const parent = await root.getDirectoryHandle('nested', {create:true})
+            const dir = await parent.getDirectoryHandle('flow-mythos', {create:true})
+            await dir.getDirectoryHandle('only-in-second', {create:true})
+            return dir
+          }
+        }''')
+        sidebar.get_by_role('button', name='打开文件夹', exact=True).click()
+        same_name = groups.filter(has_text='flow-mythos')
+        expect(same_name).to_have_count(2)
+        expect(same_name.nth(0).locator('..')).to_contain_text('确认用户具体需求')
+        expect(same_name.nth(1).locator('..')).to_contain_text('项目开发进度评估')
+        expect(sidebar.get_by_text('only-in-second', exact=True)).to_be_visible()
+        page.reload()
+        editor.wait_for()
+        # The order of directories may change on reload. Verify both the owner and its file tree.
+        assigned.click()
+        expect(sidebar.get_by_text('src', exact=True)).to_be_visible()
+        expect(sidebar.get_by_text('only-in-second', exact=True)).to_have_count(0)
+        entry.click()
+        expect(sidebar.get_by_text('only-in-second', exact=True)).to_be_visible()
+        expect(sidebar.get_by_text('src', exact=True)).to_have_count(0)
+        expect(same_name.nth(0)).to_contain_text('(1)')
+        expect(same_name.nth(1)).to_contain_text('(1)')
         assert not errors, errors
         browser.close()
-        print('PASS legacy hover, both pickers, persistence, isolation, close, add, cancel and forget')
+        print('PASS workspace grouping, legacy recovery, both pickers, reload, isolation, close, add, cancel, forget and same-name directories')
 
 
 if __name__ == '__main__':

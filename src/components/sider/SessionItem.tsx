@@ -13,7 +13,6 @@ import {
 import { renameSession, selectSession } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { relativeTime } from '../../utils/format.js'
-import { useWorkspace } from '../../services/workspace/store.js'
 import { IconButton } from '../base/IconButton.js'
 import { Menu } from '../base/Menu.js'
 import { closeMobileSider } from './mobileSiderState.js'
@@ -61,12 +60,14 @@ const ActivityIcon = ({ activity }: { activity: SessionActivity }) => {
 
 export const SessionItem = memo(function SessionItem({
   session,
+  workspaceName,
   active,
   activity,
   now,
   onDelete,
 }: {
   session: SessionSummary
+  workspaceName?: string
   active: boolean
   activity?: SessionActivity
   now: number
@@ -74,11 +75,6 @@ export const SessionItem = memo(function SessionItem({
 }) {
   const t = useTranslate()
   const locale = useSettings((state) => state.locale)
-  // 只显示仍在列表中的工作区，与侧栏分组一致；旧会话可借用当前选择器的目录名。
-  const workspaceName = useWorkspace((state) => {
-    const known = state.workspaces.some((workspace) => workspace.name === session.workspaceName)
-    return known ? session.workspaceName : active ? state.name : undefined
-  })
   const anchorRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const { open, setOpen, schedule, cancel } = useDelayedOpen()

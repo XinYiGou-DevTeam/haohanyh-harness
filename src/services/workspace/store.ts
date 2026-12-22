@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import {
   loadActiveWorkspaceId,
-  loadWorkspace,
   loadWorkspaces,
   removeWorkspaceHandle,
   saveActiveWorkspaceId,
@@ -11,7 +10,13 @@ import { createId } from '../../utils/id.js'
 import { browserFileSystem, type WorkspaceFileSystem } from './fileSystem.js'
 
 export type WorkspaceRecord = { id: string; name: string; fs?: WorkspaceFileSystem }
-type WorkspaceState = { workspaces: WorkspaceRecord[]; activeId?: string; name?: string; fs?: WorkspaceFileSystem; ready: boolean }
+type WorkspaceState = {
+  workspaces: WorkspaceRecord[]
+  activeId?: string
+  name?: string
+  fs?: WorkspaceFileSystem
+  ready: boolean
+}
 
 export const canPickDirectory = () =>
   typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function'
@@ -21,14 +26,7 @@ export const useWorkspace = create<WorkspaceState>(() => ({ workspaces: [], read
 let roots = new Map<string, FileSystemDirectoryHandle>()
 let selectionEpoch = 0
 
-function publish(activeId: string | undefined, grantedId?: string) {
-  const workspaces = useWorkspace.getState().workspaces.map((workspace) => {
-    const root = roots.get(workspace.id)
-    return {
-      ...workspace,
-      fs: workspace.id === grantedId && root ? workspace.fs ?? browserFileSystem(root) : undefined,
-    }
-  })
+function publish(activeId: string | undefined, workspaces = useWorkspace.getState().workspaces) {
   const active = workspaces.find((workspace) => workspace.id === activeId)
   useWorkspace.setState({ workspaces, activeId: active?.id, name: active?.name, fs: active?.fs })
 }
@@ -37,26 +35,21 @@ function publish(activeId: string | undefined, grantedId?: string) {
 export async function refreshWorkspaces() {
   if (!canPickDirectory()) {
     roots = new Map()
-    useWorkspace.setState({ workspaces: [], activeId: undefined, name: undefined, fs: undefined, ready: true })
+    useWorkspace.setState({
+      workspaces: [],
+      activeId: undefined,
+      name: undefined,
+      fs: undefined,
+      ready: true,
+    })
     return
   }
   const records = await loadWorkspaces()
   roots = new Map(records.map(({ id, handle }) => [id, handle]))
   const storedActive = await loadActiveWorkspaceId()
-  let activeId = storedActive && roots.has(storedActive) ? storedActive : undefined
-  if (!activeId) {
-    const legacy = await loadWorkspace()
-    if (legacy) {
-      const existing = records.find(({ handle }) => handle === legacy)
-      activeId = existing?.id ?? records.find(({ handle }) => handle.name === legacy.name)?.id
-      if (!activeId) {
-        activeId = createId()
-        roots.set(activeId, legacy)
-        await saveWorkspaceHandle(activeId, legacy)
-        records.push({ id: activeId, handle: legacy })
-      }
-    }
-  }
+  // 早期的单目录句柄本身就在列表里，键为 root。显式关闭的记录不能再次激活它。
+  const id = storedActive ?? 'root'
+  const activeId = roots.has(id) ? id : undefined
   const workspaces: WorkspaceRecord[] = records.map(({ id, handle }) => ({ id, name: handle.name }))
   const active = workspaces.find((workspace) => workspace.id === activeId)
   useWorkspace.setState({ workspaces, activeId, name: active?.name, fs: undefined, ready: true })
@@ -74,36 +67,51 @@ export async function checkWorkspace(request = false, id = useWorkspace.getState
   }
   const currentId = id
   const epoch = selectionEpoch
-  const state = await (request ? handle.requestPermission(access) : handle.queryPermission(access))
-    .catch(() => 'denied' as PermissionState)
-  if (epoch !== selectionEpoch || currentId !== useWorkspace.getState().activeId || handle !== roots.get(currentId)) {
+  const state = await (
+    request ? handle.requestPermission(access) : handle.queryPermission(access)
+  ).catch(() => 'denied' as PermissionState)
+  if (
+    epoch !== selectionEpoch ||
+    currentId !== useWorkspace.getState().activeId ||
+    handle !== roots.get(currentId)
+  ) {
     return false
   }
   const granted = state === 'granted'
-  publish(currentId, granted ? currentId : undefined)
+  const workspaces = useWorkspace
+    .getState()
+    .workspaces.map((workspace) =>
+      workspace.id === currentId
+        ? { ...workspace, fs: granted ? (workspace.fs ?? browserFileSystem(handle)) : undefined }
+        : workspace
+    )
+  publish(currentId, workspaces)
   return granted
 }
 
-export async function restoreWorkspace() {
-  if (canPickDirectory()) {
-    await refreshWorkspaces()
-  } else {
-    roots = new Map()
-    useWorkspace.setState({ workspaces: [], activeId: undefined, name: undefined, fs: undefined, ready: true })
+export const restoreWorkspace = refreshWorkspaces
+
+export async function registerWorkspace() {
+  const handle = await window.showDirectoryPicker?.(access)
+  if (!handle) {
+    return
   }
+  for (const [id, existing] of roots) {
+    if (await handle.isSameEntry(existing).catch(() => false)) {
+      return id
+    }
+  }
+  const id = createId()
+  await saveWorkspaceHandle(id, handle)
+  roots.set(id, handle)
+  const current = useWorkspace.getState().workspaces
+  useWorkspace.setState({ workspaces: [...current, { id, name: handle.name }] })
+  return id
 }
 
 export async function addWorkspace() {
-  const handle = await window.showDirectoryPicker?.(access)
-  if (!handle) {
-    return false
-  }
-  const id = createId()
-  roots.set(id, handle)
-  await saveWorkspaceHandle(id, handle)
-  const current = useWorkspace.getState().workspaces
-  useWorkspace.setState({ workspaces: [...current.filter((workspace) => workspace.id !== id), { id, name: handle.name }] })
-  return setActiveWorkspace(id, true)
+  const id = await registerWorkspace()
+  return id ? setActiveWorkspace(id, true) : false
 }
 
 /** 仅当本次选择仍然有效时返回 true，授权结果不影响目录名的显示。 */
@@ -112,12 +120,13 @@ export async function setActiveWorkspace(id?: string, requestPermission = false)
   if (id && !handle) {
     return false
   }
+  const current = useWorkspace.getState()
+  if (id === current.activeId && (!requestPermission || current.fs)) {
+    return true
+  }
   const epoch = ++selectionEpoch
   publish(id)
-  await saveActiveWorkspaceId(id)
-  if (id) {
-    await checkWorkspace(requestPermission, id)
-  }
+  await Promise.all([saveActiveWorkspaceId(id), id && checkWorkspace(requestPermission, id)])
   return epoch === selectionEpoch && useWorkspace.getState().activeId === id
 }
 
@@ -130,8 +139,8 @@ export async function forgetWorkspace(id: string) {
   if (!roots.has(id)) {
     return false
   }
-  roots.delete(id)
   await removeWorkspaceHandle(id)
+  roots.delete(id)
   const workspaces = useWorkspace.getState().workspaces.filter((workspace) => workspace.id !== id)
   useWorkspace.setState({ workspaces })
   if (useWorkspace.getState().activeId === id) {
@@ -142,7 +151,8 @@ export async function forgetWorkspace(id: string) {
 
 export function watchWorkspace(fs: WorkspaceFileSystem, controller: AbortController) {
   return useWorkspace.subscribe((state) => {
-    if (state.fs !== fs) {
+    // 浏览另一条聊天不会撤销后台会话的目录，移除或失去权限时仍需中止。
+    if (!state.workspaces.some((workspace) => workspace.fs === fs)) {
       controller.abort()
     }
   })

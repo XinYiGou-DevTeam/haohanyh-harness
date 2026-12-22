@@ -135,7 +135,8 @@ export type Session = {
   permissionMode?: PermissionMode
   id: string
   title: string
-  /** 会话最近选中的工作区根目录名称，浏览器未提供绝对路径。 */
+  /** 浏览器保存的目录句柄 ID。目录名只用于展示和兼容早期会话。 */
+  workspaceId?: string
   workspaceName?: string
   /** 首次成功回复可替换临时标题。旧记录仅在标题为空时允许补齐。 */
   titlePending?: boolean
@@ -152,7 +153,7 @@ export type Session = {
 /** 会话列表元数据；消息只在打开会话时加载。 */
 export type SessionSummary = Pick<
   Session,
-  'id' | 'title' | 'titlePending' | 'workspaceName' | 'createdAt' | 'updatedAt'
+  'id' | 'title' | 'titlePending' | 'workspaceId' | 'workspaceName' | 'createdAt' | 'updatedAt'
 >
 
 /** 显式提取字段，避免将完整会话的消息带进列表。 */
@@ -160,6 +161,7 @@ export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
   id: session.id,
   title: session.title,
   titlePending: session.titlePending,
+  workspaceId: session.workspaceId,
   workspaceName: session.workspaceName,
   createdAt: session.createdAt,
   updatedAt: session.updatedAt,

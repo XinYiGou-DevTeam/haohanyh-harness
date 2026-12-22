@@ -105,11 +105,8 @@ export const loadActiveWorkspaceId = async () => (await getDB()).get('workspaceM
 
 export const saveActiveWorkspaceId = async (id?: string) => {
   const db = await getDB()
-  if (id) {
-    await db.put('workspaceMeta', id, 'active')
-  } else {
-    await db.delete('workspaceMeta', 'active')
-  }
+  // 空字符串表示主动关闭，与从未记录选择的旧版单目录区分。
+  await db.put('workspaceMeta', id ?? '', 'active')
 }
 
 export const saveWorkspace = async (root?: FileSystemDirectoryHandle) => {

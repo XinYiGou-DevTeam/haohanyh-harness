@@ -61,7 +61,14 @@ import * as db from './db.js'
 import { toolDefinitions, workspacePrompt, type PermissionMode } from '../tools/registry.js'
 import { runToolRound } from '../tools/loop.js'
 import { confirmToolUse } from '../tools/confirmation.js'
-import { useWorkspace, watchWorkspace } from '../workspace/store.js'
+import {
+  forgetWorkspace,
+  registerWorkspace,
+  setActiveWorkspace,
+  useWorkspace,
+  watchWorkspace,
+} from '../workspace/store.js'
+import { sessionWorkspaceLookup } from './sessionGroups.js'
 import {
   clearAllDrafts,
   clearDraft,
@@ -169,6 +176,7 @@ const getStreamController = (id: string) => {
 const sameSummary = (a: SessionSummary, b: SessionSummary) =>
   a.title === b.title &&
   a.titlePending === b.titlePending &&
+  a.workspaceId === b.workspaceId &&
   a.workspaceName === b.workspaceName &&
   a.createdAt === b.createdAt &&
   a.updatedAt === b.updatedAt
@@ -399,7 +407,7 @@ export const initChat = (): Promise<void> => {
   return initTask
 }
 
-/** 同一会话合并并发读取；切换只改变 activeId，旧请求不会把界面切回去。 */
+/** 同一会话合并并发读取，旧请求不会把界面切回去。 */
 const ensureSessionLoaded = (id: string): Promise<void> => {
   if (getSession(id)) {
     return Promise.resolve()
@@ -429,11 +437,26 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
         settleInterrupted(normalizeSession(stored)),
         useImageStore.getState().tasks
       )
-      // 读取期间可能已在列表重命名，保留最新元数据，不能让旧读取覆盖它。
-      const session = sameSummary(settled, summary) ? settled : { ...settled, ...summary }
+      // 列表可能在读取期间重命名。旧摘要缺少目录时，不能用空值覆盖详情的归属。
+      const metadata = {
+        ...summary,
+        workspaceId: summary.workspaceId ?? settled.workspaceId,
+        workspaceName: summary.workspaceName ?? settled.workspaceName,
+      }
+      const workspace = sessionWorkspaceLookup(useWorkspace.getState().workspaces)(metadata)
+      const resolved = workspace
+        ? { ...metadata, workspaceId: workspace.id, workspaceName: workspace.name }
+        : metadata
+      const session = sameSummary(settled, resolved) ? settled : { ...settled, ...resolved }
+      const repaired = !sameSummary(summary, session)
       touchSession(id)
-      set((state) => ({ sessionCache: { ...state.sessionCache, [id]: session } }))
-      if (session !== stored) {
+      set((state) => ({
+        sessionCache: { ...state.sessionCache, [id]: session },
+        sessions: repaired
+          ? state.sessions.map((item) => (item.id === id ? toSessionSummary(session) : item))
+          : state.sessions,
+      }))
+      if (session !== stored || repaired) {
         persist(id)
       }
       trimSessionCache()
@@ -533,12 +556,24 @@ export const newChat = () => {
 }
 
 export const selectSession = (id: string) => {
-  if (!get().importingHistory && get().sessions.some((session) => session.id === id)) {
-    touchSession(id)
-    set({ activeId: id })
-    void ensureSessionLoaded(id)
-    trimSessionCache()
+  if (get().importingHistory || !get().sessions.some((session) => session.id === id)) {
+    return
   }
+  touchSession(id)
+  set({ activeId: id })
+  const restore = () => {
+    const session = getSession(id)
+    if (session && get().activeId === id && !get().importingHistory) {
+      const workspace = sessionWorkspaceLookup(useWorkspace.getState().workspaces)(session)
+      void setActiveWorkspace(workspace?.id).catch(db.reportStorageError('restore workspace'))
+    }
+  }
+  if (getSession(id)) {
+    restore()
+  } else {
+    void ensureSessionLoaded(id).then(restore)
+  }
+  trimSessionCache()
 }
 
 export const getSessionSettings = (id: string | null) =>
@@ -695,7 +730,6 @@ export const sendMessage = (targetSessionId: string | null) => {
     return false
   }
   const now = Date.now()
-  const workspaceName = useWorkspace.getState().name ?? target?.workspaceName
   const history = target ? getVisibleMessages(target) : []
   const question: UserMessage = {
     id: createId(),
@@ -721,15 +755,16 @@ export const sendMessage = (targetSessionId: string | null) => {
     updateSession(sessionId, (session) => ({
       ...appendBranch(session, history.at(-1)?.id ?? null, [question, reply]),
       models,
-      workspaceName,
       updatedAt: now,
     }))
   } else {
     // 首轮与会话一起发布，订阅者不会看到尚未锁定模式的空会话。
+    const { activeId: workspaceId, name: workspaceName } = useWorkspace.getState()
     const session = normalizeSession({
       id: sessionId,
       title: text.replace(/\s+/g, ' ').slice(0, 32) || files[0]?.name || '',
       titlePending: mode !== 'image',
+      workspaceId,
       workspaceName,
       createdAt: now,
       updatedAt: now,
@@ -757,17 +792,55 @@ export const sendMessage = (targetSessionId: string | null) => {
   return { sessionId, messageId: reply.id }
 }
 
-/** 保存会话选中的目录名，不改动上次聊天时间和列表顺序。 */
-export const setSessionWorkspace = (id: string, workspaceName?: string) => {
+/** 保存会话选中的目录，不改动上次聊天时间和列表顺序。 */
+export const setSessionWorkspace = (id: string, workspaceName?: string, workspaceId?: string) => {
   if (get().importingHistory || deletingSessions.has(id)) {
     return
   }
   const session = getSession(id)
-  if (!session || session.workspaceName === workspaceName) {
+  if (
+    !session ||
+    (session.workspaceId === workspaceId && session.workspaceName === workspaceName)
+  ) {
     return
   }
-  updateSession(id, (current) => ({ ...current, workspaceName }))
+  updateSession(id, (current) => ({ ...current, workspaceId, workspaceName }))
   persist(id)
+}
+
+/** 归属由用户的选择决定，即使目录已高亮或目录权限待确认也要保存。 */
+export async function selectChatWorkspace(sessionId: string | null, workspaceId?: string) {
+  if (get().activeId !== sessionId || get().importingHistory) {
+    return
+  }
+  if (sessionId && !getSession(sessionId)) {
+    await ensureSessionLoaded(sessionId)
+    if (get().activeId !== sessionId || get().importingHistory || !getSession(sessionId)) {
+      return
+    }
+  }
+  const workspace = useWorkspace.getState().workspaces.find((item) => item.id === workspaceId)
+  if (workspaceId && !workspace) {
+    return
+  }
+  if (sessionId) {
+    setSessionWorkspace(sessionId, workspace?.name, workspace?.id)
+  }
+  await setActiveWorkspace(workspaceId, true)
+}
+
+export async function addChatWorkspace(sessionId: string | null) {
+  const id = await registerWorkspace()
+  if (id) {
+    await selectChatWorkspace(sessionId, id)
+  }
+}
+
+export async function forgetChatWorkspace(sessionId: string | null, workspaceId: string) {
+  await forgetWorkspace(workspaceId)
+  if (sessionId && getSession(sessionId)?.workspaceId === workspaceId) {
+    setSessionWorkspace(sessionId)
+  }
 }
 
 /** 切换分支后，不能继续使用已隐藏的旧回答图片。重画时从原问题的参考图开始。 */
@@ -1467,19 +1540,30 @@ const streamReply = async (
     requestSettings, initial.model ?? requestSettings.chatModel,
     initial.baseUrl ?? requestSettings.baseUrl, requestProtocol
   ).cap
-  const { fs, name } = useWorkspace.getState()
-  const workspace = initial.mode !== 'image' && capability.supportsTools === true ? fs : undefined
+  const { activeId: workspaceId, fs, name } = useWorkspace.getState()
+  const workspace =
+    initial.mode !== 'image' &&
+    capability.supportsTools === true &&
+    workspaceId &&
+    workspaceId === session?.workspaceId
+      ? fs
+      : undefined
   const tools = workspace ? toolDefinitions() : undefined
-  if (name) {
-    setSessionWorkspace(sessionId, name)
-  }
   const requestTitle = !!session && initial.mode !== 'image' && needsTitle(session)
   let inlineTitle = false
   let generatedTitle: string | undefined
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
   let toolRounds = 0
-  const stopWorkspaceWatch = workspace ? watchWorkspace(workspace, controller) : () => {}
+  const stopWorkspaceWatch = workspace && watchWorkspace(workspace, controller)
+  // 浏览别的会话不打断本次工具调用，显式改绑或关闭本会话的工作区才停止。
+  const stopBindingWatch =
+    workspace &&
+    useChatStore.subscribe((state) => {
+      if (state.sessionCache[sessionId]?.workspaceId !== workspaceId) {
+        controller.abort()
+      }
+    })
   let frame = 0
   const visibleReply = (streaming = true) => {
     if (!inlineTitle && !advanced) {
@@ -1889,7 +1973,8 @@ const streamReply = async (
       }
     }
   } finally {
-    stopWorkspaceWatch()
+    stopBindingWatch?.()
+    stopWorkspaceWatch?.()
     streamFlushes.delete(sessionId)
     cancelAnimationFrame(frame)
     const complete = reply.status === 'done' && reply.stopReason === 'end_turn'

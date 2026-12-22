@@ -590,18 +590,23 @@ test('chat titles follow the first completed reply and never override a manual r
   const connection = { ...provider, models: ['gpt-5'], enabledModels: ['gpt-5'] }
   applyConnections([connection], connection.id, '', 'gpt-5', '')
   useSettings.setState({ mode: 'chat' })
-  useWorkspace.setState({ name: 'flow-mythos', fs: undefined })
+  useWorkspace.setState({ activeId: 'folder-a', name: 'flow-mythos', fs: undefined })
   const id = send('请分析这个问题')
   assert.equal(getState().sessionCache[id].title, '请分析这个问题')
   assert.equal(getState().sessionCache[id].workspaceName, 'flow-mythos')
   const first = await finish(id)
   assert.equal(first.title, '新标题')
   assert.equal(first.workspaceName, 'flow-mythos')
+  assert.equal(first.workspaceId, 'folder-a')
+  assert.equal((await loadSessionSummaries()).find((s) => s.id === id)?.workspaceId, 'folder-a')
   assert.equal(
     (await loadSessionSummaries()).find((summary) => summary.id === id)?.workspaceName,
     'flow-mythos'
   )
-  setSessionWorkspace(id, 'other-folder')
+  setSessionWorkspace(id, 'flow-mythos', 'folder-b')
+  assert.equal(getState().sessions.find((s) => s.id === id)?.workspaceId, 'folder-b')
+  assert.equal((await loadSession(id))?.workspaceId, 'folder-b')
+  setSessionWorkspace(id, 'other-folder', 'folder-c')
   assert.equal(getState().sessionCache[id].workspaceName, 'other-folder')
   assert.equal(getState().sessionCache[id].updatedAt, first.updatedAt)
   assert.equal((await loadSession(id))?.workspaceName, 'other-folder')
@@ -610,16 +615,20 @@ test('chat titles follow the first completed reply and never override a manual r
     'other-folder'
   )
   setSessionWorkspace(id, undefined)
+  assert.equal((await loadSession(id))?.workspaceId, undefined)
   assert.equal(getState().sessionCache[id].workspaceName, undefined)
   assert.equal((await loadSession(id))?.workspaceName, undefined)
   assert.equal((await loadSessionSummaries()).find((s) => s.id === id)?.workspaceName, undefined)
-  useWorkspace.setState(originalWorkspace, true)
   assert.match(requests[0], /flow-mythos:title/)
   const reply = first.messages.at(-1)
   assert.ok(reply?.role === 'assistant')
   assert.equal(getReplyText(reply), '回答。')
   response = () => sse(chunk('继续回答。'), '[DONE]')
-  assert.equal((await finish(send('追问', id))).title, '新标题')
+  const followUp = await finish(send('追问', id))
+  assert.equal(followUp.title, '新标题')
+  assert.equal(followUp.workspaceId, undefined)
+  assert.equal(followUp.workspaceName, undefined)
+  useWorkspace.setState(originalWorkspace, true)
   assert.equal(requests.length, 2)
   assert.doesNotMatch(requests[1], /flow-mythos:title|新标题/)
   const fallback = await finish(send('没有返回标题'))
@@ -687,4 +696,90 @@ test('chat titles follow the first completed reply and never override a manual r
   assert.deepEqual(prompts, ['blue circle'])
   assert.equal(drawing.title, '蓝色圆形')
   assert.doesNotMatch(JSON.stringify(drawing.messages), /flow-mythos:title|<draw>/)
+})
+
+test('workspace selection stays with the initiating chat during navigation and tool use', async (t) => {
+  await import('fake-indexeddb/auto')
+  const { applyConnections } = await import('../src/services/settings.ts')
+  const { setDraftText } = await import('../src/services/chat/drafts.ts')
+  const { loadSession } = await import('../src/services/chat/db.ts')
+  const { useWorkspace } = await import('../src/services/workspace/store.ts')
+  const { initChat, sendMessage, selectChatWorkspace, selectSession, useChatStore } =
+    await import('../src/services/chat/store.ts')
+  const previous = {
+    settings: useSettings.getState(),
+    workspace: useWorkspace.getState(),
+    fetch: globalThis.fetch,
+  }
+  Object.assign(globalThis, { document: { visibilityState: 'hidden' }, cancelAnimationFrame() {} })
+  t.after(() => {
+    globalThis.fetch = previous.fetch
+    useSettings.setState(previous.settings, true)
+    useWorkspace.setState(previous.workspace, true)
+    Reflect.deleteProperty(globalThis, 'document')
+    Reflect.deleteProperty(globalThis, 'cancelAnimationFrame')
+  })
+  await initChat()
+  const connection = { ...provider, models: ['gpt-5'], enabledModels: ['gpt-5'] }
+  applyConnections([connection], connection.id, '', 'gpt-5', '')
+  useSettings.setState({
+    mode: 'chat',
+    modelOverrides: { [scopedKey(connection, 'gpt-5')]: { supportsTools: true } },
+  })
+  const a = { id: 'folder-a', name: 'flow-mythos', fs: {} }
+  const b = { id: 'folder-b', name: 'notes', fs: {} }
+  const show = (folder: typeof a) =>
+    useWorkspace.setState({
+      activeId: folder.id,
+      name: folder.name,
+      fs: folder.fs,
+      workspaces: [a, b],
+    })
+  let respond!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => {
+    respond = resolve
+  })
+  const requests: string[] = []
+  globalThis.fetch = async (_, init) => {
+    requests.push(String(init?.body))
+    return pending
+  }
+  show(a)
+  setDraftText(null, '检查文件')
+  const sent = sendMessage(null)
+  assert.ok(sent)
+  const { sessionId } = sent
+  const { getState, subscribe } = useChatStore
+  const stream = getState().streaming[sessionId]
+  assert.ok(stream)
+  const other = { id: 'no-folder', title: '其他聊天', createdAt: 10, updatedAt: 10, messages: [] }
+  useChatStore.setState((state) => ({
+    sessions: [...state.sessions, other],
+    sessionCache: { ...state.sessionCache, [other.id]: other },
+  }))
+  selectSession(other.id)
+  assert.equal(useWorkspace.getState().activeId, undefined)
+  show(b)
+  await selectChatWorkspace(sessionId, b.id)
+  assert.equal(getState().sessionCache[sessionId].workspaceId, a.id)
+  assert.equal(getState().sessionCache[other.id].workspaceId, undefined)
+  assert.equal(stream.signal.aborted, false)
+  await selectChatWorkspace(other.id, b.id)
+  assert.equal((await loadSession(other.id))?.workspaceId, b.id)
+  assert.equal(stream.signal.aborted, false)
+  assert.ok(JSON.parse(requests[0]).tools.length > 0)
+  const done = new Promise<void>((resolve) => {
+    const unsubscribe = subscribe((state) => {
+      if (!state.streaming[sessionId]) {
+        unsubscribe()
+        resolve()
+      }
+    })
+  })
+  selectSession(sessionId)
+  await selectChatWorkspace(sessionId, undefined)
+  assert.equal(stream.signal.aborted, true)
+  respond(sse('[DONE]'))
+  await done
+  assert.equal((await loadSession(sessionId))?.workspaceId, undefined)
 })
