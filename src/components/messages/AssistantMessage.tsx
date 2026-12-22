@@ -51,6 +51,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   const view = useReplyView(message, streaming)
   const files = view.steps.filter(step => step.type === 'file')
   const current = files.findIndex(step => !step.result)
+  const fileStatus = [
+    streaming && current >= 0 && t('workspaceStep', { step: current + 1 }),
+    waitingFor ? t('workspaceWaiting') : message.status === 'stopped' && t('workspaceStopped'),
+  ].filter(Boolean).join(' · ')
   const clarification = parseClarification(
     message.blocks.map((block) => (block.type === 'text' ? block.text : '')).join('')
   ).request
@@ -78,12 +82,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   const summaryEntry = `${message.id}-summary`
   return (
     <div className={styles.message}>
-      {files.length ? (
-        <small role="status">
-          {streaming && current >= 0 ? t('workspaceStep', { step: current + 1 }) : t('workspaceSteps', {step: files.filter(f => f.result).length})}
-          {waitingFor ? ' · ' + t('workspaceWaiting') : message.status === 'stopped' ? ' · ' + t('workspaceStopped') : ''}
-        </small>
-      ) : null}
+      {files.length && fileStatus ? <small role="status">{fileStatus}</small> : null}
       {message.contextTrimmed ? (
         <small role="status">{t('uiModelContextTrimmed')}</small>
       ) : null}
