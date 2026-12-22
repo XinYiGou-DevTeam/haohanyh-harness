@@ -204,7 +204,6 @@ const BrowserKeyStorageSetting = () => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const locked = useSettings((state) => !!state.lockedKeyIds)
-  const pendingSetup = hasPendingVaultSetup()
   const change = async (next: boolean) => {
     setConfirming(false)
     setBusy(true)
@@ -250,7 +249,7 @@ const BrowserKeyStorageSetting = () => {
                   : tr('uiUnlockWithPasskey')}
               </Button>
             ) : null}
-            {pendingSetup ? (
+            {hasPendingVaultSetup() ? (
               <Button
                 variant="outlined"
                 size="m"
@@ -259,7 +258,6 @@ const BrowserKeyStorageSetting = () => {
                   setBusy(true)
                   setError('')
                   void completeBrowserKeyStorageSetup()
-                    .then(() => setError(''))
                     .catch((reason) => setError(keyVaultErrorMessage(reason, locale)))
                     .finally(() => setBusy(false))
                 }}

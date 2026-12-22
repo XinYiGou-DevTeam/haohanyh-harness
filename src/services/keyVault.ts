@@ -251,41 +251,6 @@ function isValidVaultKey(value: unknown): value is CryptoKey {
   )
 }
 
-type WebAuthnOperation =
-  | 'registration'
-  | 'registration-fallback'
-  | 'registration-minimal'
-  | 'registration-rsa'
-  | 'verification'
-type NormalizedWebAuthnError = Error & { operation?: WebAuthnOperation }
-
-function withWebAuthnOperation(error: Error, operation: WebAuthnOperation) {
-  return Object.assign(error, { operation }) as NormalizedWebAuthnError
-}
-
-function normalizeWebAuthnError(error: unknown, operation: WebAuthnOperation) {
-  if (!(error instanceof Error)) {
-    return error
-  }
-  if (error.name === 'SecurityError') {
-    return error
-  }
-  // WebAuthn uses NotAllowedError for user cancellation and policy denial.
-  // Android Credential Manager provider failures are reported as NotReadableError.
-  if (error.name === 'NotAllowedError') {
-    return /cancel|abort|tim(?:e|ed? out)|deadline/i.test(error.message)
-      ? withWebAuthnOperation(new Error('passkey-cancelled', { cause: error }), operation)
-      : withWebAuthnOperation(new Error('passkey-browser-denied', { cause: error }), operation)
-  }
-  if (error.name === 'NotReadableError') {
-    return withWebAuthnOperation(
-      new Error('passkey-provider-unavailable', { cause: error }),
-      operation
-    )
-  }
-  return withWebAuthnOperation(new Error('passkey-browser-error', { cause: error }), operation)
-}
-
 function encodeBase64(bytes: Uint8Array) {
   let binary = ''
   for (let i = 0; i < bytes.length; i += 32768) {
@@ -440,7 +405,10 @@ async function requestPrf(credentialId: string, salt: Uint8Array): Promise<Array
   try {
     credential = (await navigator.credentials.get(options)) as PublicKeyCredential | null
   } catch (error) {
-    throw normalizeWebAuthnError(error, 'verification')
+    if (error instanceof Error && error.name === 'NotAllowedError') {
+      throw new Error('passkey-cancelled')
+    }
+    throw error
   }
   if (!credential) {
     throw new Error('passkey-cancelled')
@@ -455,74 +423,25 @@ async function requestPrf(credentialId: string, salt: Uint8Array): Promise<Array
 
 async function registerPasskey(salt: Uint8Array) {
   assertWebAuthn()
-  const user = {
-    id: crypto.getRandomValues(new Uint8Array(16)),
-    name: 'haohanyh-harness-api-key-vault',
-    displayName: 'Haohanyh Harness API key vault',
-  }
-  const create = (variant: 'prf' | 'standard' | 'minimal' | 'rsa') => {
-    const publicKey = {
+  const options = {
+    publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      rp:
-        variant === 'minimal' || variant === 'rsa'
-          ? { name: 'Haohanyh AI' }
-          : { id: currentRpId(), name: 'Haohanyh AI' },
-      user,
-      pubKeyCredParams:
-        variant === 'minimal'
-          ? [{ type: 'public-key' as const, alg: -7 }]
-          : variant === 'rsa'
-            ? [{ type: 'public-key' as const, alg: -257 }]
-            : [
-              { type: 'public-key' as const, alg: -7 },
-              { type: 'public-key' as const, alg: -257 },
-            ],
-      ...(variant === 'minimal' || variant === 'rsa' ? {} : { timeout: 120000 }),
-      ...(variant === 'minimal' || variant === 'rsa'
-        ? {}
-        : {
-            authenticatorSelection: {
-              residentKey: 'preferred' as const,
-              userVerification: 'required' as const,
-            },
-          }),
-      ...(variant === 'prf'
-        ? { extensions: { prf: { eval: { first: bufferSource(salt) } } } }
-        : {}),
-    }
-    return navigator.credentials.create({ publicKey } as unknown as CredentialCreationOptions) as
-      Promise<PublicKeyCredential | null>
-  }
-  let credential: PublicKeyCredential | null
-  try {
-    credential = await create('prf')
-  } catch (error) {
-    if (!(error instanceof Error) || error.name !== 'NotSupportedError') {
-      throw normalizeWebAuthnError(error, 'registration')
-    }
-    // Some mobile browsers reject PRF during registration but support PRF
-    // evaluation during a later assertion. Register first, then require the
-    // separate assertion before storing any vault data.
-    try {
-      credential = await create('standard')
-    } catch (fallbackError) {
-      if (!(fallbackError instanceof Error) || fallbackError.name !== 'NotSupportedError') {
-        throw normalizeWebAuthnError(fallbackError, 'registration-fallback')
-      }
-      try {
-        credential = await create('minimal')
-      } catch (minimalError) {
-        if (!(minimalError instanceof Error) || minimalError.name !== 'NotSupportedError') {
-          throw normalizeWebAuthnError(minimalError, 'registration-minimal')
-        }
-        try {
-          credential = await create('rsa')
-        } catch (rsaError) {
-          throw normalizeWebAuthnError(rsaError, 'registration-rsa')
-        }
-      }
-    }
-  }
+      rp: { id: currentRpId(), name: 'Haohanyh AI' },
+      user: {
+        id: crypto.getRandomValues(new Uint8Array(16)),
+        name: 'haohanyh-harness-api-key-vault',
+        displayName: 'Haohanyh Harness API key vault',
+      },
+      pubKeyCredParams: [
+        { type: 'public-key', alg: -7 },
+        { type: 'public-key', alg: -257 },
+      ],
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+      timeout: 120000,
+      extensions: { prf: { eval: { first: bufferSource(salt) } } },
+    },
+  } as unknown as CredentialCreationOptions
+  const credential = (await navigator.credentials.create(options)) as PublicKeyCredential | null
   if (!credential) {
     throw new Error('passkey-cancelled')
   }
@@ -844,12 +763,6 @@ export async function unlockKeyVault() {
         return records
       }
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('passkey-provider-unavailable')) {
-        throw error
-      }
-      if (error instanceof Error && error.message === 'passkey-browser-error') {
-        throw error
-      }
       if (error instanceof Error && error.name === 'SecurityError') {
         throw error
       }
@@ -862,13 +775,7 @@ export async function unlockKeyVault() {
   }
   if (
     lastFailure instanceof Error &&
-    [
-      'passkey-prf-unsupported',
-      'passkey-cancelled',
-      'passkey-provider-unavailable',
-      'passkey-browser-denied',
-      'passkey-browser-error',
-    ].includes(lastFailure.message)
+    ['passkey-prf-unsupported', 'passkey-cancelled'].includes(lastFailure.message)
   ) {
     throw lastFailure
   }
@@ -972,36 +879,6 @@ export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US'
     return t('uiErrorPasskeyLoopback', { host })
   }
   const code = error instanceof Error ? error.message : ''
-  const nativeError =
-    error instanceof Error && error.cause instanceof Error ? error.cause : error
-  const nativeName = nativeError instanceof Error ? nativeError.name : 'Error'
-  const nativeMessage = nativeError instanceof Error ? nativeError.message : String(nativeError)
-  const operation = (error as NormalizedWebAuthnError | null)?.operation
-  const stage =
-    operation === 'registration'
-      ? t('uiPasskeyStageRegistration')
-      : operation === 'registration-fallback'
-        ? t('uiPasskeyStageRegistrationFallback')
-        : operation === 'registration-minimal'
-          ? t('uiPasskeyStageRegistrationMinimal')
-          : operation === 'registration-rsa'
-            ? t('uiPasskeyStageRegistrationRsa')
-            : operation === 'verification'
-              ? t('uiPasskeyStageVerification')
-              : ''
-  if (
-    code === 'passkey-provider-unavailable' ||
-    code === 'passkey-browser-denied'
-  ) {
-    return t('uiErrorPasskeyProviderUnavailable', {
-      stage,
-      name: nativeName,
-      message: nativeMessage,
-    })
-  }
-  if (code === 'passkey-browser-error') {
-    return t('uiErrorPasskeyBrowser', { stage, name: nativeName, message: nativeMessage })
-  }
   return code === 'passkey-secure-context'
     ? t('uiErrorPasskeySecureContext')
     : code === 'passkey-origin-changed'
