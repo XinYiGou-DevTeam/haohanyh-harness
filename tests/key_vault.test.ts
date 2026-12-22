@@ -204,6 +204,8 @@ test('Passkey registration retries with minimal standard options after a strict 
   assert.equal(created[2].publicKey?.extensions, undefined)
   assert.equal(created[2].publicKey?.authenticatorSelection, undefined)
   assert.deepEqual(created[2].publicKey?.pubKeyCredParams, [{ type: 'public-key', alg: -7 }])
+  assert.deepEqual(created[2].publicKey?.rp, { name: 'Haohanyh AI' })
+  assert.equal(created[2].publicKey?.timeout, undefined)
   await vault.completePendingVaultSetup()
   assert.equal(get.mock.callCount(), 1)
   assert.equal(hasKeyVault(), true)

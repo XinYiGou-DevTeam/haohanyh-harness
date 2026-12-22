@@ -462,7 +462,10 @@ async function registerPasskey(salt: Uint8Array) {
   const create = (variant: 'prf' | 'standard' | 'minimal') => {
     const publicKey = {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      rp: { id: currentRpId(), name: 'Haohanyh AI' },
+      rp:
+        variant === 'minimal'
+          ? { name: 'Haohanyh AI' }
+          : { id: currentRpId(), name: 'Haohanyh AI' },
       user,
       pubKeyCredParams:
         variant === 'minimal'
@@ -471,7 +474,7 @@ async function registerPasskey(salt: Uint8Array) {
               { type: 'public-key' as const, alg: -7 },
               { type: 'public-key' as const, alg: -257 },
             ],
-      timeout: 120000,
+      ...(variant === 'minimal' ? {} : { timeout: 120000 }),
       ...(variant === 'minimal'
         ? {}
         : {
