@@ -83,9 +83,34 @@ export const AssistantMessage = memo(function AssistantMessage({
   return (
     <div className={styles.message}>
       {files.length && fileStatus ? <small role="status">{fileStatus}</small> : null}
-      {message.contextTrimmed ? (
+      {streaming && message.summarizing ? (
+        <small role="status">{t('chatMemorySummarizing')}</small>
+      ) : message.contextMemory ? (
+        <details className={styles.memory}>
+          <summary>
+            {t(
+              message.contextMemory.kind === 'excerpt'
+                ? 'chatMemoryExcerpt'
+                : message.contextMemory.partial ? 'chatMemoryPartial' : 'chatMemorySummary',
+              { count: message.contextMemory.rounds }
+            )}
+          </summary>
+          <div>
+            <span>{message.contextMemory.text}</span>
+            {message.contextMemory.quotes && (
+              <>
+                <br /><br />
+                <strong>{t('chatMemoryQuotes')}</strong>
+                <br />
+                {message.contextMemory.quotes}
+              </>
+            )}
+          </div>
+        </details>
+      ) : message.contextTrimmed ? (
         <small role="status">{t('uiModelContextTrimmed')}</small>
       ) : null}
+      {message.toolResultsShortened && <small role="status">{t('chatMemoryTools')}</small>}
       {refused ? null : (
         <ReplyArea
           message={message}

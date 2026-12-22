@@ -1,4 +1,10 @@
-import { ApiError } from './client.js'
+import { ApiError, contextOverflowDetail } from './client.js'
+
+export const isContextOverflow = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.kind === 'stream' ||
+    (error.kind === 'http' && [400, 413, 422].includes(error.status ?? 0))) &&
+  contextOverflowDetail(error.message)
 
 /**
  * 接口失败的统一分类。各调用方按自己的场景给同一种情况配不同文案，

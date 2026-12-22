@@ -321,7 +321,7 @@ export const settleReply = (
       )
     )
   }
-  return { ...reply, status, error, blocks }
+  return { ...reply, status, error, blocks, summarizing: undefined }
 }
 
 /** 回复里所有文本块拼起来，用于复制与判断是否有回答 */
@@ -529,46 +529,69 @@ function appendToolBlocks(
   }
 }
 
-/**
- * 把会话转成请求的 messages：只保留「提问 + 有回答的回复」成对的轮次，最后接上本轮提问。
- * 失败或没有回答的轮次不进上下文。续写时末尾再带上本轮 assistant。
- */
-export const toRequestMessages = (
+/** 保留原始轮次边界，压缩时工具调用、结果和对应提问必须一起处理。 */
+export const buildRequestTurns = (
   history: Message[],
   question: UserMessage,
   prefix?: AssistantMessage,
   thinking = prefix?.thinking ?? false,
   latestReminder?: string,
   preserveReasoning?: (reply: AssistantMessage) => boolean,
-  includeTools = true,
-  protocol?: AssistantMessage['protocol']
-): MessageParam[] => {
-  const messages: MessageParam[] = []
-  let previousReminder: string | undefined
-  const appendReminder = (reminder: string | undefined) => {
-    // 仅在当前分支首次出现或内容变化时插入快照；缺少快照的消息保持原有内容。
-    if (reminder && reminder !== previousReminder) {
-      messages.push({ role: 'latest_reminder', content: reminder })
-      previousReminder = reminder
-    }
-  }
+  includeTools: boolean | ((reply: AssistantMessage) => boolean) = true,
+  protocol?: AssistantMessage['protocol'],
+  sameRoute: (reply: AssistantMessage) => boolean = () => true
+) => {
+  const canReplay = (reply: AssistantMessage) =>
+    typeof includeTools === 'function' ? includeTools(reply) : includeTools
+  const rounds = []
   for (const [user, reply] of getContextRounds(history)) {
     // 历史提问没有文字、附件也都没有 serverId 时，提问为空，连同回答一起省略。
     if (!user.content && toFileBlocks(user.files).length === 0) {
       continue
     }
-    appendReminder(reply.latestReminder)
     const preserve = preserveReasoning?.(reply) === true
-    messages.push(toUserParam(user))
-    appendToolBlocks(messages, reply, preserve, preserve, includeTools, protocol === 'gemini')
+    const messages: MessageParam[] = [toUserParam(user)]
+    appendToolBlocks(
+      messages,
+      reply,
+      preserve,
+      preserve,
+      canReplay(reply),
+      protocol === 'gemini' && sameRoute(reply)
+    )
+    if (messages.length > 1) {
+      rounds.push({ user, reply, messages })
+    }
+  }
+  const current: MessageParam[] = [toUserParam(question)]
+  if (prefix?.prefix) {
+    appendToolBlocks(current, prefix, true, thinking, canReplay(prefix), protocol === 'gemini')
+  }
+  return { rounds, current, latestReminder }
+}
+
+export type RequestTurns = ReturnType<typeof buildRequestTurns>
+
+export function joinRequestTurns({ rounds, current, latestReminder }: RequestTurns) {
+  const messages: MessageParam[] = []
+  let previousReminder: string | undefined
+  const appendReminder = (reminder: string | undefined) => {
+    if (reminder && reminder !== previousReminder) {
+      messages.push({ role: 'latest_reminder', content: reminder })
+      previousReminder = reminder
+    }
+  }
+  for (const round of rounds) {
+    appendReminder(round.reply.latestReminder)
+    messages.push(...round.messages)
   }
   appendReminder(latestReminder)
-  messages.push(toUserParam(question))
-  if (prefix?.prefix) {
-    appendToolBlocks(messages, prefix, true, thinking, includeTools, protocol === 'gemini')
-  }
+  messages.push(...current)
   return messages
 }
+
+export const toRequestMessages = (...args: Parameters<typeof buildRequestTurns>) =>
+  joinRequestTurns(buildRequestTurns(...args))
 
 /** 思考用时（秒），至少 1 秒 */
 export const getThinkingSeconds = (startedAt: number, endedAt: number) =>

@@ -49,6 +49,29 @@ export class ApiError extends Error {
   }
 }
 
+// Only recognize errors tied to the input window. A generic 413, a rate limit or an
+// invalid output-token parameter must not trigger a second generation request.
+const overflowSignals = [
+  /(?:^|[^a-z0-9])context[ _-](?:length|window)[ _-](?:limit[ _-])?(?:exceeded|overflow)\b/i,
+  /\bmax(?:imum)? (?:supported |allowed )?context (?:length|window) is [\d,]+/i,
+  /\b(?:input|prompt|request|messages?)\b.{0,60}\bexceeds?\b.{0,30}\b(?:context (?:length|window)|input token limit)/i,
+  /\b(?:input|request|prompt) (?:is )?too (?:long|large) for (?:this|the) model\b/i,
+  /\bprompt is too long\b|\binput token count .{0,40}exceeds the maximum/i,
+  /上下文(?:长度|窗口)?.{0,8}(?:超出|超过|过长)|(?:超出|超过).{0,8}上下文(?:长度|窗口)/,
+]
+
+/** Some providers only supply a structured code, others only a message. */
+export function contextOverflowDetail(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return overflowSignals.some((pattern) => pattern.test(value))
+  }
+  if (!value || typeof value !== 'object') {
+    return false
+  }
+  const { code, type, message } = value as Record<string, unknown>
+  return [code, type, message].some((part) => typeof part === 'string' && contextOverflowDetail(part))
+}
+
 // Only retain recognized provider codes in model checks. Messages may echo secrets.
 export function billingIssue(body: unknown): BillingIssue | undefined {
   if (!body || typeof body !== 'object') {
@@ -99,7 +122,9 @@ const readErrorResponse = async (
     if (response.status === 402) {
       issue = billingIssue(body)
     }
-    if (isErrorBody(body)) {
+    if (body && typeof body === 'object' && 'error' in body && contextOverflowDetail(body.error)) {
+      message = 'context_length_exceeded'
+    } else if (isErrorBody(body)) {
       message = body.error.message
     }
   } catch {
@@ -253,6 +278,9 @@ export async function* streamMessage(
       if (eventName !== 'error') {
         continue
       }
+    }
+    if (payload && typeof payload === 'object' && 'error' in payload && contextOverflowDetail(payload.error)) {
+      throw new ApiError('stream', 'context_length_exceeded')
     }
     if (isErrorBody(payload)) {
       throw new ApiError('stream', payload.error.message.replaceAll(apiKey, '***'))

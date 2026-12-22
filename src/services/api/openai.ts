@@ -6,7 +6,7 @@ import {
   type ModelCapabilityOverride,
   type ThinkingLevel,
 } from '../settings.js'
-import { ApiError, billingIssue } from './client.js'
+import { ApiError, billingIssue, contextOverflowDetail } from './client.js'
 import type { StopReason } from './types.js'
 import { fetchProvider } from './transport.js'
 
@@ -62,7 +62,7 @@ const json = async (response: Response, key: string) => {
       code + (message || 'HTTP ' + response.status) + (retry ? ' · Retry-After ' + retry : '')
     throw new ApiError(
       'http',
-      detail.replaceAll(key, '***'),
+      contextOverflowDetail(body?.error ?? body) ? 'context_length_exceeded' : detail.replaceAll(key, '***'),
       response.status,
       response.status === 402 ? billingIssue(body) : undefined
     )
@@ -225,6 +225,9 @@ export async function* streamChat(
         try {
           const event = JSON.parse(data) as Record<string, unknown>
           if (event.error) {
+            if (contextOverflowDetail(event.error)) {
+              throw new ApiError('stream', 'context_length_exceeded')
+            }
             throw new ApiError(
               'stream',
               String(

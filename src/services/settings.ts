@@ -138,6 +138,7 @@ export type Settings = {
   terminalFontFamily: string
   terminalFontSize: number
   transcriptView: TranscriptViewMode
+  chatMemory: 'auto' | 'local'
   collapseTiming: CollapseTiming
   foldedReplies: FoldedReplies
   location: UserLocation | null
@@ -216,6 +217,7 @@ const KEYS = {
   terminalFontFamily: storageKey('terminal-font-family'),
   terminalFontSize: storageKey('terminal-font-size'),
   transcriptView: storageKey('transcript-view'),
+  chatMemory: storageKey('chat-memory'),
   collapseTiming: storageKey('collapse-timing'),
   foldedReplies: storageKey('folded-replies'),
   thinking: storageKey('thinking'),
@@ -363,6 +365,7 @@ export const useSettings = create<Settings>(() => ({
   ),
   thinking: false,
   transcriptView: readTranscriptView(read(KEYS.transcriptView)),
+  chatMemory: read(KEYS.chatMemory) === 'local' ? 'local' : 'auto',
   collapseTiming: COLLAPSE_TIMINGS.find((value) => value === read(KEYS.collapseTiming)) ?? 'completion',
   foldedReplies: FOLDED_REPLIES.find((value) => value === read(KEYS.foldedReplies)) ?? 'all',
   thinkingLevel: 'auto',
@@ -618,6 +621,11 @@ export const setLocation = (value: UserLocation | null) => {
 export const setThemePreference = (themePreference: ThemePreference) => {
   write(KEYS.themePreference, themePreference)
   useSettings.setState({ themePreference })
+}
+
+export const setChatMemory = (chatMemory: Settings['chatMemory']) => {
+  write(KEYS.chatMemory, chatMemory)
+  useSettings.setState({ chatMemory })
 }
 
 export const setTranscriptView = (transcriptView: TranscriptViewMode) => {

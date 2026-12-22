@@ -79,6 +79,20 @@ export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock | ToolCallPar
  */
 export type ReplyStatus = 'pending' | 'streaming' | 'done' | 'stopped' | 'error'
 
+/** 仅在当前路径的前缀仍以 throughId 结束时复用。原始消息始终保留。 */
+export type ChatMemory = {
+  throughId: string
+  rounds: number
+  kind: 'summary' | 'excerpt'
+  /** 含工作区工具观察的摘要只能在该工作区内复用。 */
+  toolWorkspaceId?: string
+  /** 摘要输入过长，已从原文中摘取部分内容，或沿用了这样的摘要。 */
+  partial?: boolean
+  /** 仅供本轮参考的原文，下一轮根据新问题重新检索。 */
+  quotes?: string
+  text: string
+}
+
 export type AssistantMessage = MessageBranch & {
   id: string
   role: 'assistant'
@@ -100,6 +114,11 @@ export type AssistantMessage = MessageBranch & {
   contextBudget?: number
   maxOutputTokens?: number
   contextTrimmed?: boolean
+  contextMemory?: ChatMemory
+  /** 本次工具调用实际使用的目录，切换目录后不再回传旧调用与结果。 */
+  toolWorkspaceId?: string
+  summarizing?: boolean
+  toolResultsShortened?: boolean
   capabilitySnapshot?: import('../settings.js').ModelCapabilityOverride
   /** 请求时是否声明 deepseek_web_search，由协议与模型能力决定；未声明时仍声明 deepseek_read_url */
   search?: boolean

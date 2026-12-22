@@ -49,6 +49,7 @@ import {
   setTerminalFontFamily,
   setTerminalFontSize,
   setThemePreference,
+  setChatMemory,
   setTranscriptView,
   setCollapseTiming,
   setFoldedReplies,
@@ -153,6 +154,7 @@ const SettingsContent = ({
               <LocaleSetting />
               <ThemeSetting />
               <ChatFontSizeSetting />
+              <ChatMemorySetting />
               <WorkDetailsSettings />
               <LocationSetting />
             </>
@@ -714,6 +716,29 @@ const LocationSetting = () => {
             />
           )}
         </div>
+      }
+    />
+  )
+}
+
+const ChatMemorySetting = () => {
+  const t = useTranslate()
+  const mode = useSettings((state) => state.chatMemory)
+  return (
+    <SettingCell
+      label={t('settingsChatMemory')}
+      description={t('settingsChatMemoryDescription')}
+      status={null}
+      action={
+        <Select
+          ariaLabel={t('settingsChatMemory')}
+          value={mode}
+          options={[
+            { value: 'auto', label: t('uiAuto') },
+            { value: 'local', label: t('settingsChatMemoryLocal') },
+          ]}
+          onChange={setChatMemory}
+        />
       }
     />
   )

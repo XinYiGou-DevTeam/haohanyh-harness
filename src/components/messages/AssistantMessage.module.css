@@ -11,6 +11,31 @@
   }
 }
 
+.memory {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  margin-bottom: 6px;
+
+  > summary {
+    width: fit-content;
+    cursor: pointer;
+    &:hover {
+      color: var(--dsw-alias-label-primary);
+    }
+  }
+
+  > div {
+    margin-block: 6px 12px;
+    border-inline-start: 2px solid var(--dsw-alias-border-l2);
+    padding-inline-start: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 16em;
+    overflow-y: auto;
+  }
+}
+
 .waiting {
   display: flex;
   align-items: center;

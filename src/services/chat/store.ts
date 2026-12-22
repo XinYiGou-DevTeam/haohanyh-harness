@@ -32,7 +32,12 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
 import { createId } from '../../utils/id.js'
 import { ApiError, streamMessage } from '../api/client.js'
 import type { CreateMessageRequest, MessageParam, TextCitation } from '../api/types.js'
-import { extractFileIds, getFileErrorCode, isRetryableApiError } from '../api/errors.js'
+import {
+  extractFileIds,
+  getFileErrorCode,
+  isContextOverflow,
+  isRetryableApiError,
+} from '../api/errors.js'
 import {
   cancelUpload,
   checkImageFileIds,
@@ -78,6 +83,14 @@ import {
   setDraftMaterial,
 } from './drafts.js'
 import { ResponseBlocks } from './responseBlocks.js'
+import {
+  estimateTokens,
+  historyAttachments,
+  memoryInstruction,
+  prepareChatContext,
+  resolveHistoryFiles,
+} from './context.js'
+import { summarizeHistory } from './summarize.js'
 import { createLatestReminder } from './latestReminder.js'
 import { cleanTitle, needsTitle, splitTitle, titleInstruction, trimReplyEnd } from './title.js'
 import {
@@ -90,7 +103,8 @@ import {
   getReplyText,
   settleReply,
   shouldReportNoContent,
-  toRequestMessages,
+  buildRequestTurns,
+  joinRequestTurns,
 } from './reply.js'
 import {
   toSessionSummary,
@@ -1045,15 +1059,6 @@ function settingsForReply(session: Session, reply: AssistantMessage) {
 
 type Request = { history: Message[]; question: UserMessage; prefix?: AssistantMessage }
 
-// Conservative multilingual estimate. File IDs do not encode the cost of image patches.
-const estimateTokens = (value: unknown) => {
-  const text = JSON.stringify(value)
-  const wide = text.match(/[\u0080-\uffff]/g)?.length ?? 0
-  return (
-    Math.ceil((text.length - wide) / 3 + wide * 1.5) +
-    (text.match(/"file_id":/g)?.length ?? 0) * 1536
-  )
-}
 /** Keep the current turn, system/reminder instructions, attachments and recent complete rounds. */
 export const trimRequestMessages = (
   messages: MessageParam[],
@@ -1172,6 +1177,10 @@ const toOpenAiMessages = async (
       }
       const blob = await localFile(sessionId, file.id)
       if (!blob) {
+        if (!request.question.files.some((item) => item.id === file.id)) {
+          content.push({ type: 'text', text: '[Earlier attachment unavailable: ' + file.name + ']' })
+          continue
+        }
         throw new ApiError(
           'protocol',
           translateCurrentMessage('uiErrorLocalAttachmentUnavailable', { name: file.name })
@@ -1327,7 +1336,8 @@ const prepareFiles = async (
   sessionId: string,
   request: Request,
   signal: AbortSignal,
-  settings: Settings
+  settings: Settings,
+  selectedHistory?: ReadonlySet<string>
 ) => {
   if (settings.chatProtocol !== 'anthropic') {
     return request
@@ -1342,17 +1352,21 @@ const prepareFiles = async (
     signal.addEventListener('abort', () => reject(getAbortReason(signal)), { once: true })
   })
   // 旧图片超限时先清除 ID，交给下方已有的附件补传流程。
-  const files = [
-    ...request.question.files,
-    ...getContextRounds(request.history).flatMap(([user]) => user.files),
-  ]
+  const currentFiles = () => (selectedHistory ? [] : request.question.files)
+  const historyFiles = () =>
+    getContextRounds(request.history)
+      .reverse()
+      .flatMap(([user]) =>
+        user.files.filter((file) => !selectedHistory || selectedHistory.has(file.id))
+      )
+  const files = [...currentFiles(), ...historyFiles()]
   const checked = await Promise.race([checkImageFileIds(files, signal), aborted])
   if (checked.size > 0) {
     saveServerIds(sessionId, checked)
     request = refreshRequest(sessionId, request)
   }
   const uploads = Promise.allSettled(
-    request.question.files.map(async (file) => {
+    currentFiles().map(async (file) => {
       const serverId = await ensureServerId(settings, file)
       if (serverId && serverId !== file.serverId) {
         serverIds.set(file.id, serverId)
@@ -1371,11 +1385,9 @@ const prepareFiles = async (
   }
 
   const pending = new Map<string, FileAttachment>()
-  for (const [user] of getContextRounds(request.history).reverse()) {
-    for (const file of user.files) {
-      if (!file.serverId && !serverIds.has(file.id) && !pending.has(file.id)) {
-        pending.set(file.id, file)
-      }
+  for (const file of historyFiles()) {
+    if (!file.serverId && !serverIds.has(file.id) && !pending.has(file.id)) {
+      pending.set(file.id, file)
     }
   }
   for (const file of pending.values()) {
@@ -1392,14 +1404,7 @@ const prepareFiles = async (
   }
 
   // 用补齐后的会话重新取历史与提问，保证请求里都是 serverId
-  const session = getSession(sessionId)
-  const resolve = <T extends Message>(message: T): T =>
-    (session?.messages.find((m) => m.id === message.id) as T | undefined) ?? message
-  return {
-    history: request.history.map(resolve),
-    question: resolve(request.question),
-    prefix: request.prefix,
-  }
+  return refreshRequest(sessionId, request)
 }
 
 /** 本次请求实际会用到的服务端 file_id */
@@ -1496,6 +1501,7 @@ const streamReply = async (
   const chatConnection = requestSettings.connections.find((c) => c.id === requestSettings.chatId)
   const requestApiKey = requestSettings.apiKey ?? ''
   const requestProtocol = initial.protocol ?? requestSettings.chatProtocol
+  const chat = (initial.mode ?? 'chat') === 'chat'
   const advanced = initial.mode === 'advanced' && !request.prefix
   const selected = advanced && !!request.question.materialId
   const textOnly = selected && wantsTextOnly(request.question.content)
@@ -1574,6 +1580,8 @@ const streamReply = async (
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
   let toolRounds = 0
+  let overflowLimit: number | undefined
+  let summaryAttempted = false
   const stopWorkspaceWatch = workspace && watchWorkspace(workspace, controller)
   // 浏览别的会话不打断本次工具调用，显式改绑或关闭本会话的工作区才停止。
   const stopBindingWatch =
@@ -1607,6 +1615,7 @@ const streamReply = async (
       /** 附件补齐前出错属于上传失败，请求还没有发出 */
       let preparing = true
       let receivedContent = false
+      let retryLimit: number | undefined
       try {
         if (selected && !material) {
           preparing = false
@@ -1633,7 +1642,15 @@ const streamReply = async (
           preparing = false
           throw new ApiError('protocol', translateCurrentMessage('uiErrorDifferentConnection'))
         }
-        const prepared = await prepareFiles(sessionId, request, controller.signal, requestSettings)
+        // Resolve current uploads first. Historical uploads wait until the selected
+        // context is known, so compacted files stay local.
+        const deferFiles = chat && requestProtocol === 'anthropic'
+        const prepared = await prepareFiles(
+          sessionId,
+          deferFiles ? { ...request, history: [] } : request,
+          controller.signal,
+          requestSettings
+        )
         preparing = false
         // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
         const latestReminder = toolRounds
@@ -1649,6 +1666,19 @@ const streamReply = async (
         const protocol = initial.protocol ?? settings.chatProtocol
         const baseUrl = initial.baseUrl ?? settings.baseUrl
         const preserveReasoning = capability.preserveReasoning === true && protocol === 'openai'
+        const replayToolReasoning =
+          chat &&
+          protocol === 'openai' &&
+          initial.thinkingLevel !== 'none' &&
+          capability.thinkingProtocol?.startsWith('deepseek-') === true
+        const sameRoute = (previous: AssistantMessage) =>
+          previous.model === model &&
+          previous.baseUrl === baseUrl &&
+          previous.connectionId === requestSettings.chatId &&
+          previous.connectionRevision === chatConnection?.revision &&
+          previous.protocol === protocol
+        const includeTools = (previous: AssistantMessage) =>
+          !!tools && (!chat || previous.toolWorkspaceId === workspaceId)
         // 选中的底图已包含前几轮的修改。只保留历史文字，避免重复发送旧图片。
         const history =
           editing && protocol !== 'anthropic'
@@ -1663,21 +1693,28 @@ const streamReply = async (
               )
             : prepared.history
         const prefix = toolRounds > 0 ? reply : prepared.prefix
-        const messages = toRequestMessages(
-          history,
+        const turns = buildRequestTurns(
+          chat
+            ? historyAttachments(
+                request.history,
+                deferFiles,
+                capability.supportsVision === true,
+                settings.chatId,
+                chatConnection?.revision
+              )
+            : history,
           prepared.question,
           prefix,
-          !!initial.thinking && (protocol === 'anthropic' || preserveReasoning),
+          (!!initial.thinking && (protocol === 'anthropic' || preserveReasoning)) ||
+            (replayToolReasoning && !!prefix && includeTools(prefix) &&
+              prefix.blocks.some((b) => b.type === 'tool_use')),
           prefix?.latestReminder ?? latestReminder,
           (previous) =>
-            preserveReasoning &&
-            previous.model === model &&
-            previous.baseUrl === baseUrl &&
-            previous.connectionId === requestSettings.chatId &&
-            previous.connectionRevision === chatConnection?.revision &&
-            previous.protocol === protocol,
-          !!tools,
-          protocol
+            preserveReasoning && sameRoute(previous) &&
+            (!previous.toolWorkspaceId || includeTools(previous)),
+          includeTools,
+          protocol,
+          sameRoute
         )
         if (!model.trim()) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorChatModelRequired'))
@@ -1721,16 +1758,93 @@ const streamReply = async (
         const baseSystem =
           (advanced ? instruction + '\n' : '') +
           SYSTEM_PROMPT +
+          (chat ? '\n' + memoryInstruction : '') +
           (workspace && name ? '\n' + workspacePrompt(name) : '') +
           (material ? '\n' + material.prompt.slice(0, 2000) : '')
         const extra =
           estimateTokens(baseSystem + (material?.prompt ?? '')) +
           (tools ? estimateTokens(tools) : 0) +
           (material && capability.supportsVision ? 1536 : 0)
-        const inputLimit = Math.min(contextBudget, inputRoom(capability, outputBudget)) - extra
-        const selectedMessages = trimRequestMessages(messages, inputLimit)
-        if (selectedMessages.length < messages.length) {
-          reply = { ...reply, contextTrimmed: true }
+        const inputLimit = Math.min(
+          Math.min(contextBudget, inputRoom(capability, outputBudget)) - extra,
+          overflowLimit ?? Infinity
+        )
+        let selectedMessages: MessageParam[]
+        if (chat) {
+          const context = await prepareChatContext(turns, {
+            limit: inputLimit,
+            signal: controller.signal,
+            outputBudget,
+            previous: reply.contextMemory,
+            toolWorkspaceId: tools ? workspaceId : undefined,
+            localOnly: settings.chatMemory === 'local',
+            summarize: summaryAttempted ? undefined : async (input) => {
+              summaryAttempted = true
+              reply = { ...reply, summarizing: true }
+              flush()
+              try {
+                return await summarizeHistory(
+                  {
+                    apiKey: requestApiKey,
+                    baseUrl,
+                    model,
+                    protocol,
+                    revision: chatConnection?.revision,
+                    capability,
+                    signal: controller.signal,
+                  },
+                  input
+                )
+              } finally {
+                reply = { ...reply, summarizing: false }
+              }
+            },
+          })
+          throwIfAborted(controller.signal)
+          selectedMessages = context.messages
+          if (deferFiles) {
+            const selectedIds = new Set(selectedMessages.flatMap((m) =>
+              m.role === 'user' && Array.isArray(m.content)
+                ? m.content.flatMap((block) => block.type === 'image' || block.type === 'document'
+                  ? [block.source.file_id] : [])
+                : []
+            ))
+            if (selectedIds.size) {
+              preparing = true
+              const resolved = await prepareFiles(sessionId, request, controller.signal, settings, selectedIds)
+              const files = new Map(
+                resolved.history.flatMap((m) => m.role === 'user' ? m.files.map((file) => [file.id, file] as const) : [])
+              )
+              selectedMessages = resolveHistoryFiles(selectedMessages, files)
+              preparing = false
+            }
+          }
+          reply = {
+            ...reply,
+            contextMemory: context.memory,
+            contextTrimmed: context.trimmed,
+            toolResultsShortened: context.shortened,
+          }
+          if (overflowLimit === undefined && turns.rounds.length) {
+            const currentSize = estimateTokens(joinRequestTurns({ ...turns, rounds: [] }))
+            const sentSize = estimateTokens(selectedMessages)
+            if (sentSize > currentSize) {
+              retryLimit = Math.max(currentSize, Math.floor(sentSize * 0.65))
+            }
+          }
+        } else {
+          const messages = joinRequestTurns(turns)
+          selectedMessages = trimRequestMessages(messages, inputLimit)
+          if (selectedMessages.length < messages.length) {
+            reply = { ...reply, contextTrimmed: true }
+          }
+        }
+        if (
+          reply.contextTrimmed ||
+          reply.contextMemory ||
+          reply.toolResultsShortened ||
+          summaryAttempted
+        ) {
           flush()
           persist(sessionId)
         }
@@ -1754,7 +1868,7 @@ const streamReply = async (
                   sessionId,
                   prepared,
                   vision,
-                  preserveReasoning
+                  preserveReasoning || replayToolReasoning
                 )),
               ]
             : []
@@ -1840,10 +1954,13 @@ const streamReply = async (
             }
             reply = applyEvent(reply, event, Date.now(), blockIndexes)
           } else if (event.position) {
-            receivedContent ||= !!(event.text || event.reasoning || event.toolCalls?.length)
+            receivedContent ||= !!(
+              event.text || event.reasoning || event.toolCalls?.length || event.activity
+            )
             reply = responseBlocks.apply(reply, event, Date.now())
           } else {
             if (event.activity) {
+              receivedContent = true
               reply = applyProviderActivity(reply, event.activity, Date.now(), roundStart)
             }
             if (event.reasoningUsed && initial.thinkingLevel !== 'none') {
@@ -1874,7 +1991,7 @@ const streamReply = async (
         }
         throwIfAborted(controller.signal)
         if (workspace && reply.stopReason === 'tool_use') {
-          reply = visibleReply(false)
+          reply = { ...visibleReply(false), toolWorkspaceId: workspaceId }
           flush()
           const outcome = await runToolRound(
             reply,
@@ -1972,6 +2089,18 @@ const streamReply = async (
             message: '',
             localMessage: describeUploadError(error),
             retryable: isRetryableApiError(error),
+          })
+          break
+        }
+        // 只在提供商明确报告溢出且尚未输出时重试一次，不重复执行已完成的工具。
+        if (chat && isContextOverflow(error)) {
+          if (!receivedContent && retryLimit !== undefined) {
+            overflowLimit = retryLimit
+            continue
+          }
+          reply = settleReply(reply, 'error', Date.now(), {
+            kind: 'protocol',
+            message: translateCurrentMessage('chatMemoryOverflow'),
           })
           break
         }

@@ -1,5 +1,5 @@
 import type { ChatRequest, ChatDelta } from './openai.js'
-import { ApiError, billingIssue } from './client.js'
+import { ApiError, billingIssue, contextOverflowDetail } from './client.js'
 import { readServerSentEvents } from './sse.js'
 import { ResponseContent } from './responseContent.js'
 import { checkedThinking, requestSummary } from '../models/reasoning.js'
@@ -123,10 +123,15 @@ export async function* alternateStream(
     body: JSON.stringify(alternateBody(r)),
   })
   if (!response.ok || !response.body) {
-    const issue = response.status === 402
-      ? billingIssue(await response.json().catch(() => null))
-      : undefined
-    throw new ApiError('http', 'HTTP ' + response.status, response.status, issue)
+    const body = await response.json().catch(() => null)
+    const issue = response.status === 402 ? billingIssue(body) : undefined
+    const overflow = contextOverflowDetail(body?.error ?? body)
+    throw new ApiError(
+      'http',
+      overflow ? 'context_length_exceeded' : 'HTTP ' + response.status,
+      response.status,
+      issue
+    )
   }
   const content = new ResponseContent()
   let codeRun = 0
@@ -140,6 +145,9 @@ export async function* alternateStream(
     const e = JSON.parse(data)
     e.type ??= event
     if (e.error || e.type === 'error' || e.type === 'response.failed') {
+      if (contextOverflowDetail(e.error ?? e.response?.error ?? e)) {
+        throw new ApiError('stream', 'context_length_exceeded')
+      }
       throw new ApiError('stream', translateCurrentMessage('uiErrorModelResponseFailed'))
     }
     if (gemini) {

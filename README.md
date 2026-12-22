@@ -65,12 +65,27 @@ Continuous drawing requires an image model that supports editing. It receives th
 
 Generation is billed by actual output count. Stopping the client may leave a billable request running. Retrying a failed task reuses its idempotency key with the original connection. Check provider usage after the 24-hour replay window. Export both the chat ZIP and image JSON before moving origins or clearing storage. Importing a chat ZIP replaces the existing conversations and attachments. Model settings are only partially preserved in chat archives.
 
+## Long chat memory
+
+Chat uses the selected branch of the current conversation. Short chats send the original usable turns. When memory is used, expand **Chat memory** above a reply to inspect the summary, partial summary or excerpts included in that request. The browser keeps the original messages. Edits and alternate replies retain their own branches.
+
+Choose a mode under **Settings → General → Long chat memory**.
+
+- **Auto** (default) asks the selected model on the current connection to summarize older turns when needed. It prioritizes preferences, corrections, exact values, paths, decisions and unfinished work. Each generation can make one extra, potentially billable summary request. It includes text, possibly filenames and brief paired tool observations. It excludes file contents as attachments, reasoning blocks and tool definitions. If summarization fails, Chat keeps the original turns when they fit and falls back to local excerpts otherwise.
+- **Local excerpts** selects passages in the browser using the current question and cues such as user corrections. It skips the summary request and ignores saved model summaries. In both modes, the answer request sends the selected context to the current provider. Keep this in mind when changing connections.
+
+This adapts [DeepSeek Harness compaction](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/compaction/compaction-basic/README.md). Chat estimates available space from the model window, input budget, output reserve and request overhead. Above 80% of the effective input budget, it first shortens large tool results, then compacts earlier turns as needed. It targets 32% for recent complete turns and keeps the current question and continuation prefix separately. If the provider reports context overflow before output starts and history can be reduced, Chat retries once with less history.
+
+Summaries persist locally with replies, survive reloads and merge with newer turns on subsequent compaction. If space allows, each follow-up also retrieves matching passages from the original covered turns. For example, asking about the ledger location may recover a file path omitted from a summary. A larger window restores original turns when they fit below the threshold. Chat ZIP archives omit derived memory, which is rebuilt on demand after import. Summaries and keyword searches can miss details. If the current input alone is too large, shorten it, reduce the output limit or select a larger window.
+
 ## Checks
 
     pnpm type
     pnpm lint
     pnpm test
     pnpm build
+
+With the service on port 8091, run `python -X utf8 tests/chat_memory_browser.py` using Chrome and Python Playwright. Mock endpoints exercise summary reuse, retrieval, cancellation, historical file uploads and overflow recovery.
 
 With the local server running, Chrome and Python Playwright can run `python -X utf8 tests/local_gateway_browser.py` to test model discovery and streaming against a local fixture without real credentials.
 
