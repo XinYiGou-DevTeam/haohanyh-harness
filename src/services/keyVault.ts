@@ -251,6 +251,26 @@ function isValidVaultKey(value: unknown): value is CryptoKey {
   )
 }
 
+function normalizeWebAuthnError(error: unknown) {
+  if (!(error instanceof Error)) {
+    return error
+  }
+  if (error.name === 'SecurityError') {
+    return error
+  }
+  // WebAuthn uses NotAllowedError for user cancellation and policy denial.
+  // Android Credential Manager provider failures are reported as NotReadableError.
+  if (error.name === 'NotAllowedError') {
+    return /cancel|abort|tim(?:e|ed? out)|deadline/i.test(error.message)
+      ? new Error('passkey-cancelled', { cause: error })
+      : new Error('passkey-browser-denied', { cause: error })
+  }
+  if (error.name === 'NotReadableError') {
+    return new Error('passkey-provider-unavailable', { cause: error })
+  }
+  return new Error('passkey-browser-error', { cause: error })
+}
+
 function encodeBase64(bytes: Uint8Array) {
   let binary = ''
   for (let i = 0; i < bytes.length; i += 32768) {
@@ -405,10 +425,7 @@ async function requestPrf(credentialId: string, salt: Uint8Array): Promise<Array
   try {
     credential = (await navigator.credentials.get(options)) as PublicKeyCredential | null
   } catch (error) {
-    if (error instanceof Error && error.name === 'NotAllowedError') {
-      throw new Error('passkey-cancelled')
-    }
-    throw error
+    throw normalizeWebAuthnError(error)
   }
   if (!credential) {
     throw new Error('passkey-cancelled')
@@ -441,7 +458,12 @@ async function registerPasskey(salt: Uint8Array) {
       extensions: { prf: { eval: { first: bufferSource(salt) } } },
     },
   } as unknown as CredentialCreationOptions
-  const credential = (await navigator.credentials.create(options)) as PublicKeyCredential | null
+  let credential: PublicKeyCredential | null
+  try {
+    credential = (await navigator.credentials.create(options)) as PublicKeyCredential | null
+  } catch (error) {
+    throw normalizeWebAuthnError(error)
+  }
   if (!credential) {
     throw new Error('passkey-cancelled')
   }
@@ -763,6 +785,12 @@ export async function unlockKeyVault() {
         return records
       }
     } catch (error) {
+      if (error instanceof Error && error.message.startsWith('passkey-provider-unavailable')) {
+        throw error
+      }
+      if (error instanceof Error && error.message === 'passkey-browser-error') {
+        throw error
+      }
       if (error instanceof Error && error.name === 'SecurityError') {
         throw error
       }
@@ -775,7 +803,13 @@ export async function unlockKeyVault() {
   }
   if (
     lastFailure instanceof Error &&
-    ['passkey-prf-unsupported', 'passkey-cancelled'].includes(lastFailure.message)
+    [
+      'passkey-prf-unsupported',
+      'passkey-cancelled',
+      'passkey-provider-unavailable',
+      'passkey-browser-denied',
+      'passkey-browser-error',
+    ].includes(lastFailure.message)
   ) {
     throw lastFailure
   }
@@ -879,6 +913,22 @@ export function keyVaultErrorMessage(error: unknown, language: 'zh-CN' | 'en-US'
     return t('uiErrorPasskeyLoopback', { host })
   }
   const code = error instanceof Error ? error.message : ''
+  const nativeError =
+    error instanceof Error && error.cause instanceof Error ? error.cause : error
+  const nativeName = nativeError instanceof Error ? nativeError.name : 'Error'
+  const nativeMessage = nativeError instanceof Error ? nativeError.message : String(nativeError)
+  if (
+    code === 'passkey-provider-unavailable' ||
+    code === 'passkey-browser-denied'
+  ) {
+    return t('uiErrorPasskeyProviderUnavailable', {
+      name: nativeName,
+      message: nativeMessage,
+    })
+  }
+  if (code === 'passkey-browser-error') {
+    return t('uiErrorPasskeyBrowser', { name: nativeName, message: nativeMessage })
+  }
   return code === 'passkey-secure-context'
     ? t('uiErrorPasskeySecureContext')
     : code === 'passkey-origin-changed'

@@ -111,6 +111,77 @@ test('registration PRF saves the vault when Edge rejects an unnecessary second p
   vault.removeKeyVault()
 })
 
+test('Android Credential Manager registration failures retain their native diagnostic', async () => {
+  storage.clear()
+  vault.removeKeyVault()
+  const error = new DOMException(
+    'An unknown error occurred while talking to the credential manager.',
+    'NotReadableError'
+  )
+  const create = credentials.create
+  credentials.create = async () => {
+    throw error
+  }
+  try {
+    await assert.rejects(enableKeyVault({ demo: 'fixture-provider-error-key' }), (reason) => {
+      assert.equal(reason instanceof Error, true)
+      assert.equal(reason?.message, 'passkey-provider-unavailable')
+      const shown = vault.keyVaultErrorMessage(reason, 'en-US')
+      assert.match(shown, /NotReadableError/)
+      assert.match(shown, /unknown error occurred while talking to the credential manager/i)
+      assert.match(shown, /passkey provider/i)
+      return true
+    })
+  } finally {
+    credentials.create = create
+  }
+  assert.equal(hasKeyVault(), false)
+})
+
+test('WebAuthn NotAllowedError remains a cancellation instead of a provider failure', async () => {
+  storage.clear()
+  vault.removeKeyVault()
+  const error = new DOMException('The operation was cancelled by the user.', 'NotAllowedError')
+  const create = credentials.create
+  credentials.create = async () => {
+    throw error
+  }
+  try {
+    await assert.rejects(enableKeyVault({ demo: 'fixture-cancelled-passkey-key' }), (reason) => {
+      assert.equal(reason instanceof Error, true)
+      assert.equal(reason?.message, 'passkey-cancelled')
+      assert.match(vault.keyVaultErrorMessage(reason, 'en-US'), /passkey operation was cancelled/i)
+      return true
+    })
+  } finally {
+    credentials.create = create
+  }
+  assert.equal(hasKeyVault(), false)
+})
+
+test('WebAuthn NotAllowedError without a cancellation reason retains the browser diagnostic', async () => {
+  storage.clear()
+  vault.removeKeyVault()
+  const error = new DOMException('The request is not allowed.', 'NotAllowedError')
+  const create = credentials.create
+  credentials.create = async () => {
+    throw error
+  }
+  try {
+    await assert.rejects(enableKeyVault({ demo: 'fixture-browser-denied-key' }), (reason) => {
+      assert.equal(reason instanceof Error, true)
+      assert.equal(reason?.message, 'passkey-browser-denied')
+      const shown = vault.keyVaultErrorMessage(reason, 'en-US')
+      assert.match(shown, /NotAllowedError/)
+      assert.match(shown, /request is not allowed/i)
+      return true
+    })
+  } finally {
+    credentials.create = create
+  }
+  assert.equal(hasKeyVault(), false)
+})
+
 test('mobile Edge can finish a passkey setup that requires a separate verification tap', async (t) => {
   storage.clear()
   vault.removeKeyVault()

@@ -726,6 +726,8 @@ export const en = {
   uiErrorPasskeyPrfUnsupported: 'This browser or passkey does not support secure PRF derivation. Use a browser with PRF support.',
   uiErrorPasskeyCancelled: 'The passkey operation was cancelled.',
   uiErrorPasskeyRegistrationPending: 'The passkey was created. Tap Finish key setup to complete the final verification.',
+  uiErrorPasskeyProviderUnavailable: '{name}: {message}. On Android, check the passkey provider under Passwords, passkeys and accounts, and make sure the device has a secure screen lock. Then retry.',
+  uiErrorPasskeyBrowser: '{name}: {message}. Check that this browser supports passkey creation and the PRF extension, then try again.',
   uiFinishBrowserKeySetup: 'Finish key setup',
   uiErrorPasskeyLocked: 'Unlock the browser key vault with your passkey first.',
   uiErrorPasskeyFailed: 'Passkey unlock failed. Retry or keep keys temporary in this tab.',
