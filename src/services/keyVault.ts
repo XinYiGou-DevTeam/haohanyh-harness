@@ -539,10 +539,11 @@ export async function completePendingVaultSetup() {
     pending.vaultKey
   )
   const key = await importVaultKey(pending.vaultKey)
+  const encodedSalt = encodeBase64(pending.salt)
   const vault: Vault = {
     version: vaultVersion,
     rpId: currentRpId(),
-    salt: encodeBase64(pending.salt),
+    salt: encodedSalt,
     credentials: [credential],
     ...(await encryptRecords(pending.keys, key)),
   }
@@ -692,6 +693,9 @@ export function shareKeyVault(salt: string, hydrate: (records: Record<string, st
 }
 
 export async function enableKeyVault(keys: Record<string, string>) {
+  if (pendingVaultSetup) {
+    throw new Error('passkey-registration-pending')
+  }
   if (hasKeyVault()) {
     await unlockKeyVault()
     await saveKeyVaultRecords(keys)
@@ -706,6 +710,7 @@ export async function enableKeyVault(keys: Record<string, string>) {
   }
   const credential = await makeCredentialRecord(registration.id, salt, vaultKey, registration.prf)
   const key = await importVaultKey(vaultKey)
+  const encodedSalt = encodeBase64(salt)
   vaultKey.fill(0)
   salt.fill(0)
   if (registration.prf) {
@@ -714,7 +719,7 @@ export async function enableKeyVault(keys: Record<string, string>) {
   const vault: Vault = {
     version: vaultVersion,
     rpId: currentRpId(),
-    salt: encodeBase64(salt),
+    salt: encodedSalt,
     credentials: [credential],
     ...(await encryptRecords(keys, key)),
   }
@@ -741,6 +746,7 @@ export async function unlockKeyVault() {
     try {
       const prf = await requestPrf(credential.id, salt)
       const wrappingKey = await deriveWrappingKey(prf, salt)
+      new Uint8Array(prf).fill(0)
       const raw = await open(
         credential.wrapped,
         wrappingKey,

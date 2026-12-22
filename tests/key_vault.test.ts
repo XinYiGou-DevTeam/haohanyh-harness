@@ -11,11 +11,13 @@ const credentials = {
   create: async () => ({
     rawId: new Uint8Array([1, 2, 3]).buffer,
     getClientExtensionResults: () => ({
-      prf: { enabled: true, results: { first: prfValue.buffer } },
+      prf: { enabled: true, results: { first: prfValue.slice().buffer } },
     }),
   }),
   get: async () => ({
-    getClientExtensionResults: () => ({ prf: { results: { first: prfValue.buffer } } }),
+    getClientExtensionResults: () => ({
+      prf: { results: { first: prfValue.slice().buffer } },
+    }),
   }),
 }
 
@@ -50,21 +52,8 @@ const { exportAssets, parseAssets } = await import('../src/services/modelAssets/
 
 test('passkey PRF wraps an encrypted vault and its key remains exportable to desktop tools', async () => {
   storage.clear()
-  const registrationPrf = new Uint8Array(32).fill(20)
-  const registrationCreate = credentials.create
-  credentials.create = async () => ({
-    rawId: new Uint8Array([1, 2, 3]).buffer,
-    getClientExtensionResults: () => ({
-      prf: { enabled: true, results: { first: registrationPrf.buffer } },
-    }),
-  })
+  vault.removeKeyVault()
   await enableKeyVault({ demo: 'fixture-key-89d0' })
-  credentials.create = registrationCreate
-  const unlockPrf = new Uint8Array(registrationPrf)
-  const registrationGet = credentials.get
-  credentials.get = async () => ({
-    getClientExtensionResults: () => ({ prf: { results: { first: unlockPrf.buffer } } }),
-  })
   assert.equal(hasKeyVault(), true)
   const saved = [...storage.values()].join('\n')
   assert.doesNotMatch(saved, /fixture-key-89d0/)
@@ -87,9 +76,9 @@ test('passkey PRF wraps an encrypted vault and its key remains exportable to des
   assert.equal(assets[0].key, 'fixture-key-89d0')
 
   lockKeyVault()
-  credentials.get = registrationGet
   prfValue = new Uint8Array(32).fill(20)
   await assert.rejects(unlockKeyVault(), /passkey-unlock-failed/)
+  vault.removeKeyVault()
 })
 
 test('registration PRF saves the vault when Edge rejects an unnecessary second passkey prompt', async (t) => {
@@ -98,7 +87,7 @@ test('registration PRF saves the vault when Edge rejects an unnecessary second p
   t.mock.method(credentials, 'create', async () => ({
     rawId: new Uint8Array([4, 5, 6]).buffer,
     getClientExtensionResults: () => ({
-      prf: { enabled: true, results: { first: registrationPrf.buffer } },
+      prf: { enabled: true, results: { first: registrationPrf.slice().buffer } },
     }),
   }))
   const get = t.mock.method(credentials, 'get', async () => {
@@ -111,17 +100,15 @@ test('registration PRF saves the vault when Edge rejects an unnecessary second p
   assert.equal(hasKeyVault(), true)
   assert.deepEqual(await readKeyVaultRecords(), { demo: 'fixture-mobile-edge-key' })
   lockKeyVault()
-  const unlockPrf = new Uint8Array(registrationPrf)
-  const originalGet = credentials.get
   get.mock.mockImplementation(async () => ({
     getClientExtensionResults: () => ({
-      prf: { results: { first: unlockPrf.slice().buffer } },
+      prf: { results: { first: registrationPrf.slice().buffer } },
     }),
   }))
   await unlockKeyVault()
   assert.equal(get.mock.callCount(), 1)
   assert.deepEqual(await readKeyVaultRecords(), { demo: 'fixture-mobile-edge-key' })
-  get.mock.mockImplementation(originalGet)
+  vault.removeKeyVault()
 })
 
 test('mobile Edge can finish a passkey setup that requires a separate verification tap', async (t) => {
@@ -154,9 +141,6 @@ test('mobile Edge can finish a passkey setup that requires a separate verificati
   assert.equal(hasKeyVault(), true)
   assert.deepEqual(await readKeyVaultRecords(), { demo: 'fixture-deferred-edge-key' })
   assert.equal(get.mock.callCount(), 2)
-  get.mock.mockImplementation(async () => ({
-    getClientExtensionResults: () => ({ prf: { results: { first: prfValue.buffer } } }),
-  }))
   t.after(() => vault.removeKeyVault())
 })
 
