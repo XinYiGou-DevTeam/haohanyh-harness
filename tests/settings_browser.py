@@ -53,7 +53,8 @@ def check_legal(page, en):
             assert ('December 22, 2026' if en else '2026 年 12 月 22 日') in body
             assert doc.locator('a[href="mailto:lmj-mc@outlook.com"]').count() == 1
             doc.locator('summary').click()
-            assert doc.locator('details a').count() == doc.locator('h2').count() == 9
+            expected_sections = 10 if name == 'terms' else 9
+            assert doc.locator('details a').count() == doc.locator('h2').count() == expected_sections
             doc.locator('details a').nth(2).click()
             assert doc.url.endswith('#section-3')
         doc.locator('header a[hreflang]').click()

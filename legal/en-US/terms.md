@@ -4,6 +4,18 @@ Updated and effective December 22, 2026
 
 Welcome to Haohanyh Harness. We want to give people another way to use AI. Connect a browser to models you trust and work on creative projects, research and development in your own environment. We publish our source code and welcome you to study, improve and share it.
 
+## Our Purpose
+
+**We believe that openness creates more possibilities and choice advances technology.**
+
+Haohanyh Harness comes from our passion for the internet, open source software and artificial intelligence. Through our technical work and continued exploration, we hope to offer the internet a lightweight, open and free AI agent that respects user privacy. We want every user to choose the models they trust, the tools they need and the way they prefer to work.
+
+We have opened the complete project source code to everyone. We hope it can be a starting point for more developers exploring artificial intelligence, and that it can make a small, sincere contribution to the development of AI.
+
+**Offer the internet one more choice, and contribute one more possibility to artificial intelligence.**
+
+This is the purpose behind creating Haohanyh Harness.
+
 **Please pay particular attention to third-party charges, attachment uploads and workspace permissions.** The software and official website are currently free. Model calls can cost money, selecting an attachment can start an upload, and full access lets the agent change files directly. Read this agreement and the [Privacy Policy](./privacy.md) before choosing which features to use.
 
 ## 1. Who provides the service
