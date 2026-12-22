@@ -328,20 +328,36 @@ export const settleReply = (
 export const getReplyText = (reply: AssistantMessage) =>
   reply.blocks.map((block) => (block.type === 'text' ? block.text : '')).join('')
 
+/** 推理可能在生成第一个正文 Token 前耗尽预算，保留截断状态供续写。 */
+export const shouldReportNoContent = (
+  protocol: AssistantMessage['protocol'],
+  reply: AssistantMessage
+) =>
+  protocol !== 'anthropic' &&
+  reply.stopReason !== 'refusal' &&
+  reply.stopReason !== 'max_tokens' &&
+  !getReplyText(reply).trim()
+
 /**
  * 只有正常达到输出上限或被停止的回复可续写，报错回复不能续写。
- * 末条限制由调用方判断，拒绝不能续写。未完成的调用由请求转换过滤。
+ * 末条限制由调用方判断。达到上限时仅允许复用已有结果的工作区调用。
  * 本轮含服务端工具调用或结果（含 READ_LINK 和孤立结果块）的回复不能续写。
  * 服务端模板提示不能作为续写前缀。
  */
 export const canContinueReply = (reply: AssistantMessage): boolean => {
+  const truncated = reply.status === 'done' && reply.stopReason === 'max_tokens'
+  const completed = new Set(
+    reply.blocks.flatMap((block) =>
+      block.type === 'tool_result' && block.status === 'done' ? [block.tool_use_id] : []
+    )
+  )
   if (
     !reply.prefix ||
     reply.stopReason === 'refusal' ||
     reply.stopReason === 'tool_use' ||
     reply.blocks.some(
       (block) =>
-        block.type === 'tool_use' ||
+        (block.type === 'tool_use' && (!truncated || !completed.has(block.id))) ||
         block.type === 'server_tool_use' ||
         block.type === 'web_search_tool_result' ||
         block.type === 'web_fetch_tool_result' ||
@@ -350,9 +366,7 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
   ) {
     return false
   }
-  return (
-    reply.status === 'stopped' || (reply.status === 'done' && reply.stopReason === 'max_tokens')
-  )
+  return reply.status === 'stopped' || truncated
 }
 
 /**

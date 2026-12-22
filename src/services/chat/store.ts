@@ -89,6 +89,7 @@ import {
   getContextRounds,
   getReplyText,
   settleReply,
+  shouldReportNoContent,
   toRequestMessages,
 } from './reply.js'
 import {
@@ -1666,7 +1667,7 @@ const streamReply = async (
           history,
           prepared.question,
           prefix,
-          initial.thinking ?? false,
+          !!initial.thinking && (protocol === 'anthropic' || preserveReasoning),
           prefix?.latestReminder ?? latestReminder,
           (previous) =>
             preserveReasoning &&
@@ -1952,11 +1953,7 @@ const streamReply = async (
             await paint(prompt, source)
           }
         }
-        if (
-          protocol !== 'anthropic' &&
-          reply.stopReason !== 'refusal' &&
-          !getReplyText(reply).trim()
-        ) {
+        if (shouldReportNoContent(protocol, reply)) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorChatNoContent'))
         }
         if (!controller.signal.aborted && getReplyText(reply).trim()) {

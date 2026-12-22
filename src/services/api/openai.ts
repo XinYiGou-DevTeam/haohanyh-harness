@@ -196,6 +196,10 @@ export async function* streamChat(
   try {
     let doneSeen = false
     let stopReason: StopReason = 'end_turn'
+    // 只有网关省略结束原因时，才将仅返回思考的流视作可续写的截断。
+    let hasFinishReason = false
+    let sawText = false
+    let sawReasoning = false
     const emitLines = function* (lines: string[]): Generator<ChatDelta> {
       for (const line of lines) {
         if (!line.startsWith('data:')) {
@@ -205,10 +209,15 @@ export async function* streamChat(
         if (data === '[DONE]') {
           doneSeen = true
           for (const chunk of content.finish()) {
+            sawText ||= !!chunk.text?.trim()
+            sawReasoning ||= !!chunk.reasoning?.trim()
             if (!chunk.reasoning || request.thinkingLevel !== 'none') {yield chunk}
           }
           if (stopReason === 'tool_use' && calls.size) {
             yield { toolCalls: [...calls.values()].sort((a,b) => a.index - b.index) }
+          }
+          if (!hasFinishReason && stopReason === 'end_turn' && !calls.size && sawReasoning && !sawText) {
+            stopReason = 'max_tokens'
           }
           yield { done: true, stopReason }
           return
@@ -225,12 +234,10 @@ export async function* streamChat(
             )
           }
           const choices = Array.isArray(event.choices) ? event.choices : []
-          const delta =
-            choices[0] && typeof choices[0] === 'object' && 'delta' in choices[0]
-              ? (choices[0].delta as Record<string, unknown>)
-              : {}
+          const delta = (choices[0]?.delta ?? {}) as Record<string, unknown>
           // [DONE] 也会跟在截断和拒绝之后，这些回复不能触发后续绘图。
           const finish = choices[0]?.finish_reason
+          hasFinishReason ||= !!finish
           if (delta.refusal || finish === 'content_filter') {
             stopReason = 'refusal'
           } else if (stopReason === 'end_turn' && finish === 'length') {
@@ -287,7 +294,9 @@ export async function* streamChat(
           }
           const tokens = (event.usage as { completion_tokens_details?: { reasoning_tokens?: number } })?.completion_tokens_details?.reasoning_tokens
           if (tokens && tokens > 0 && request.thinkingLevel !== 'none') {yield { reasoningUsed: true }}
-          for (const chunk of content.push(delta ?? {})) {
+          for (const chunk of content.push(delta)) {
+            sawText ||= !!chunk.text?.trim()
+            sawReasoning ||= !!chunk.reasoning?.trim()
             if (chunk.reasoning && request.thinkingLevel === 'none') {continue}
             yield chunk.text ? { ...chunk, citations } : chunk
           }

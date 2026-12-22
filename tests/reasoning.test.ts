@@ -13,7 +13,7 @@ Object.assign(globalThis, {
 const { streamChat, buildChatCompletionBody } = await import('../src/services/api/openai.ts')
 const { alternateBody } = await import('../src/services/api/alternate.ts')
 const { readMessageEvent } = await import('../src/services/api/parseEvent.ts')
-const { applyEvent, toRequestMessages, applyProviderActivity, settleReply } =
+const { applyEvent, toRequestMessages, applyProviderActivity, settleReply, shouldReportNoContent, canContinueReply } =
   await import('../src/services/chat/reply.ts')
 const { ResponseBlocks } = await import('../src/services/chat/responseBlocks.ts')
 const { buildReplyView } = await import('../src/services/chat/view.ts')
@@ -108,6 +108,52 @@ test('Responses summary preserves effort and leaves probes, disabled reasoning a
     summary: 'auto',
   })
   assert.equal(buildChatCompletionBody({ ...request, protocol: 'openai' }).reasoning, undefined)
+})
+
+test('reasoning-only output stopped by the budget remains continuable', () => {
+  const reasoningOnly: AssistantMessage = {
+    ...reply,
+    protocol: 'openai',
+    prefix: true,
+    stopReason: 'max_tokens',
+    blocks: [{ type: 'thinking', thinking: '仍在思考', summary: true }],
+  }
+  assert.equal(shouldReportNoContent('openai', reasoningOnly), false)
+  assert.equal(canContinueReply(reasoningOnly), true)
+  assert.equal(shouldReportNoContent('responses', { ...reasoningOnly, protocol: 'responses' }), false)
+  assert.equal(shouldReportNoContent('openai', { ...reasoningOnly, stopReason: 'end_turn' }), true)
+  assert.equal(shouldReportNoContent('openai', { ...reasoningOnly, stopReason: 'refusal' }), false)
+})
+
+test('Chat infers truncation only for reasoning-only streams with no finish reason', async () => {
+  const model = 'deepseek-v4.1-flash-1214-x'
+  const thought = { reasoning_content: '只完成思考' }
+  assert.equal((await chat(model, [thought])).stop, 'max_tokens')
+  assert.equal((await chat(model, [])).stop, 'end_turn')
+  assert.equal((await chat(model, [thought, { content: '回答' }])).stop, 'end_turn')
+  for (const [finish_reason, expected] of [
+    ['stop', 'end_turn'], ['length', 'max_tokens'], ['content_filter', 'refusal'], ['tool_calls', 'tool_use'],
+  ]) {
+    const result = await stream([
+      { choices: [{ delta: thought, finish_reason: null }] },
+      { choices: [{ delta: null, finish_reason }] },
+      { choices: [], usage: { completion_tokens: 16 } },
+    ], { model, protocol: 'openai' })
+    assert.equal(result.stop, expected, finish_reason)
+  }
+})
+
+test('only settled workspace calls can be reused after reaching the output limit', () => {
+  const call = { type: 'tool_use' as const, id: 'a', name: 'list_dir', input: { path: '.' } }
+  const result = { type: 'tool_result' as const, tool_use_id: 'a', status: 'done' as const, content: '[]' }
+  const partial: AssistantMessage = {
+    ...reply, prefix: true, stopReason: 'max_tokens', blocks: [call, result],
+  }
+  assert.equal(canContinueReply(partial), true)
+  assert.equal(canContinueReply({ ...partial, blocks: [call] }), false)
+  assert.equal(canContinueReply({ ...partial, blocks: [call, { ...result, status: 'stopped' }] }), false)
+  assert.equal(canContinueReply({ ...partial, status: 'stopped' }), false)
+  assert.equal(canContinueReply({ ...partial, stopReason: 'refusal' }), false)
 })
 
 test('model route is scoped and overrides earlier tests without forcing a fallback', () => {
