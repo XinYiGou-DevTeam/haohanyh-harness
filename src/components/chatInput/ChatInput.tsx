@@ -187,11 +187,6 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
 
   return (
     <>
-      {canPickDirectory() ? (
-        <div className={styles.workspaceBar}>
-          <WorkspacePicker sessionId={sessionId} />
-        </div>
-      ) : null}
       <div
       className={clsx(styles.wrapper, sessionId === null ? styles.home : styles.session)}
       onClick={(event) => {
@@ -200,6 +195,11 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
         }
       }}
     >
+      {canPickDirectory() ? (
+        <div className={styles.workspaceBar}>
+          <WorkspacePicker sessionId={sessionId} />
+        </div>
+      ) : null}
       <div className={styles.inputExtras}>
         {mode !== 'chat' ? <ImageParameters /> : null}
         {mode === 'advanced' && sessionId && draft.materialId ? (
