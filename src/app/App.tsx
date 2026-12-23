@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { translate, useTranslate } from '../i18n/index.js'
 import { useSettings } from '../services/settings.js'
 import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
@@ -7,6 +7,7 @@ import {
   initChat,
   retrySaveSessions,
   selectSession,
+  stopReply,
   useChatStore,
 } from '../services/chat/store.js'
 import { SearchPanel } from '../components/search/SearchPanel.js'
@@ -24,12 +25,15 @@ import { Button } from '../components/base/Button.js'
 import { closeMobileSider } from '../components/sider/mobileSiderState.js'
 import { checkWorkspace, restoreWorkspace } from '../services/workspace/store.js'
 import { initImageAssets } from '../services/images/store.js'
+import { usePageOwnership } from '../services/pageOwnership.js'
 import { Sider } from '../components/sider/Sider.js'
 import { SessionActivityProvider } from '../components/sider/SessionActivity.js'
+import { Modal } from '../components/base/Modal.js'
 import styles from './App.module.css'
 
 export const App = () => {
   const t = useTranslate()
+  const currentPage = usePageOwnership()
   const isMobile = useIsMobile()
   const locale = useSettings((state) => state.locale)
   // 移动端侧边栏以独立抽屉管理开合状态
@@ -67,6 +71,15 @@ export const App = () => {
   useEffect(() => {
     document.documentElement.lang = locale
   }, [locale])
+
+  useLayoutEffect(() => {
+    document.getElementById('root')?.toggleAttribute('inert', !currentPage)
+    if (!currentPage) {
+      for (const sessionId of Object.keys(useChatStore.getState().streaming)) {
+        stopReply(sessionId)
+      }
+    }
+  }, [currentPage])
 
   useEffect(() => {
     document.title =
@@ -159,6 +172,15 @@ export const App = () => {
       <SettingsDialog />
       <BrowserKeyDialog />
       <Toast />
+      {!currentPage ? (
+        <Modal
+          title={t('pageOutOfDate')}
+          footer={<Button onClick={() => window.location.reload()}>{t('refreshPage')}</Button>}
+          onClose={() => {}}
+        >
+          <p>{t('pageOutOfDateDescription')}</p>
+        </Modal>
+      ) : null}
     </SessionActivityProvider>
   )
 }

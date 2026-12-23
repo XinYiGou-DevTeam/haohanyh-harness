@@ -42,6 +42,7 @@ tests/*
 !tests/session-summary.test.ts
 !tests/workspace_browser.py
 !tests/permission_confirmation_browser.py
+!tests/page_ownership_browser.py
 
 # Python 缓存与虚拟环境
 __pycache__/

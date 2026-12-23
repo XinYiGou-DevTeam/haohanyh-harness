@@ -30,6 +30,7 @@ import {
 import { create } from 'zustand'
 import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
 import { createId } from '../../utils/id.js'
+import { isPageCurrent } from '../pageOwnership.js'
 import { ApiError, streamMessage } from '../api/client.js'
 import type { CreateMessageRequest, MessageParam, TextCitation } from '../api/types.js'
 import {
@@ -271,6 +272,9 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
   }))
 
 const persist = (sessionId: string) => {
+  if (!isPageCurrent()) {
+    return
+  }
   const session = getSession(sessionId)
   if (session) {
     unsavedSessions.add(sessionId)

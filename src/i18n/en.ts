@@ -23,6 +23,10 @@ export const en = {
   sessionLoadFailed: 'Unable to load this chat. Please try again.',
   sessionSaveFailed:
     'Chats or attachments have not been saved locally. Retry before closing this page.',
+  pageOutOfDate: 'This page is out of date',
+  pageOutOfDateDescription:
+    'A copy of this page was opened in your browser more recently. Refresh this page to continue.',
+  refreshPage: 'Refresh page',
   sessionDeleteFailed: 'Unable to delete this chat. Please try again.',
   settings: 'Settings',
   settingsTranscriptView: 'Work details',
