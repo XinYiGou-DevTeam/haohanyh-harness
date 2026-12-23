@@ -45,8 +45,8 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 32px;
-  margin: 0 8px 5px;
+  min-height: 34px;
+  margin: 4px 8px 10px;
   cursor: default;
 }
 
