@@ -537,6 +537,8 @@ export const zh = {
   uiLocalImageUnavailableImportBackup: '本地图片不可用，请尝试导入图片备份。',
   uiGenerationDetails: '生成信息',
   uiSavedOnThisDevice: '已保存在本机',
+  uiImageWorkspaceSaved: '已保存到工作区 · {path}',
+  uiImageWorkspaceSaveFailed: '未能保存到工作区，请下载图片并检查文件夹写入权限。',
   uiDownloadSoon: '请及时下载',
   uiReferenceImageEdit: '参考图编辑',
   uiRequestId: '请求 ID',

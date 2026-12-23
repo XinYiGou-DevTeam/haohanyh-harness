@@ -598,6 +598,21 @@ export const selectSession = (id: string) => {
 export const getSessionSettings = (id: string | null) =>
   settingsForModels(id === null ? undefined : getSession(id)?.models)
 
+/** 保存到发起本轮的工作区。允许浏览其他会话，改绑或移除后不再写入。 */
+export function getImageWorkspace(sessionId: string) {
+  const id = getSession(sessionId)?.workspaceId
+  if (!id || !useWorkspace.getState().workspaces.some((item) => item.id === id)) {
+    return undefined
+  }
+  return () => {
+    const session = getSession(sessionId) ?? get().sessions.find((item) => item.id === sessionId)
+    if (session?.workspaceId !== id) {
+      return undefined
+    }
+    return useWorkspace.getState().workspaces.find((item) => item.id === id)?.fs
+  }
+}
+
 export function setSessionPermissionMode(id: string | null, permissionMode: PermissionMode) {
   if (get().importingHistory) {
     return
@@ -1522,8 +1537,9 @@ const streamReply = async (
         request.question.materialId
       )
     : undefined
+  const imageWorkspace = advanced || initial.mode === 'image' ? getImageWorkspace(sessionId) : undefined
   const paint = async (prompt: string, source?: ImageAsset) => {
-    const association = { sessionId, messageId: initial.id }
+    const association = { sessionId, messageId: initial.id, workspace: imageWorkspace }
     const cancel = () => {
       if (useImageStore.getState().lastRequest?.association?.messageId === initial.id) {
         stopImageGeneration()

@@ -6,6 +6,7 @@ import { openDB, type DBSchema } from 'idb'
 import { generateImage, resolveImageData } from '../api/openai.js'
 import { normalizeBaseUrl, useSettings, type ImageQuality } from '../settings.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
+import { saveWorkspaceImage, type ImageWorkspace } from './workspace.js'
 
 export type ImageAsset = {
   requestId?: string
@@ -23,6 +24,8 @@ export type ImageAsset = {
   width?: number
   height?: number
   persisted: boolean
+  /** 未选工作区时省略，写入失败时为 null。 */
+  workspacePath?: string | null
 }
 export type ImageTask = {
   id: string
@@ -165,7 +168,8 @@ export const importImageAssets = async (file: File): Promise<number> => {
     ) {
       throw new Error(translateCurrentMessage('uiErrorImageAssetInvalid'))
     }
-    return { ...asset, persisted: false } as ImageAsset
+    // A workspace path from another device or folder does not prove this copy was saved.
+    return { ...asset, workspacePath: undefined, persisted: false } as ImageAsset
   })
   const taskData =
     (parsed as { version: number; tasks?: unknown }).version === 2
@@ -244,7 +248,7 @@ type ImageRequestSnapshot = {
   referenceBlob?: Blob
   mask?: Blob
   config: Omit<ImageGenerationConfig, 'apiKey'>
-  association?: { sessionId: string; messageId: string }
+  association?: ImageTask['association'] & { workspace?: ImageWorkspace }
   idempotencyKey: string
 }
 type ImageState = {
@@ -346,9 +350,11 @@ export const generateAndStoreImages = async (
   referenceBlob?: Blob,
   mask?: Blob,
   config?: ImageGenerationConfig,
-  association?: { sessionId: string; messageId: string },
+  target?: ImageTask['association'] & { workspace?: ImageWorkspace },
   idempotencyKey: string = crypto.randomUUID()
 ) => {
+  // 工作区只在运行时解析，不写进图片任务或备份。
+  const association = target && { sessionId: target.sessionId, messageId: target.messageId }
   const settings = useSettings.getState()
   const selected = config ?? imageConfig(settings)
   const connection = settings.connections.find(
@@ -380,7 +386,7 @@ export const generateAndStoreImages = async (
     referenceBlob,
     mask,
     config: safeConfig,
-    association,
+    association: target,
     idempotencyKey,
   }
   useImageStore.setState({ busy: true, error: null, controller, taskId, lastRequest: snapshot })
@@ -464,6 +470,9 @@ export const generateAndStoreImages = async (
         ...dimensions,
         persisted: false,
       }
+      if (target?.workspace && !controller.signal.aborted) {
+        asset.workspacePath = await saveWorkspaceImage(asset, target.workspace, controller.signal)
+      }
       asset.persisted = resolved.persisted && (await saveImageAsset(asset))
       if (controller.signal.aborted || useImageStore.getState().taskId !== taskId) {
         if (asset.persisted && dbPromise) {
@@ -533,7 +542,11 @@ export const retryLastImage = async () => {
     request.idempotencyKey
   )
 }
-export const retryImageTask = async (id: string, settings = useSettings.getState()) => {
+export const retryImageTask = async (
+  id: string,
+  settings = useSettings.getState(),
+  workspace?: ImageWorkspace
+) => {
   const state = useImageStore.getState()
   const task = state.tasks[id]
   if (!task || task.status === 'running') {
@@ -551,7 +564,7 @@ export const retryImageTask = async (id: string, settings = useSettings.getState
     undefined,
     undefined,
     retryConfig(task.config, imageConfig(settings)),
-    task.association,
+    { ...task.association, workspace },
     task.idempotencyKey
   )
 }

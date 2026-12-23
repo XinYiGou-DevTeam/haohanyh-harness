@@ -546,6 +546,9 @@ export const en = {
   uiLocalImageUnavailableImportBackup: 'This local image is unavailable. Try importing an image backup.',
   uiGenerationDetails: 'Generation details',
   uiSavedOnThisDevice: 'Saved on this device',
+  uiImageWorkspaceSaved: 'Saved to workspace · {path}',
+  uiImageWorkspaceSaveFailed:
+    'Could not save to the workspace. Download the image and check folder permissions.',
   uiDownloadSoon: 'Download soon',
   uiReferenceImageEdit: 'Reference image edit',
   uiRequestId: 'Request ID',

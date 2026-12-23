@@ -16,6 +16,12 @@ export const formatDate = (
   return [pad(date.getFullYear(), 4), pad(date.getMonth() + 1), pad(date.getDate())].join(separator)
 }
 
+/** 文件名采用本地时间，避免 Windows 不支持的冒号。 */
+export const fileTimestamp = (date: Date) => {
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map((n) => pad(n)).join('-')
+  return `${formatDate(date)}_${time}-${pad(date.getMilliseconds(), 3)}`
+}
+
 /** 会话列表的相对时间：刚刚 / N 分钟前 / N 小时前 / N 天前，30 天以上显示日期时间。 */
 export const relativeTime = (
   value: string | number | Date,

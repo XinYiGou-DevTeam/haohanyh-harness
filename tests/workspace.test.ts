@@ -12,6 +12,8 @@ Object.assign(globalThis, {
   sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
 })
 const { relativePath } = await import('../src/services/workspace/fileSystem.js')
+const { fileTimestamp } = await import('../src/utils/format.js')
+const { saveWorkspaceImage } = await import('../src/services/images/workspace.js')
 const { executeTool, permissionFor, tools } = await import('../src/services/tools/registry.js')
 const { runToolRound } = await import('../src/services/tools/loop.js')
 const { settleReply, toRequestMessages } = await import('../src/services/chat/reply.js')
@@ -55,6 +57,19 @@ class MemoryFS implements WorkspaceFileSystem {
     this.entries.set(parent, list)
   }
 }
+class ImageMemoryFS implements WorkspaceFileSystem {
+  blobs = new Map<string, Blob>()
+  async *list() {}
+  async read(path: string[]) {
+    const blob = this.blobs.get(path.join('/'))
+    if (!blob) throw new Error('Missing file ' + path.join('/'))
+    return blob
+  }
+  async write(path: string[], content: string | Blob) {
+    if (typeof content === 'string') throw new Error('Expected image bytes')
+    this.blobs.set(path.join('/'), content)
+  }
+}
 const context = (
   fs: MemoryFS,
   permission: 'ask' | 'full' = 'ask',
@@ -68,6 +83,63 @@ const execute = (
   permission: 'ask' | 'full' = 'ask',
   confirm?: (call: ToolUseBlock) => Promise<boolean>
 ) => executeTool(value, context(fs, permission, new AbortController().signal, confirm))
+
+test('generated image bytes save under a timestamped workspace output path', async () => {
+  const asset = {
+    id: '12345678-aaaa-bbbb-cccc-dddddddddddd',
+    dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
+    mimeType: 'image/png',
+    prompt: 'test image',
+    model: 'image-fixture',
+    parameters: { n: 1, size: 'auto', quality: 'high', outputFormat: 'png' },
+    createdAt: new Date(2026, 11, 23, 13, 9, 7, 42).getTime(),
+    persisted: false,
+  }
+  const fs = new ImageMemoryFS()
+  let current: ImageMemoryFS | undefined = fs
+  const workspace = () => current
+  const signal = new AbortController().signal
+  const saved = await saveWorkspaceImage(asset, workspace, signal)
+  assert.equal(saved, 'out/image/' + fileTimestamp(new Date(asset.createdAt)) + '_' + asset.id + '.png')
+  const blob = await fs.read(saved!.split('/'), signal)
+  assert.deepEqual([...new Uint8Array(await blob.arrayBuffer()).slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10])
+  current = undefined
+  assert.equal(await saveWorkspaceImage(asset, workspace, signal), null)
+  current = { ...fs, write: async () => { throw new Error('Write denied') } }
+  assert.equal(await saveWorkspaceImage(asset, workspace, signal), null)
+  assert.equal(await saveWorkspaceImage({ ...asset, dataUrl: 'https://example.invalid/image.png' }, () => fs, signal), null)
+})
+
+test('image generation saves every returned image to its session workspace', async (t) => {
+  const { useSettings } = await import('../src/services/settings.js')
+  const { generateAndStoreImages, useImageStore } = await import('../src/services/images/store.js')
+  const originalFetch = globalThis.fetch
+  const originalSettings = useSettings.getState()
+  const originalImages = useImageStore.getState()
+  t.after(() => {
+    globalThis.fetch = originalFetch
+    useSettings.setState(originalSettings, true)
+    useImageStore.setState(originalImages, true)
+  })
+  const fs = new ImageMemoryFS()
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'
+  useSettings.setState((state) => ({ ...state, customProxy: false, deploymentProxy: false }))
+  globalThis.fetch = async (input, init) => String(input).startsWith('data:')
+    ? originalFetch(input, init)
+    : Response.json({ data: [{ b64_json: png }, { b64_json: png }] })
+  const assets = await generateAndStoreImages('two test pictures', undefined, undefined, undefined, {
+    baseUrl: 'https://images.example.test/v1', apiKey: 'fixture', model: 'image-fixture',
+    n: 2, size: 'auto', quality: 'high', outputFormat: 'png',
+  }, { sessionId: 'session-fixture', messageId: 'message-fixture', workspace: () => fs })
+  assert.equal(assets.length, 2)
+  const paths = assets.map((item) => item.workspacePath)
+  assert.ok(paths.every((path) => path?.startsWith('out/image/') && path.endsWith('.png')))
+  assert.notEqual(paths[0], paths[1])
+  for (const path of paths) {
+    const blob = await fs.read(path!.split('/'), new AbortController().signal)
+    assert.equal(Buffer.from(await blob.arrayBuffer()).toString('base64'), png)
+  }
+})
 
 test('relative workspace paths reject absolute, traversal, empty and platform-specific separators', () => {
   assert.deepEqual(relativePath('src/app.ts'), ['src', 'app.ts'])

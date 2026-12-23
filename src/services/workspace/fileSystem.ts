@@ -6,7 +6,7 @@ export type Entry = { name: string; type: 'directory' | 'file'; size: number | n
 export interface WorkspaceFileSystem {
   list(path: string[], signal: AbortSignal): AsyncIterable<Entry>
   read(path: string[], signal: AbortSignal): Promise<Blob>
-  write(path: string[], content: string, signal: AbortSignal): Promise<void>
+  write(path: string[], content: string | Blob, signal: AbortSignal): Promise<void>
   isText?(path: string[], signal: AbortSignal): Promise<boolean>
 }
 

@@ -7,7 +7,7 @@ import {
   type ImageAsset,
 } from '../../services/images/store.js'
 import type { AppMode } from '../../services/settings.js'
-import { getSessionSettings } from '../../services/chat/store.js'
+import { getImageWorkspace, getSessionSettings } from '../../services/chat/store.js'
 import {
   addDraftFiles,
   getDraft,
@@ -74,9 +74,11 @@ export const ImageWorkspace = ({
                   disabled={busy}
                   onClick={() => {
                     setError('')
-                    void retryImageTask(messageId, getSessionSettings(sessionId)).catch((reason) =>
-                      setError(reason.message)
-                    )
+                    void retryImageTask(
+                      messageId,
+                      getSessionSettings(sessionId),
+                      getImageWorkspace(sessionId)
+                    ).catch((reason) => setError(reason.message))
                   }}
                 >
                   {t('uiRetryThisTurn')}
@@ -102,6 +104,9 @@ export const ImageWorkspace = ({
               {asset.parameters.quality} · {asset.parameters.outputFormat.toUpperCase()} · {i + 1}/
               {images.length}
             </div>
+            {asset.workspacePath === null ? (
+              <small role="status">{t('uiImageWorkspaceSaveFailed')}</small>
+            ) : null}
             <details>
               <summary>{t('uiGenerationDetails')}</summary>
               <p>{asset.prompt}</p>
@@ -110,6 +115,9 @@ export const ImageWorkspace = ({
                 {asset.persisted ? t('uiSavedOnThisDevice') : t('uiDownloadSoon')}
                 {asset.sourceId ? ' · ' + t('uiReferenceImageEdit') : ''}
               </small>
+              {asset.workspacePath ? (
+                <small>{t('uiImageWorkspaceSaved', { path: asset.workspacePath })}</small>
+              ) : null}
               {asset.requestId ? <small>{t('uiRequestId')} · {asset.requestId}</small> : null}
             </details>
             <div className={styles.actions}>
