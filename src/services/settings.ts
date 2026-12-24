@@ -52,6 +52,8 @@ export type ModelCheck = {
 export const IMAGE_QUALITIES = ['none', 'low', 'medium', 'high', 'max'] as const
 export type ImageQuality = (typeof IMAGE_QUALITIES)[number]
 export type ImageFormat = 'png' | 'jpeg' | 'webp'
+export type ImageWorkspaceSaveMode = 'disabled' | 'download' | 'silent'
+export type ImagePromptSaveMode = 'disabled' | 'silent'
 
 /** 主题偏好；默认跟随系统 */
 export type ThemePreference = 'light' | 'dark' | 'system'
@@ -141,6 +143,8 @@ export type Settings = {
   chatMemory: 'auto' | 'local'
   collapseTiming: CollapseTiming
   foldedReplies: FoldedReplies
+  imageWorkspaceSaveMode: ImageWorkspaceSaveMode
+  imagePromptSaveMode: ImagePromptSaveMode
   location: UserLocation | null
   thinking: boolean
   thinkingLevel: ThinkingLevel
@@ -220,6 +224,8 @@ const KEYS = {
   chatMemory: storageKey('chat-memory'),
   collapseTiming: storageKey('collapse-timing'),
   foldedReplies: storageKey('folded-replies'),
+  imageWorkspaceSaveMode: storageKey('image-workspace-save-mode'),
+  imagePromptSaveMode: storageKey('image-prompt-save-mode'),
   thinking: storageKey('thinking'),
   thinkingLevel: storageKey('thinking-level'),
   thinkingBudget: storageKey('thinking-budget'),
@@ -368,6 +374,12 @@ export const useSettings = create<Settings>(() => ({
   chatMemory: read(KEYS.chatMemory) === 'local' ? 'local' : 'auto',
   collapseTiming: COLLAPSE_TIMINGS.find((value) => value === read(KEYS.collapseTiming)) ?? 'completion',
   foldedReplies: FOLDED_REPLIES.find((value) => value === read(KEYS.foldedReplies)) ?? 'all',
+  imageWorkspaceSaveMode: (['disabled', 'download', 'silent'] as const).find(
+    (value) => value === read(KEYS.imageWorkspaceSaveMode)
+  ) ?? 'silent',
+  imagePromptSaveMode: (['disabled', 'silent'] as const).find(
+    (value) => value === read(KEYS.imagePromptSaveMode)
+  ) ?? 'disabled',
   thinkingLevel: 'auto',
   thinkingBudget: clampInt(read(KEYS.thinkingBudget), 256, 32768, 4096),
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
@@ -641,6 +653,16 @@ export const setCollapseTiming = (collapseTiming: CollapseTiming) => {
 export const setFoldedReplies = (foldedReplies: FoldedReplies) => {
   write(KEYS.foldedReplies, foldedReplies)
   useSettings.setState({ foldedReplies })
+}
+
+export const setImageWorkspaceSaveMode = (imageWorkspaceSaveMode: ImageWorkspaceSaveMode) => {
+  write(KEYS.imageWorkspaceSaveMode, imageWorkspaceSaveMode)
+  useSettings.setState({ imageWorkspaceSaveMode })
+}
+
+export const setImagePromptSaveMode = (imagePromptSaveMode: ImagePromptSaveMode) => {
+  write(KEYS.imagePromptSaveMode, imagePromptSaveMode)
+  useSettings.setState({ imagePromptSaveMode })
 }
 
 export const setChatFontSize = (value: number) => {

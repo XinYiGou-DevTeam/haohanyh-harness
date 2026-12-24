@@ -53,6 +53,8 @@ import {
   setTranscriptView,
   setCollapseTiming,
   setFoldedReplies,
+  setImagePromptSaveMode,
+  setImageWorkspaceSaveMode,
   setVaultPolicy,
   useSettings,
   type ThemePreference,
@@ -156,6 +158,7 @@ const SettingsContent = ({
               <ChatFontSizeSetting />
               <ChatMemorySetting />
               <WorkDetailsSettings />
+              <ImageSaveSettings />
               <LocationSetting />
             </>
           ) : section === 'models' ? (
@@ -803,6 +806,49 @@ const WorkDetailsSettings = () => {
           }
         />
       ) : null}
+    </>
+  )
+}
+
+const ImageSaveSettings = () => {
+  const t = useTranslate()
+  const imageSaveMode = useSettings((state) => state.imageWorkspaceSaveMode)
+  const promptSaveMode = useSettings((state) => state.imagePromptSaveMode)
+  return (
+    <>
+      <SettingCell
+        label={t('settingsImageWorkspaceSave')}
+        description={t('settingsImageWorkspaceSaveDescription')}
+        status={null}
+        action={
+          <Select
+            ariaLabel={t('settingsImageWorkspaceSave')}
+            value={imageSaveMode}
+            options={[
+              { value: 'disabled', label: t('settingsImageSaveDisabled') },
+              { value: 'download', label: t('settingsImageSaveDownload') },
+              { value: 'silent', label: t('settingsImageSaveSilent') },
+            ]}
+            onChange={setImageWorkspaceSaveMode}
+          />
+        }
+      />
+      <SettingCell
+        label={t('settingsImagePromptSave')}
+        description={t('settingsImagePromptSaveDescription')}
+        status={null}
+        action={
+          <Select
+            ariaLabel={t('settingsImagePromptSave')}
+            value={promptSaveMode}
+            options={[
+              { value: 'disabled', label: t('settingsImageSaveDisabled') },
+              { value: 'silent', label: t('settingsImageSaveSilent') },
+            ]}
+            onChange={setImagePromptSaveMode}
+          />
+        }
+      />
     </>
   )
 }

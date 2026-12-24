@@ -6,7 +6,7 @@ import { openDB, type DBSchema } from 'idb'
 import { generateImage, resolveImageData } from '../api/openai.js'
 import { normalizeBaseUrl, useSettings, type ImageQuality } from '../settings.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
-import { saveWorkspaceImage, type ImageWorkspace } from './workspace.js'
+import { downloadGeneratedImage, saveWorkspaceImage, type ImageWorkspace } from './workspace.js'
 
 export type ImageAsset = {
   requestId?: string
@@ -471,7 +471,18 @@ export const generateAndStoreImages = async (
         persisted: false,
       }
       if (target?.workspace && !controller.signal.aborted) {
-        asset.workspacePath = await saveWorkspaceImage(asset, target.workspace, controller.signal)
+        const imageSaveMode = useSettings.getState().imageWorkspaceSaveMode
+        const savePrompt = useSettings.getState().imagePromptSaveMode === 'silent'
+        if (imageSaveMode === 'silent') {
+          asset.workspacePath = await saveWorkspaceImage(
+            asset,
+            target.workspace,
+            controller.signal,
+            savePrompt
+          )
+        } else if (imageSaveMode === 'download') {
+          await downloadGeneratedImage(asset, savePrompt, controller.signal)
+        }
       }
       asset.persisted = resolved.persisted && (await saveImageAsset(asset))
       if (controller.signal.aborted || useImageStore.getState().taskId !== taskId) {

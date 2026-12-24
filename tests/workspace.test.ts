@@ -58,15 +58,14 @@ class MemoryFS implements WorkspaceFileSystem {
   }
 }
 class ImageMemoryFS implements WorkspaceFileSystem {
-  blobs = new Map<string, Blob>()
+  blobs = new Map<string, Blob | string>()
   async *list() {}
   async read(path: string[]) {
     const blob = this.blobs.get(path.join('/'))
     if (!blob) throw new Error('Missing file ' + path.join('/'))
-    return blob
+    return typeof blob === 'string' ? new Blob([blob], { type: 'text/plain' }) : blob
   }
   async write(path: string[], content: string | Blob) {
-    if (typeof content === 'string') throw new Error('Expected image bytes')
     this.blobs.set(path.join('/'), content)
   }
 }
@@ -110,6 +109,23 @@ test('generated image bytes save under a timestamped workspace output path', asy
   assert.equal(await saveWorkspaceImage({ ...asset, dataUrl: 'https://example.invalid/image.png' }, () => fs, signal), null)
 })
 
+test('workspace image saving can include a same-basename prompt text file', async () => {
+  const asset = {
+    id: '12345678-aaaa-bbbb-cccc-dddddddddddd',
+    dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
+    mimeType: 'image/png',
+    prompt: 'a quiet harbor at dawn',
+    model: 'image-fixture',
+    parameters: { n: 1, size: 'auto', quality: 'high', outputFormat: 'png' },
+    createdAt: new Date(2026, 11, 23, 13, 9, 7, 42).getTime(),
+    persisted: false,
+  }
+  const fs = new ImageMemoryFS()
+  const path = await saveWorkspaceImage(asset, () => fs, new AbortController().signal, true)
+  assert.ok(path?.endsWith('.png'))
+  assert.equal(fs.blobs.get(path!.replace(/\.png$/, '.txt')), asset.prompt)
+})
+
 test('image generation saves every returned image to its session workspace', async (t) => {
   const { useSettings } = await import('../src/services/settings.js')
   const { generateAndStoreImages, useImageStore } = await import('../src/services/images/store.js')
@@ -123,7 +139,13 @@ test('image generation saves every returned image to its session workspace', asy
   })
   const fs = new ImageMemoryFS()
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'
-  useSettings.setState((state) => ({ ...state, customProxy: false, deploymentProxy: false }))
+  useSettings.setState((state) => ({
+    ...state,
+    customProxy: false,
+    deploymentProxy: false,
+    imageWorkspaceSaveMode: 'silent',
+    imagePromptSaveMode: 'silent',
+  }))
   globalThis.fetch = async (input, init) => String(input).startsWith('data:')
     ? originalFetch(input, init)
     : Response.json({ data: [{ b64_json: png }, { b64_json: png }] })
@@ -138,7 +160,19 @@ test('image generation saves every returned image to its session workspace', asy
   for (const path of paths) {
     const blob = await fs.read(path!.split('/'), new AbortController().signal)
     assert.equal(Buffer.from(await blob.arrayBuffer()).toString('base64'), png)
+    const promptFile = await fs.read(
+      path!.replace(/\.png$/, '.txt').split('/'),
+      new AbortController().signal
+    )
+    assert.equal(await promptFile.text(), 'two test pictures')
   }
+  const savedFileCount = fs.blobs.size
+  useSettings.setState((state) => ({ ...state, imageWorkspaceSaveMode: 'disabled' }))
+  await generateAndStoreImages('do not save this picture', undefined, undefined, undefined, {
+    baseUrl: 'https://images.example.test/v1', apiKey: 'fixture', model: 'image-fixture',
+    n: 1, size: 'auto', quality: 'high', outputFormat: 'png',
+  }, { sessionId: 'session-fixture', messageId: 'message-disabled-fixture', workspace: () => fs })
+  assert.equal(fs.blobs.size, savedFileCount)
 })
 
 test('relative workspace paths reject absolute, traversal, empty and platform-specific separators', () => {
