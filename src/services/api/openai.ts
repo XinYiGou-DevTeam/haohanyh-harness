@@ -14,6 +14,7 @@ import { parseListing, type ModelInfo } from '../models/detection.js'
 import { checkedThinking } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
 import { alternateStream } from './alternate.js'
+import { responseMetadata, type ReportMetadata } from './responseMetadata.js'
 import { ChatContent } from './chatContent.js'
 import type { ToolDefinition } from './types.js'
 import type { ChatProtocol } from '../settings.js'
@@ -97,6 +98,7 @@ export async function listModels(
 }
 
 export type ChatRequest = {
+  onMetadata?: ReportMetadata
   revision?: string
   protocol?: ChatProtocol
   model: string
@@ -237,6 +239,10 @@ export async function* streamChat(
             )
           }
           const choices = Array.isArray(event.choices) ? event.choices : []
+          if (request.onMetadata && (event.model || event.usage)) {
+            const usage = event.usage as Record<string, unknown> | undefined
+            request.onMetadata(responseMetadata(event.model, usage?.prompt_tokens, usage?.completion_tokens))
+          }
           const delta = (choices[0]?.delta ?? {}) as Record<string, unknown>
           // [DONE] 也会跟在截断和拒绝之后，这些回复不能触发后续绘图。
           const finish = choices[0]?.finish_reason

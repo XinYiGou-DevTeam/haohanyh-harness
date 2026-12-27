@@ -69,6 +69,7 @@ export const MessageList = ({
   const scrollTopRef = useRef(0)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
   const messages = getVisibleMessages(session)
+  const questionFor = (previous?: Message) => previous?.role === 'user' ? previous.content : ''
   const [previousVersions, setPreviousVersions] = useState(() =>
     buildMessageVersions(session, new Map())
   )
@@ -203,6 +204,7 @@ export const MessageList = ({
               ) : (
                 <div key={message.id}>
                   <AssistantMessage
+                    question={questionFor(messages[index - 1])}
                     sessionId={session.id}
                     message={message}
                     canRetry={matchesSessionMode(mode, message)}

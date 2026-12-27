@@ -5,6 +5,7 @@ import { ResponseContent } from './responseContent.js'
 import { checkedThinking, requestSummary } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
 import { fetchProvider } from './transport.js'
+import { responseMetadata } from './responseMetadata.js'
 
 function parts(content: unknown, gemini: boolean) {
   const items = Array.isArray(content) ? content : [{ type: 'text', text: content }]
@@ -151,6 +152,7 @@ export async function* alternateStream(
       throw new ApiError('stream', translateCurrentMessage('uiErrorModelResponseFailed'))
     }
     if (gemini) {
+      r.onMetadata?.(responseMetadata(e.modelVersion, e.usageMetadata?.promptTokenCount, e.usageMetadata?.candidatesTokenCount))
       const c = e.candidates?.[0]
       if (c?.groundingMetadata?.webSearchQueries?.length) {
         yield { activity: { type: 'provider_activity', name: 'web_search', id: 'gemini-grounding', status: 'done' } }
@@ -184,6 +186,9 @@ export async function* alternateStream(
         return
       }
     } else {
+      if (e.response) {
+        r.onMetadata?.(responseMetadata(e.response.model, e.response.usage?.input_tokens, e.response.usage?.output_tokens))
+      }
       for (const chunk of content.push(e)) {
         if (!showThinking && (chunk.reasoning || chunk.reasoningUsed)) {continue}
         yield chunk

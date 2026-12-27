@@ -16,6 +16,7 @@ import { Markdown } from '../markdown/Markdown.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { CopyButton } from './CopyButton.js'
+import { RuntimeDetails } from './RuntimeDetails.js'
 import { ReplyArea } from './ReplyArea.js'
 import { useReplyView } from './useReplyView.js'
 import { ClarificationPrompt } from './ClarificationPrompt.js'
@@ -30,6 +31,7 @@ import styles from './AssistantMessage.module.css'
 export const AssistantMessage = memo(function AssistantMessage({
   sessionId,
   message,
+  question,
   canRetry,
   isLast,
   streaming,
@@ -39,6 +41,7 @@ export const AssistantMessage = memo(function AssistantMessage({
 }: {
   sessionId: string
   message: AssistantMessageType
+  question: string
   canRetry: boolean
   isLast: boolean
   streaming: boolean
@@ -195,6 +198,9 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         </div>
       ) : null}
+      {!streaming && message.mode !== 'image' && (
+        <RuntimeDetails message={message} question={question} />
+      )}
       {streaming || message.mode === 'image' ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />

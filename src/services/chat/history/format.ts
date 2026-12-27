@@ -1,3 +1,5 @@
+import type { RuntimeSnapshot } from '../../harness/types.js'
+
 /**
  * 历史会话导出产物（deepseek_data-*.zip）的类型定义。
  *
@@ -51,6 +53,7 @@ export type ChatMessageStatus =
 export type ChatMessage = {
   /** 本地图片按原始消息 ID 关联，标准归档没有这两个字段。 */
   local_id?: string
+  local_runtime?: RuntimeSnapshot
   local_mode?: 'image' | 'advanced' | 'chat'
   /** 会话内自增 */
   id: number

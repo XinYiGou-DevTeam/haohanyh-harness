@@ -1,3 +1,4 @@
+import { readRuntime } from '../../harness/types.js'
 import type { ServerToolUseBlock } from '../../api/types.js'
 import { getVisibleMessages, normalizeSession } from '../branches.js'
 import { describeReply } from '../describe.js'
@@ -242,6 +243,7 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
     const tree = {
       id: id(message),
       local_id: message.id,
+      local_runtime: message.role === 'assistant' ? readRuntime(message.runtime) : undefined,
       local_mode: message.role === 'assistant' ? message.mode : undefined,
       parent_id: message.parentId ? (ids.get(message.parentId) ?? null) : null,
     }

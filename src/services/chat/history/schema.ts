@@ -1,3 +1,4 @@
+import { readRuntime } from '../../harness/types.js'
 import { BackupError, fail } from './errors.js'
 import {
   EXPORT_FORMAT_VERSION,
@@ -203,6 +204,7 @@ const message: Read<ChatMessage> = (value) => {
   return {
     id: count(item.id),
     local_id: item.local_id === undefined ? undefined : sessionId(item.local_id),
+    local_runtime: readRuntime(item.local_runtime),
     local_mode:
       item.local_mode === undefined
         ? undefined

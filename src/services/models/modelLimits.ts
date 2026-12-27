@@ -133,6 +133,12 @@ export function modelLimits(
     context: native?.context ?? reference?.context,
     input: native?.input ?? reference?.input,
     output: native?.output ?? reference?.output,
+    // A record may mix curated and directory values. Keep provenance per field.
+    sources: {
+      context: native?.context ? 'official' : 'reference',
+      input: native?.input ? 'official' : 'reference',
+      output: native?.output ? 'official' : 'reference',
+    } as const,
     budget: outputBudgets.get(key),
     reference: !native?.output && !!reference?.output,
   }

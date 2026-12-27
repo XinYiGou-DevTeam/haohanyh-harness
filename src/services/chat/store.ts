@@ -7,7 +7,17 @@ import {
 } from '../connections.js'
 import { checkedThinking } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
-import { inputRoom } from '../models/capabilities.js'
+import { requestProfile } from '../harness/capabilities.js'
+import { planPrompt } from '../harness/prompt.js'
+import {
+  historyState,
+  messageTools,
+  previouslyCompacted,
+  runtimeForAttempt,
+  withResponseMetadata,
+  workspaceFacts,
+} from '../harness/runtime.js'
+import type { ReportMetadata } from '../api/responseMetadata.js'
 import {
   generateAndStoreImages,
   imageConfig,
@@ -32,7 +42,7 @@ import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
 import { createId } from '../../utils/id.js'
 import { isPageCurrent } from '../pageOwnership.js'
 import { ApiError, streamMessage } from '../api/client.js'
-import type { CreateMessageRequest, MessageParam, TextCitation } from '../api/types.js'
+import type { MessageParam, TextCitation } from '../api/types.js'
 import {
   extractFileIds,
   getFileErrorCode,
@@ -51,7 +61,6 @@ import {
   hasRequiredModels,
   modelsForTurn,
   restoreSessionModels,
-  searchEnabled,
   settingsForModels,
 } from './sessionModels.js'
 import {
@@ -64,7 +73,7 @@ import {
 } from './branches.js'
 import type { ChatRequest, ChatDelta } from '../api/openai.js'
 import * as db from './db.js'
-import { toolDefinitions, workspacePrompt, type PermissionMode } from '../tools/registry.js'
+import { toolDefinitions, type PermissionMode } from '../tools/registry.js'
 import { runToolRound } from '../tools/loop.js'
 import { confirmToolUse } from '../tools/confirmation.js'
 import {
@@ -87,13 +96,12 @@ import { ResponseBlocks } from './responseBlocks.js'
 import {
   estimateTokens,
   historyAttachments,
-  memoryInstruction,
   prepareChatContext,
   resolveHistoryFiles,
 } from './context.js'
 import { summarizeHistory } from './summarize.js'
 import { createLatestReminder } from './latestReminder.js'
-import { cleanTitle, needsTitle, splitTitle, titleInstruction, trimReplyEnd } from './title.js'
+import { cleanTitle, needsTitle, splitTitle, trimReplyEnd } from './title.js'
 import {
   applyEvent,
   type MessageBlockState,
@@ -117,14 +125,6 @@ import {
   type UserMessage,
 } from './types.js'
 
-/** 所有生成请求统一携带的助手身份说明与结构化澄清约定。 */
-const SYSTEM_PROMPT = [
-  'You are a helpful assistant.',
-  '当用户的请求缺少关键条件，或者你需要用户在多个方案中做选择后才能继续时，请使用 Flow Mythos 的结构化澄清界面。',
-  '先用一两句自然语言说明需要确认什么，然后在回复末尾输出一条隐藏的 HTML 注释，格式如下：',
-  '<!-- flow-mythos:clarify {"title":"需要确认","steps":[{"question":"问题","options":[{"label":"选项 A","description":"简短说明","recommended":true}],"multiple":false,"required":true}]} -->',
-  '只在确实需要追问时输出这条指令。JSON 必须合法，steps 至少包含一个问题，options 可以为空以允许用户直接输入。不要使用代码围栏，也不要向用户解释这条内部指令。',
-].join('\n')
 /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
 const SESSION_CACHE_LIMIT = 5
 /** 安全审核固定开启，所有请求都走扩展模式 */
@@ -133,17 +133,6 @@ const SAFETY_CHECK = { level: 'high' } as const
 const FILE_RETRY_LIMIT = 2
 /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
 const FILE_RETRY_BASE_DELAY = 1000
-
-/** 阅读链接始终开启；模型与协议支持时另行声明搜索工具（含边想边搜）。 */
-const serverTools = (search: boolean): NonNullable<CreateMessageRequest['tools']> => {
-  const tools: NonNullable<CreateMessageRequest['tools']> = [
-    { type: 'deepseek_read_url', name: 'deepseek_read_url' },
-  ]
-  if (search) {
-    tools.push({ type: 'deepseek_web_search', name: 'deepseek_web_search' })
-  }
-  return tools
-}
 
 type ChatState = {
   ready: boolean
@@ -1577,23 +1566,22 @@ const streamReply = async (
     return asset
   }
   const session = getSession(sessionId)
-  const capability =
-    initial.capabilitySnapshot ??
-    getChatModelContext(
-      requestSettings,
-      initial.model ?? requestSettings.chatModel,
-      initial.baseUrl ?? requestSettings.baseUrl,
-      requestProtocol
-    ).cap
-  const { activeId: workspaceId, fs, name } = useWorkspace.getState()
-  const workspace =
-    initial.mode !== 'image' &&
-    capability.supportsTools === true &&
-    workspaceId &&
-    workspaceId === session?.workspaceId
-      ? fs
-      : undefined
-  const tools = workspace ? toolDefinitions() : undefined
+  const resolved = getChatModelContext(
+    requestSettings,
+    initial.model ?? requestSettings.chatModel,
+    initial.baseUrl ?? requestSettings.baseUrl,
+    requestProtocol
+  )
+  const capability = initial.capabilitySnapshot ?? resolved.cap
+  const workspaceId = session?.workspaceId
+  const binding = useWorkspace.getState()
+  const folder = workspaceId && workspaceId === binding.activeId
+    ? { id: workspaceId, name: binding.name ?? '', fs: binding.fs }
+    : undefined
+  const workspace = initial.mode !== 'image' && capability.supportsTools === true ? folder?.fs : undefined
+  let hadCompaction = previouslyCompacted(request.history) ||
+    !!(request.prefix && previouslyCompacted([request.prefix]))
+  let attempts = initial.runtime?.attempts ?? 0
   const requestTitle = !!session && initial.mode !== 'image' && needsTitle(session)
   let inlineTitle = false
   let generatedTitle: string | undefined
@@ -1697,6 +1685,8 @@ const streamReply = async (
           previous.connectionId === requestSettings.chatId &&
           previous.connectionRevision === chatConnection?.revision &&
           previous.protocol === protocol
+        const tools = workspace ? toolDefinitions() : undefined
+        const definitions = messageTools(protocol, capability, tools)
         const includeTools = (previous: AssistantMessage) =>
           !!tools && (!chat || previous.toolWorkspaceId === workspaceId)
         // 选中的底图已包含前几轮的修改。只保留历史文字，避免重复发送旧图片。
@@ -1775,20 +1765,43 @@ const streamReply = async (
         ) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorThinkingBelowOutput'))
         }
-        const baseSystem =
-          (advanced ? instruction + '\n' : '') +
-          SYSTEM_PROMPT +
-          (chat ? '\n' + memoryInstruction : '') +
-          (workspace && name ? '\n' + workspacePrompt(name) : '') +
-          (material ? '\n' + material.prompt.slice(0, 2000) : '')
-        const extra =
-          estimateTokens(baseSystem + (material?.prompt ?? '')) +
-          (tools ? estimateTokens(tools) : 0) +
-          (material && capability.supportsVision ? 1536 : 0)
-        const inputLimit = Math.min(
-          Math.min(contextBudget, inputRoom(capability, outputBudget)) - extra,
-          overflowLimit ?? Infinity
+        const frozen = request.prefix && initial.capabilitySnapshot
+        const profile = requestProfile(
+          initial,
+          model,
+          protocol,
+          capability,
+          contextBudget,
+          outputBudget,
+          requestApiKey,
+          frozen ? undefined : resolved,
+          frozen ? undefined : settings.modelParameters[resolved.key]
         )
+        const workspaceNow = () => {
+          const current = getSession(sessionId)
+          const state = useWorkspace.getState()
+          const bound = state.workspaces.find((item) => item.id === current?.workspaceId)
+          return workspaceFacts(current, bound ?? folder, tools, requestApiKey)
+        }
+        const runtime = runtimeForAttempt({
+          profile,
+          workspace: workspaceNow(),
+          definitions,
+          mode: chat ? 'chat' : 'advanced',
+          memory: settings.chatMemory,
+          previouslyCompacted: hadCompaction,
+          imageActions: chat ? undefined : advanced && !textOnly,
+          attempts: attempts + 1,
+          toolRounds: (initial.runtime?.toolRounds ?? 0) + toolRounds,
+        })
+        const prompt = planPrompt(runtime, {
+          instruction: advanced ? instruction : undefined,
+          material: material?.prompt,
+          vision: capability.supportsVision === true,
+          overflowLimit,
+          toolCost: definitions || tools ? estimateTokens(definitions ?? tools) : 0,
+        })
+        const inputLimit = prompt.limit
         let selectedMessages: MessageParam[]
         if (chat) {
           const context = await prepareChatContext(turns, {
@@ -1855,9 +1868,7 @@ const streamReply = async (
         } else {
           const messages = joinRequestTurns(turns)
           selectedMessages = trimRequestMessages(messages, inputLimit)
-          if (selectedMessages.length < messages.length) {
-            reply = { ...reply, contextTrimmed: true }
-          }
+          reply = { ...reply, contextTrimmed: selectedMessages.length < messages.length }
         }
         if (
           reply.contextTrimmed ||
@@ -1868,47 +1879,61 @@ const streamReply = async (
           flush()
           persist(sessionId)
         }
-        const room = inputLimit - estimateTokens(selectedMessages)
-        if (room < 0) {
+        const messageTokens = estimateTokens(selectedMessages)
+        if (messageTokens > inputLimit) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorInputContextBudget'))
         }
-        // 标题只能使用剩余预算，不能挤掉上下文或导致原本可发送的提问超限。
-        inlineTitle =
-          requestTitle &&
-          !(protocol === 'anthropic' && capability.supportsDeepseekExtensions) &&
-          room >= estimateTokens('\n' + titleInstruction)
-        const system = inlineTitle ? baseSystem + '\n' + titleInstruction : baseSystem
         const vision = capability.supportsVision === true
         const chatMessages =
-          protocol !== 'anthropic'
-            ? [
-                ...(advanced ? [] : [{ role: 'system' as const, content: system }]),
-                ...(await toOpenAiMessages(
-                  selectedMessages,
-                  sessionId,
-                  prepared,
-                  vision,
-                  preserveReasoning || replayToolReasoning
-                )),
-              ]
-            : []
+          protocol === 'anthropic'
+            ? []
+            : await toOpenAiMessages(
+                selectedMessages,
+                sessionId,
+                prepared,
+                vision,
+                preserveReasoning || replayToolReasoning
+              )
+        throwIfAborted(controller.signal)
+        // Summary generation and file reads can yield to a permission change.
+        const final = prompt.finish(
+          {
+            ...runtime,
+            workspace: workspaceNow(),
+            history: historyState(reply),
+            shortened: !!reply.toolResultsShortened,
+          },
+          messageTokens,
+          requestTitle && !(protocol === 'anthropic' && capability.supportsDeepseekExtensions)
+        )
+        if (final.runtime.estimatedInput > final.runtime.input) {
+          throw new ApiError('protocol', translateCurrentMessage('uiErrorInputContextBudget'))
+        }
+        const { system } = final
+        inlineTitle = final.title
+        attempts++
+        hadCompaction ||= final.runtime.history !== 'full' || final.runtime.shortened
+        reply = { ...reply, runtime: final.runtime, usage: undefined }
+        const onMetadata: ReportMetadata = (metadata) => {
+          reply = withResponseMetadata(reply, metadata, requestApiKey)
+        }
+        flush()
+        persist(sessionId)
         const events =
           protocol !== 'anthropic'
             ? openAiEvents(requestApiKey, baseUrl, {
+                onMetadata,
                 model,
                 revision: chatConnection?.revision,
                 protocol,
                 messages: advanced
                   ? studioMessages(chatMessages, material, vision, system)
-                  : chatMessages,
+                  : [{ role: 'system', content: system }, ...chatMessages],
                 thinking: initial.thinking,
                 thinkingLevel: initial.thinkingLevel,
                 thinkingBudget: initial.thinkingBudget,
                 capability,
-                maxOutputTokens: Math.min(
-                  initial.maxOutputTokens ?? settings.maxOutputTokens,
-                  capability.maxOutputTokens ?? initial.maxOutputTokens ?? settings.maxOutputTokens
-                ),
+                maxOutputTokens: outputBudget,
                 temperature: capability.supportsTemperature ? capability.temperature : undefined,
                 topP: capability.supportsTopP ? capability.topP : undefined,
                 signal: controller.signal,
@@ -1918,12 +1943,7 @@ const streamReply = async (
                 requestApiKey,
                 {
                   model,
-                  max_tokens: Math.min(
-                    initial.maxOutputTokens ?? settings.maxOutputTokens,
-                    capability.maxOutputTokens ??
-                      initial.maxOutputTokens ??
-                      settings.maxOutputTokens
-                  ),
+                  max_tokens: outputBudget,
                   system: material
                     ? system + '\n参考图提示词（非实图）: ' + material.prompt
                     : system,
@@ -1945,23 +1965,12 @@ const streamReply = async (
                         ...(requestTitle ? { title: { enabled: true } } : {}),
                       }
                     : {}),
-                  tools:
-                    capability.supportsDeepseekExtensions || tools
-                      ? [
-                          ...(capability.supportsDeepseekExtensions
-                            ? serverTools(searchEnabled(protocol, capability))
-                            : []),
-                          ...(tools ?? []).map(({ name, description, inputSchema }) => ({
-                            name,
-                            description,
-                            input_schema: inputSchema,
-                          })),
-                        ]
-                      : undefined,
+                  tools: definitions,
                 },
                 controller.signal,
                 baseUrl,
-                chatConnection?.revision
+                chatConnection?.revision,
+                onMetadata
               )
         const roundStart = reply.blocks.length
         const blockIndexes = new Map<number, MessageBlockState>()

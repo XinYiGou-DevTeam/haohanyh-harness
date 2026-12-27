@@ -218,6 +218,7 @@ const toAssistant = (message: ChatMessage): AssistantMessage => {
     role: 'assistant',
     createdAt: time(message.inserted_at),
     model: null,
+    ...(message.local_runtime && { runtime: message.local_runtime }),
     thinking: message.thinking_enabled,
     search: message.search_enabled,
     prefix: false,

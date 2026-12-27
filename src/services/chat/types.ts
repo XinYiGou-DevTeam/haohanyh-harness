@@ -120,6 +120,8 @@ export type AssistantMessage = MessageBranch & {
   summarizing?: boolean
   toolResultsShortened?: boolean
   capabilitySnapshot?: import('../settings.js').ModelCapabilityOverride
+  /** Disclosure facts retained across continuations. Never select a route or replay as content. */
+  runtime?: import('../harness/types.js').RuntimeSnapshot
   /** 请求时是否声明 deepseek_web_search，由协议与模型能力决定；未声明时仍声明 deepseek_read_url */
   search?: boolean
   /** 本轮请求的系统信息快照；各回答版本独立保存，续写沿用。历史消息中缺省的快照保持为空。 */

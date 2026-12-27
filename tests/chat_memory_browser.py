@@ -112,6 +112,12 @@ def check(browser, scenario):
           db.close()
         }''', [TITLE, model, 24 if files else 5 if scenario in ('overflow', 'repeat', 'started') else 12, LEDGER, files])
         reopen()
+        if scenario == 'overflow':
+            legacy = page.locator('summary').filter(has_text='本次调用信息').first
+            legacy.click()
+            expect(legacy.locator('..')).to_contain_text('此回复没有完整的调用快照')
+            expect(legacy.locator('..')).to_contain_text('未知')
+            legacy.click()
         send('继续，预算是多少？')
         if scenario == 'stop':
             expect(page.get_by_text('正在整理早期对话…', exact=True)).to_be_visible()
@@ -174,6 +180,15 @@ def check(browser, scenario):
             assert SUMMARY not in str(requests[-1]) and '预算改为 5.3 万' in str(requests[-1])
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             assert page.get_by_text('叫我阿澜，记住预算是 3.5 万。', exact=True).count() >= 1
+        assert all('Haohanyh Harness' not in str(job) for job in summaries)
+        for request in requests:
+            prompt = request.get('system', request['messages'][0]['content'])
+            assert prompt.count('Haohanyh Harness') == 1
+            info = json.loads(prompt.split('Runtime Context (')[1].split('\n')[1])
+            assert info['tokens']['estimatedInput'] <= info['tokens']['effectiveInput']
+        if scenario == 'auto':
+            assert info['harness']['history'] == 'excerpt'
+            assert info['harness']['earlierCompaction']
         assert not errors, errors
         print('PASS', scenario, len(summaries), 'summaries,', len(requests), 'answer requests', flush=True)
     except Exception:

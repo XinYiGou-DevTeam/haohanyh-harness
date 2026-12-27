@@ -210,7 +210,7 @@ const editFile: RegisteredTool = {
 export const tools = [listDir, readFile, writeFile, editFile]
 export const toolDefinitions = (): ToolDefinition[] => tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
 export const permissionFor = (mode: PermissionMode, tool: Pick<RegisteredTool,'readOnly'>) => mode === 'full' || tool.readOnly ? 'allow' : 'ask'
-export const workspacePrompt = (name: string) => t('workspacePrompt', { name: JSON.stringify(name) })
+export const workspacePrompt = () => t('workspacePrompt')
 
 export async function executeTool(call: ToolUseBlock, context: ToolContext): Promise<ToolResultPart> {
   const result = (status: ToolResultPart['status'], content: string): ToolResultPart => ({

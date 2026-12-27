@@ -119,14 +119,14 @@ export function resolveModel(
       (m.protocol ?? c.protocol) === (image ? 'images' : protocol)
   )
   const verified = verifiedCheck?.status === 'ok'
-  const cap: Caps = {
+  const detected: Caps = {
     ...suggested,
     ...native,
     ...registeredTools,
     ...listedTools,
     ...gateway,
-    ...normalizeEfforts(manual),
   }
+  const cap: Caps = { ...detected, ...normalizeEfforts(manual) }
   if (verified && !image && manual.supportsStreaming !== false) {
     cap.supportsStreaming = true
   }
@@ -222,8 +222,9 @@ export function resolveModel(
     )
   )
   const availableInput = inputRoom(cap, maxOutputTokens)
+  const automaticInput = defaults.input || 32768
   const contextBudget = Math.min(
-    positive(params.contextBudget) ? params.contextBudget : defaults.input || 32768,
+    positive(params.contextBudget) ? params.contextBudget : automaticInput,
     availableInput
   )
   const thinkingBudget = Math.max(
@@ -251,11 +252,11 @@ export function resolveModel(
               : family.family === 'Compatible'
                 ? 'unknown'
                 : 'recommended'
-  const origin = (field: keyof Caps) => {
+  const origin = (field: keyof Caps, includeOverride = true) => {
     if (gateway[field] === false || native[field] === false) {
       return gateway[field] === false ? 'gateway' : 'official'
     }
-    if (manual[field] !== undefined) {
+    if (includeOverride && manual[field] !== undefined) {
       return 'manual'
     }
     if (field === 'supportsTools' && listedTools.supportsTools === false) {
@@ -285,6 +286,9 @@ export function resolveModel(
   return {
     protocol,
     cap,
+    detected,
+    automaticInput,
+    automaticOutput,
     entry,
     limits,
     availableInput: Number.isFinite(availableInput) ? availableInput : undefined,

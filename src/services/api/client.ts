@@ -1,6 +1,7 @@
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { normalizeBaseUrl, useSettings, type BillingIssue } from '../settings.js'
 import { chatProtocolFor } from '../models/detection.js'
+import { messagesMetadata, type ReportMetadata } from './responseMetadata.js'
 import { resizeUploadImage } from '../../utils/resizeUploadImage.js'
 import { readMessageEvent } from './parseEvent.js'
 import { readServerSentEvents } from './sse.js'
@@ -246,7 +247,8 @@ export async function* streamMessage(
   body: CreateMessageRequest,
   signal: AbortSignal,
   baseUrl?: string,
-  revision?: string
+  revision?: string,
+  onMetadata?: ReportMetadata
 ): AsyncGenerator<MessageStreamEvent> {
   const response = await request(
     baseUrl ? anthropicApiBase(baseUrl) : anthropicBaseUrl(),
@@ -295,6 +297,12 @@ export async function* streamMessage(
     )
     if (!event) {
       continue
+    }
+    if (event.type === 'message_start') {
+      // Some compatible providers omit the cache counters required by the legacy usage parser.
+      onMetadata?.(messagesMetadata((payload as { message: unknown }).message))
+    } else if (event.type === 'message_delta') {
+      onMetadata?.(messagesMetadata(payload))
     }
     yield event
     if (event.type === 'message_stop') {
