@@ -1,6 +1,6 @@
 # Haohanyh Harness User Agreement
 
-Updated and effective December 22, 2026
+Original version effective December 22, 2026. Draft additions dated December 28, 2026 cover plugins and optional sync. Availability depends on the deployment.
 
 Welcome to Haohanyh Harness. We want to give people another way to use AI. Connect a browser to models you trust and work on creative projects, research and development in your own environment. We publish our source code and welcome you to study, improve and share it.
 
@@ -48,6 +48,10 @@ After you authorize a workspace, the agent can list folders, read text and send 
 - **Full access** lets the agent create, overwrite or edit files within the authorized workspace without asking each time. Back up important files or use version control and review the resulting changes.
 
 To end access, stop relevant tasks, remove the workspace and revoke site permissions in your browser as needed. Switching chats does not stop background tasks. Revoking access cannot undo completed writes or recall delivered requests.
+
+**Third-party plugins.** Review the script source, digest, tools, file and network permissions and model costs. Plugins may be written by third parties or AI. Isolation, path filtering and digest checks have limits and cannot guarantee safe code. File contents may leave your device through tool results, network calls or model requests. Ensure you can share them and back up your files. Full access waives write prompts only for authorized file operations in that chat. Page model calls require cost confirmation. Tools can also incur separate charges. You send any proposed draft yourself. Stopping or uninstalling cannot undo operations already submitted.
+
+**List sharing.** Optional sync requires a configured deployment. Protect your sync code because holders can view and modify the list. Retry failed rotations. Revocation can take over 60 seconds to propagate. Stopping unpairs this browser. This implementation retains remote records for 180 days from list creation. New entries from imports or sync require local review and approval. See the [Privacy Policy](./privacy.md).
 
 ## 5. Lawful and safe use
 

@@ -124,7 +124,7 @@ function frame(memory: ChatMemory) {
   )
 }
 
-function shortenResults(messages: MessageParam[], chars: number): MessageParam[] {
+export function shortenResults(messages: MessageParam[], chars: number): MessageParam[] {
   return messages.map((message) => {
     if (message.role !== 'user' || typeof message.content === 'string') {
       return message
@@ -139,13 +139,29 @@ function shortenResults(messages: MessageParam[], chars: number): MessageParam[]
         return {
           ...block,
           content:
-            block.content.slice(0, half) +
+            block.content.slice(0, half).replace(/[\uD800-\uDBFF]$/, '') +
             '\n[… tool output shortened …]\n' +
-            block.content.slice(-half),
+            block.content.slice(-half).replace(/^[\uDC00-\uDFFF]/, ''),
         }
       }),
     }
   })
+}
+
+// Preserve all current pairs when several long results share a small budget.
+export function fitResults(
+  messages: MessageParam[],
+  limit: number,
+  measure = (fitted: MessageParam[]) => estimateTokens(fitted)
+) {
+  let cap = Math.max(128, Math.min(2048, Math.floor(limit / 10)))
+  for (;;) {
+    const fitted = shortenResults(messages, cap)
+    if (measure(fitted) <= limit || cap === 64) {
+      return fitted
+    }
+    cap = Math.max(64, Math.floor(cap / 2))
+  }
 }
 
 // Read only projected blocks. No hidden reasoning, unpaired tools, signatures or file IDs.
@@ -382,7 +398,11 @@ export async function prepareChatContext(
   rounds = rounds.map((round) => ({ ...round, messages: shortenResults(round.messages, cap) }))
   // Keep live tool results intact unless the current turn itself cannot fit.
   if (estimateTokens(assemble([])) > limit) {
-    current = shortenResults(current, cap)
+    current = fitResults(current, limit, (fitted) =>
+      estimateTokens(
+        joinRequestTurns({ rounds: [], current: fitted, latestReminder: turns.latestReminder })
+      )
+    )
   }
   messages = assemble(rounds, cached)
   const cost = estimateTokens(messages)

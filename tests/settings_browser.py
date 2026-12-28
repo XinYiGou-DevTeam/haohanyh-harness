@@ -306,7 +306,8 @@ def check_vault(browser):
         }
         window.verifications = 0
         Object.defineProperty(navigator, 'credentials', {value: {
-            create: async () => ({ rawId: new Uint8Array([1, 2, 3]).buffer }),
+            create: async () => ({ rawId: new Uint8Array([1, 2, 3]).buffer,
+                getClientExtensionResults: () => ({prf:{enabled:true}}) }),
             get: async () => {
                 window.verifications++
                 return { getClientExtensionResults: () => ({
@@ -330,6 +331,8 @@ def check_vault(browser):
     duration = page.get_by_role('button', name='Passkey 解锁时长')
     assert duration.count() == 0
     page.get_by_text('已关闭', exact=True).click()
+    # This authenticator supplies the PRF output only on verification.
+    page.get_by_role('button', name='完成密钥设置').click()
     duration.wait_for()
     assert toggle.is_checked()
     choose(page, 'Passkey 解锁时长', '15 分钟')
@@ -355,8 +358,12 @@ def check_vault(browser):
     data(peer)
     peer.wait_for_timeout(400)
     assert not peer.get_by_text('使用 Passkey 解锁').count()
-    choose(page, '重新解锁 Passkey', '关闭当前页面')
+    # Only the newest tab can change policy. The old tab still observes storage changes.
+    page.get_by_role('button', name='刷新页面').wait_for()
+    assert page.locator('#root').get_attribute('inert') is not None
+    choose(peer, '重新解锁 Passkey', '关闭当前页面')
     peer.get_by_text('关闭当前页面', exact=True).wait_for()
+    page.get_by_text('关闭当前页面', exact=True).wait_for()
     peer.reload()
     peer.get_by_role('button', name='稍后解锁').click()
     data(peer)
@@ -366,16 +373,22 @@ def check_vault(browser):
     choose(peer, '重新解锁 Passkey', '关闭浏览器或关机')
     peer.get_by_text('使用 Passkey 解锁').wait_for(state='hidden')
     assert peer.evaluate('window.verifications') == 0
+    verified = page.evaluate('window.verifications')
+    assert verified == 1
+    page.get_by_role('button', name='刷新页面').click()
+    peer.get_by_role('button', name='刷新页面').wait_for()
+    data(page)
+    assert not page.get_by_role('button', name='稍后解锁').count()
     peer.close()
     page.get_by_role('button', name='导出模型', exact=True).click()
     export = page.get_by_role('dialog', name='导出模型与 API')
     export.get_by_text('以明文导出 API Key', exact=False).wait_for()
-    assert page.evaluate('window.verifications') == 2
+    assert verified + page.evaluate('window.verifications') == 2
     page.clock.fast_forward(5 * 60_000 + 100)
     export.wait_for(state='hidden')
     page.get_by_role('button', name='稍后解锁').click()
     page.get_by_role('button', name='使用 Passkey 解锁').click()
-    assert page.evaluate('window.verifications') == 3
+    assert verified + page.evaluate('window.verifications') == 3
     # Browser-scoped unlock survives reload within the configured duration.
     page.get_by_role('button', name='使用 Passkey 解锁').wait_for(state='hidden')
     page.reload()

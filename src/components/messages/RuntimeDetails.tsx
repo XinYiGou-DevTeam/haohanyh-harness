@@ -77,6 +77,13 @@ const attachments = {
 } as const
 const join = (...parts: (string | number | undefined | false)[]) =>
   parts.filter(Boolean).join(' · ')
+const grantLabels = {
+  read: 'pluginFilesRead',
+  'read-write': 'pluginFilesWrite',
+  network: 'pluginNetwork',
+  model: 'pluginComplete',
+  sendMessage: 'pluginSend',
+} as const
 
 function Facts({
   message,
@@ -282,6 +289,22 @@ function Facts({
             {row('runtimeAttachments', t(attachments[r.attachments]))}
             {row('uiSearch', feature(r.search))}
             {row('runtimeLinks', feature(r.links))}
+            {!!r.plugins?.length &&
+              row(
+                'pluginTools',
+                r.plugins
+                  .map((x) => join(x.name, ...x.grants.map((g) => t(grantLabels[g]))))
+                  .join(', ')
+              )}
+            {!!r.omittedPlugins?.length && row('pluginOmitted', r.omittedPlugins.join(', '))}
+            {!!message.pluginUsage?.calls &&
+              row(
+                'pluginUsage',
+                <>
+                  {message.pluginUsage.calls} ·{' '}
+                  {pair(count(message.pluginUsage.input), count(message.pluginUsage.output))}
+                </>
+              )}
             {!!r.hosted.length && row('runtimeHosted', r.hosted.join(', '))}
             {row('runtimeClarification', t('uiEnabled'))}
             {w.access === 'enabled' && (

@@ -1,3 +1,4 @@
+import { functionTools } from './toolPayload.js'
 import type { ChatRequest, ChatDelta } from './openai.js'
 import { ApiError, billingIssue, contextOverflowDetail } from './client.js'
 import { readServerSentEvents } from './sse.js'
@@ -64,7 +65,7 @@ export function alternateBody(r: ChatRequest) {
     return {
       contents,
       systemInstruction: system.length ? { parts: system } : undefined,
-      ...(r.tools?.length ? { tools: [{ functionDeclarations: r.tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.inputSchema })) }] } : {}),
+      ...(r.tools?.length ? { tools: functionTools('gemini', r.tools) } : {}),
       generationConfig: { maxOutputTokens: r.maxOutputTokens, ...fields },
     }
   }
@@ -90,7 +91,7 @@ export function alternateBody(r: ChatRequest) {
       ]
     }),
     max_output_tokens: r.maxOutputTokens,
-    ...(r.tools?.length ? { tools: r.tools.map((tool) => ({ type: 'function', name: tool.name, description: tool.description, parameters: tool.inputSchema, strict: false })) } : {}),
+    ...(r.tools?.length ? { tools: functionTools('responses', r.tools) } : {}),
     ...(effort || summary ? {
       reasoning: { ...(effort ? { effort } : {}), ...(summary ? { summary: 'auto' } : {}) },
     } : {}),

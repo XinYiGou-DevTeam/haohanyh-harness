@@ -1,6 +1,7 @@
 import { NewChatIcon } from '../base/icons.js'
 import { useTranslate } from '../../i18n/index.js'
 import { newChat } from '../../services/chat/store.js'
+import { closePlugin } from '../plugins/PluginView.js'
 import { IconButton } from '../base/IconButton.js'
 import { OpenSiderButton } from './OpenSiderButton.js'
 import styles from './Sider.module.css'
@@ -17,7 +18,10 @@ export const CollapsedSider = ({ visible }: { visible: boolean }) => {
           tone="primary"
           icon={<NewChatIcon />}
           tooltip={t('newChat')}
-          onClick={newChat}
+          onClick={() => {
+            closePlugin()
+            newChat()
+          }}
         />
       </div>
     </div>

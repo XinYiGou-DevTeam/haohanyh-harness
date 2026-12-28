@@ -1,3 +1,8 @@
+import { initSync } from '../services/plugins/sync.js'
+import { usePlugins } from '../services/plugins/manager.js'
+import { PluginPage, closePlugin } from '../components/plugins/PluginView.js'
+import { PluginPrompt } from '../components/messages/FileToolCard.js'
+import { startPlugins } from '../services/plugins/runtime.js'
 import { useEffect, useLayoutEffect } from 'react'
 import { translate, useTranslate } from '../i18n/index.js'
 import { useSettings } from '../services/settings.js'
@@ -33,6 +38,7 @@ import styles from './App.module.css'
 
 export const App = () => {
   const t = useTranslate()
+  const pluginPage = usePlugins((s) => s.page)
   const currentPage = usePageOwnership()
   const isMobile = useIsMobile()
   const locale = useSettings((state) => state.locale)
@@ -96,11 +102,14 @@ export const App = () => {
   }, [ready, initError])
 
   // 搜索结果面板只属于当前会话
-  useEffect(closeSearchPanel, [activeId])
+  useEffect(closePlugin, [activeId])
+  useEffect(closeSearchPanel, [activeId, pluginPage])
   // 移动端选中会话、切换布局后收起抽屉
   useEffect(closeMobileSider, [activeId, isMobile])
 
   useEffect(() => {
+    startPlugins()
+    initSync()
     void Promise.all([
       initConnections(),
       restoreWorkspace().catch(() => showToast(translate('workspaceStorageError'))),
@@ -129,7 +138,11 @@ export const App = () => {
               </Button>
             </div>
           ) : null}
-          <div className={styles.content}>
+          <div
+            className={styles.content}
+            style={pluginPage ? { visibility: 'hidden' } : undefined}
+            {...(pluginPage && { inert: '' })}
+          >
             {!ready || (activeId !== null && !session) ? (
               <div className={styles.loadingView}>
                 {isMobile ? <MobileHeader /> : null}
@@ -166,11 +179,13 @@ export const App = () => {
               <Welcome />
             )}
           </div>
+          {pluginPage && <PluginPage collapsed={siderCollapsed} />}
         </main>
         <SearchPanel />
       </div>
       <SettingsDialog />
       <BrowserKeyDialog />
+      <PluginPrompt />
       <Toast />
       {!currentPage ? (
         <Modal

@@ -77,7 +77,9 @@ type ActivityStep = {
 
 export type FileStep = { type: 'file'; key: string; call: ToolCallPart; result?: ToolResultPart }
 
+export type PluginStep = Omit<FileStep, 'type'> & { type: 'plugin' }
 export type Step =
+  | PluginStep
   | FileStep
   | SearchStep
   | OpenStep
@@ -207,7 +209,7 @@ const joinTextBlocks = (
 }
 
 export const buildReplyView = (reply: AssistantMessage, streaming: boolean): ReplyView => {
-  const calls = new Map<string, FileStep>()
+  const calls = new Map<string, FileStep | PluginStep>()
   const results = new Map<string, WebSearchToolResultBlock | WebFetchToolResultBlock>()
   for (const block of reply.blocks) {
     if (block.type === 'web_search_tool_result' || block.type === 'web_fetch_tool_result') {
@@ -281,7 +283,12 @@ export const buildReplyView = (reply: AssistantMessage, streaming: boolean): Rep
     }
     if (block.type === 'tool_use') {
       flushPreamble()
-      const step: FileStep = {type: 'file', key: 'file-' + index, call: block}
+      const file = ['read_file', 'write_file', 'edit_file', 'list_dir'].includes(block.name)
+      const step: FileStep | PluginStep = {
+        type: file ? 'file' : 'plugin',
+        key: (file ? 'file-' : 'plugin-') + index,
+        call: block,
+      }
       calls.set(block.id, step)
       steps.push(step)
       return

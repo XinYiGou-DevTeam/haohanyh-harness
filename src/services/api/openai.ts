@@ -1,3 +1,4 @@
+import { functionTools } from './toolPayload.js'
 import {
   IMAGE_QUALITIES,
   normalizeBaseUrl,
@@ -142,14 +143,7 @@ export const buildChatCompletionBody = (request: ChatRequest): Record<string, un
     messages: request.messages,
     stream: true,
     ...checkedThinking(request),
-    ...(request.tools?.length
-      ? {
-          tools: request.tools.map((tool) => ({
-            type: 'function',
-            function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
-          })),
-        }
-      : {}),
+    ...(request.tools?.length ? { tools: functionTools('openai', request.tools) } : {}),
   }
   if (request.maxOutputTokens !== undefined) {
     body[request.capability?.outputTokenField ?? 'max_tokens'] = request.maxOutputTokens

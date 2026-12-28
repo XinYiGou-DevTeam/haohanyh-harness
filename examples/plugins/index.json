@@ -1,0 +1,32 @@
+{
+  "name": "Haohanyh · 待托管示例",
+  "plugins": [
+    {
+      "id": "file-insights",
+      "name": "文件分析图表",
+      "version": "1.0.0",
+      "description": "统计工作区文件类型，显示前五项。星号表示部分统计。",
+      "source": "https://example.com/plugins/file-insights.plugin.js",
+      "author": "Haohanyh",
+      "sha256": "c1bd52a39ba396c9cf783a1812cdfe0d6367a943570c7a4e07d463efdd302fba"
+    },
+    {
+      "id": "line-counter",
+      "name": "代码行数统计",
+      "version": "1.0.0",
+      "description": "统计目录内可读 UTF-8 文本行数。受保护文件不参与统计。",
+      "source": "https://example.com/plugins/line-counter.plugin.js",
+      "author": "Haohanyh",
+      "sha256": "93cdd45e167ca5b4c2df3e157e860a19dece693de3d7ac87235addf1e330d818"
+    },
+    {
+      "id": "plugin-demo",
+      "name": "插件实验室",
+      "version": "1.0.0",
+      "description": "用按钮逐项测试授权能力，或直接计算两数之和。",
+      "source": "https://example.com/plugins/plugin-demo.plugin.js",
+      "author": "Haohanyh",
+      "sha256": "663aee62fb26668c2533c173174abe56ad80da46d460619152f3b9478886f926"
+    }
+  ]
+}

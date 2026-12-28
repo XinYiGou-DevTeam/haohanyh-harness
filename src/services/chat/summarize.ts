@@ -14,9 +14,23 @@ type Route = Pick<ChatRequest, 'model' | 'protocol' | 'revision' | 'capability'>
 
 /** A separate text-only call on the selected route. Never dispatch tools, titles or UI events. */
 export async function summarizeHistory(route: Route, request: SummaryRequest) {
-  const { baseUrl, apiKey, model, protocol, revision, capability, signal } = route
   const { transcript, maxOutputTokens } = request
   const instruction = summaryInstruction(maxOutputTokens)
+  return standaloneText(
+    route,
+    [{ role: 'user', content: transcript }],
+    maxOutputTokens,
+    instruction
+  )
+}
+export async function standaloneText(
+  route: Route,
+  messages: { role: 'user' | 'assistant'; content: string }[],
+  maxOutputTokens: number,
+  instruction?: string,
+  onMetadata?: ChatRequest['onMetadata']
+) {
+  const { baseUrl, apiKey, model, protocol, revision, capability, signal } = route
   throwIfAborted(signal)
   let reply: AssistantMessage = {
     id: '',
@@ -35,14 +49,19 @@ export async function summarizeHistory(route: Route, request: SummaryRequest) {
       apiKey,
       {
         model,
-        system: instruction,
-        messages: [{ role: 'user', content: transcript }],
+        system: instruction ?? '',
+        messages: messages.map((m) =>
+          m.role === 'user'
+            ? { role: 'user', content: m.content }
+            : { role: 'assistant', content: [{ type: 'text', text: m.content }] }
+        ),
         max_tokens: maxOutputTokens,
         ...(capability?.supportsDeepseekExtensions ? { safety_check: { level: 'high' } } : {}),
       },
       signal,
       baseUrl,
-      revision
+      revision,
+      onMetadata
     )
     for await (const event of events) {
       reply = applyEvent(reply, event, Date.now(), indexes)
@@ -56,10 +75,8 @@ export async function summarizeHistory(route: Route, request: SummaryRequest) {
       capability,
       signal,
       maxOutputTokens,
-      messages: [
-        { role: 'system', content: instruction },
-        { role: 'user', content: transcript },
-      ],
+      messages: instruction ? [{ role: 'system', content: instruction }, ...messages] : messages,
+      onMetadata,
       thinkingLevel:
         capability?.thinkingProtocol?.startsWith('deepseek-') && protocol === 'openai'
           ? 'none'

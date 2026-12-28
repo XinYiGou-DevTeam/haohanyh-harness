@@ -65,6 +65,29 @@ Continuous drawing requires an image model that supports editing. It receives th
 
 Generation is billed by actual output count. Stopping the client may leave a billable request running. Retrying a failed task reuses its idempotency key with the original connection. Check provider usage after the 24-hour replay window. Export both the chat ZIP and image JSON before moving origins or clearing storage. Importing a chat ZIP replaces the existing conversations and attachments. Model settings are only partially preserved in chat archives.
 
+## Tools and plugins
+
+Open **Settings → Tools & plugins → Install plugin** and select or drop a single UTF-8 `.js` file, or enter an HTTPS link that allows cross-origin reads. **Browse plugins** accepts an HTTPS index. No official index is configured or published here. The [developer guide and three installable examples](examples/plugins/README.md) are included in this repository. Check the source, version, SHA-256, tools and permissions before approving. A model cannot install a plugin.
+
+- Use **Installed** to configure, disable, check for updates or uninstall. Enabled pages appear in the sidebar. Chat and Advanced text turns offer tools only on routes with confirmed tool support. Pure calculations can work without a folder. File access needs the initiating session's authorized workspace. Full access waives only the confirmation for permitted writes. Draft suggestions require approval and manual sending.
+- Inspection runs registration code in a sandbox without host privileges. Treat third-party code as untrusted. Tool text, network access and model calls can send file contents off the device. Model requests can incur charges. Path filters miss secrets inside ordinary files. Keep secrets out of plugin URLs, configurations and authorized folders. Back up important files first. See the guide for browser isolation limits.
+- Local and hosted sites have separate browser storage. Cached bytes are checked on every launch of a plugin. First use after startup or network recovery checks remote sources. Network failures allow previously verified, unflagged caches. Changed bytes pause execution until reviewed. Reselect a file for a local update. Manual updates preserve the enabled or disabled state. Disabling leaves readable history. Cards with file observations render dynamically only while the original session has access to its original folder. Uninstall removes code and approval, retains configuration and offers to delete private data. Chat ZIPs omit plugin packages, private storage and grants.
+
+### Optional list sync
+
+**Sync & list backup** supports JSON export and previewed import without a service. Only public HTTPS plugin IDs, sources, versions, digests and desired switches are shared. File installs, loopback URLs and links with a query are skipped. New or changed entries need local inspection and approval. Sync is off by default. With a service configured, enable it on one device and enter its code on another to pair. Anyone holding the code can read and change the list. Use **Sync now** to retry. Stopping clears this browser's pairing, queued changes and pending entries from that list. Installed plugins and independent JSON imports stay. A matching import and synced entry share one review row. The import remains available after unpairing. Rotating migrates the list and requires other devices to pair again. Retry a failed migration.
+
+No online KV namespace is bound in this repository. To enable sync, create a dedicated Workers KV namespace in Cloudflare. Add these top-level entries to [wrangler.jsonc](wrangler.jsonc), replacing the comment with the quoted real ID from the dashboard. Set the hosted HTTPS app origin and keep the existing assets, routes and build settings. An unbound Worker returns 503 for sync requests. Local installation and list files remain available.
+
+```jsonc
+"kv_namespaces": [{ "binding": "PLUGIN_SYNC_KV", "id": /* insert the quoted namespace ID here */ }],
+"vars": { "PLUGIN_APP_ORIGIN": "https://chat.567890123.xyz" }
+```
+
+Only the configured app and `http://127.0.0.1:8091` may call `/_hm/plugin-sync/`. The build variable `PLUGIN_SYNC_ORIGIN` is independent of model connections. Local builds default to `https://chat.567890123.xyz`. Hosted builds use their own HTTPS origin. To override it, set a trusted HTTPS origin without a trailing slash or use `off` to disable, then rebuild. Credentials are scoped to the service origin.
+
+Lists and operations expire 180 days after list creation. Cross-region visibility and old-code revocation may take 60 seconds or longer. Stopping or rotating does not immediately erase remote records. Verify the actual binding, CORS preflight, pairing, rate limits, expiration and revocation across regions after deployment. See [verification notes](VERIFICATION.md).
+
 ## Long chat memory
 
 Chat uses the selected branch of the current conversation. Short chats send the original usable turns. When memory is used, expand **Chat memory** above a reply to inspect the summary, partial summary or excerpts included in that request. The browser keeps the original messages. Edits and alternate replies retain their own branches.

@@ -493,6 +493,12 @@
 }
 
 @container (max-width: 560px) {
+  /* Keep both model pickers beside the permission control on narrow desktop layouts. */
+  .functionRow[data-mode='advanced'] .workspaceControls :global(button[aria-haspopup='listbox']) {
+    padding-inline: 2px;
+    gap: 2px;
+    font-size: 12px;
+  }
   .parameters {
     grid-template-columns: 1fr minmax(130px, 1.5fr) 1fr;
   }

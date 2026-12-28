@@ -52,9 +52,9 @@ if (typeof window !== 'undefined') {
   })
 }
 
-const subscribe = (listener: () => void) => {
+export const subscribeOwnership = (listener: () => void) => {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-export const usePageOwnership = () => useSyncExternalStore(subscribe, () => currentPage, () => true)
+export const usePageOwnership = () => useSyncExternalStore(subscribeOwnership, () => currentPage, () => true)

@@ -17,6 +17,11 @@ export const useFileDrop = (onDrop: (files: File[]) => void) => {
     // dragenter / dragleave 会在子元素间反复触发，用计数判断是否真正离开页面
     let depth = 0
     const enter = (event: DragEvent) => {
+      if (document.querySelector('[data-plugin-install]')) {
+        depth = 0
+        setDragging(false)
+        return
+      }
       if (hasFiles(event)) {
         depth++
         setDragging(true)
@@ -40,7 +45,9 @@ export const useFileDrop = (onDrop: (files: File[]) => void) => {
       event.preventDefault()
       depth = 0
       setDragging(false)
-      onDropRef.current(Array.from(event.dataTransfer?.files ?? []))
+      if (!document.querySelector('[data-plugin-install]')) {
+        onDropRef.current(Array.from(event.dataTransfer?.files ?? []))
+      }
     }
     document.addEventListener('dragenter', enter)
     document.addEventListener('dragleave', leave)

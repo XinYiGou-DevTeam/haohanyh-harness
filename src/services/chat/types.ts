@@ -69,8 +69,16 @@ export type TextPart = {
   isTemplate?: boolean
 }
 
-export type ToolCallPart = ToolUseBlock & { partialJson?: string }
-export type ToolResultPart = ToolResultBlock & { status: 'done' | 'rejected' | 'failed' | 'stopped' }
+export type ToolCallPart = ToolUseBlock & { partialJson?: string; pluginName?: string }
+export type ToolResultPart = ToolResultBlock & {
+  /** A side effect was submitted, even if its eventual outcome is unknown. */
+  submitted?: boolean
+  plugin?: import('../plugins/catalog.js').PluginCall
+  observation?: 'pure' | 'workspace'
+  origin?: 'builtin' | 'plugin' | 'undeclared'
+  workspaceId?: string
+  status: 'done' | 'rejected' | 'failed' | 'stopped'
+}
 export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock | ToolCallPart | ToolResultPart
 
 /**
@@ -117,6 +125,7 @@ export type AssistantMessage = MessageBranch & {
   contextMemory?: ChatMemory
   /** 本次工具调用实际使用的目录，切换目录后不再回传旧调用与结果。 */
   toolWorkspaceId?: string
+  pluginUsage?: import('../plugins/catalog.js').PluginUsage
   summarizing?: boolean
   toolResultsShortened?: boolean
   capabilitySnapshot?: import('../settings.js').ModelCapabilityOverride

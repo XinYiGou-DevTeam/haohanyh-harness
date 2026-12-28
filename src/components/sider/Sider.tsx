@@ -1,3 +1,4 @@
+import { PageLinks, closePlugin } from '../plugins/PluginView.js'
 import { BrandMark } from '../base/Brand.js'
 import clsx from 'clsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -169,6 +170,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
         type="button"
         className={styles.newChat}
         onClick={() => {
+          closePlugin()
           newChat()
           closeMobileSider()
         }}
@@ -196,6 +198,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
       ) : null}
       <div className={styles.listWrap}>
         <div className={styles.list} ref={listRef}>
+          <PageLinks />
           {groups.map((group) => {
             const { workspaceId } = group
             const collapsed = collapsedGroups.has(group.key)

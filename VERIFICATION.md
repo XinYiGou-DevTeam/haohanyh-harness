@@ -1,5 +1,61 @@
 # Haohanyh AI 第二阶段验收报告
 
+## 2026-12-28 第二期插件系统验收
+
+本轮基于 `main` 的 `7de610a` 工作树，任务文档的历史基线为 212 项。下面只记录本轮结果。后文旧记录中的真实供应商验证、历史测试数量和预算数据不作为插件上线依据。
+
+### 构建和测试口径
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| `pnpm type` | 通过，退出码 0 |
+| `pnpm lint` | 通过，218 个文件，0 错误、0 警告 |
+| `pnpm test` | 235 项通过，0 失败、0 跳过、0 取消，包含原有用例。使用 Node 测试运行器、模拟流、内存文件系统和 fake-indexeddb |
+| `pnpm build` | 托管静态版成功输出到 `dist`，主包 `main.b0c3e7f8.js`。未部署 |
+| `pnpm start` | 仅使用 [本机生产页](http://127.0.0.1:8091/)。按授权核实并重启项目进程。页面引用的 `static/js/main.42c9572c.js` 返回 200，实际响应字节与 `build/local-8091` 主包的 SHA-256 一致 |
+| `git diff --check` | 退出码 0。Git 提示部分文件在 Windows 下有换行转换。三个 JS 示例以 LF 固定并另行核对原件摘要 |
+| 范围 | `git diff --exit-code -- server src/services/chat/db.ts` 通过。聊天库版本仍为 13。插件独立库为 `haohanyh-harness:plugins` v1。未提交、推送、部署、创建线上资源或发布索引 |
+
+浏览器使用 Python Playwright 驱动 Chrome 的独立上下文。实际点击、键盘、焦点、iframe、IndexedDB、OPFS 文件读写、滚动、下载和文件输入均在 8091 页面完成。目录选择器返回临时 OPFS 句柄。模型、HTTPS 来源和同步流量由脚本拦截。Passkey 用模拟认证器。浏览器时钟用于推进 60 秒和 180 秒的期限。10 秒绘制超时使用实际等待。所有测试仅使用合成内容。
+
+- 直接运行 [plugins_browser.py](tests/plugins_browser.py)、[plugin_lifecycle_browser.py](tests/plugin_lifecycle_browser.py)、[plugin_sync_browser.py](tests/plugin_sync_browser.py)。例如在仓库根目录已有 8091 服务时执行 `python -B tests/plugins_browser.py`。同步脚本用两个隔离上下文，通过标准输入输出调用 Node 子进程中的真实 [Worker](worker.js) 和内存 KV，不另开服务。浏览器测试覆盖 POST，OPTIONS 预检由 Node 路由测试单独验证。
+- 既有回归包括 [harness_browser.py](tests/harness_browser.py)、[workspace_browser.py](tests/workspace_browser.py)、[permission_confirmation_browser.py](tests/permission_confirmation_browser.py)、[chat_memory_browser.py](tests/chat_memory_browser.py)、[work_details_browser.py](tests/work_details_browser.py)、[page_ownership_browser.py](tests/page_ownership_browser.py)、[settings_browser.py](tests/settings_browser.py)。页面所有权脚本在隔离上下文补充空的模拟 profiles 响应。截图输出至临时目录，测试后清理。
+- 另调用 [model_selection_browser.py](tests/model_selection_browser.py) 的 `check_mobile_api_key`、`check` 和 [composer_model_browser.py](tests/composer_model_browser.py) 的 `check`，传入同一 8091 地址。未运行它们自带的临时 HTTP 服务器。共 12 个脚本的上述场景通过。覆盖中文、英文、浅色、深色、跟随系统以及桌面和 320、360、375、390 像素等视口。
+
+### 分阶段证据
+
+| 编号 | 结果 | 验证方式和观察 |
+| --- | --- | --- |
+| A01 | 通过 | 浏览器验证空列表、全停用无闲置实例，未配对不发同步请求。全停用后有目录仅声明原四工具，系统提示无插件段。设置、模型、草稿、分支、搜索、工作过程和权限见上列回归与 [Harness 测试](tests/harness.test.ts)。生图和图片、提示词自动保存由 [workspace.test.ts](tests/workspace.test.ts) 模拟接口及内存文件系统验证 |
+| A02 | 通过 | 浏览器无选择器、无目录仍能打开页面并让 `demo_add` 返回 42，目录工具未声明，文件请求被拒。模拟流验证未知能力、手动关闭、重新启用和进阶文字请求 |
+| A03 | 通过 | 浏览器用仓库原件选择、拖放、直链和索引安装。取消不留已安装项和实例。检查重复注册、非法字段、超限、保留名、同名工具和同 ID 异源 |
+| A04 | 通过 | 浏览器 OPFS 实跑 `count_lines`。长 Unicode 行、无末尾换行、二进制和受保护路径的样例统计为 3 行、跳过 1 项。另一组 552 个条目、两个各 2,001 行的文件统计为 4,002 行。越界和 50 KiB UTF-8 上限见 [插件宿主](tests/plugin-host.test.ts) 和 [工具测试](tests/plugins.test.ts) |
+| A05 | 通过 | [harness.test.ts](tests/harness.test.ts) 走真实聊天 store 和四套适配器，模拟模型流和插件执行器。OpenAI Chat、Responses、Messages、Gemini 均验证声明到最终回答。核对分片、签名、托管搜索、超限重试、续写、重新生成和分支。另见 [协议](tests/protocols.test.ts)、[推理和排序](tests/reasoning.test.ts)。实际沙箱和文件写入由浏览器模拟 Chat 流验证 |
+| A06 | 通过 | 浏览器比对调用信息、系统提示和请求。单元和集成测试验证 64 工具、64 KiB 声明预算、窄窗口下 8 对调用、过长结果与提供商超限重试。混合观察逐对筛选，换目录或撤权后旧观察、摘要缓存和卡片数据不进入新请求，见 [plugins.test.ts](tests/plugins.test.ts) 和 [chat-context.test.ts](tests/chat-context.test.ts) |
+| A07 | 通过 | 浏览器检查嵌套和页面写入的询问、拒绝、允许、完全权限及最终文件内容。两个并行会话绑定不同 OPFS 目录，停止排队调用后仅原目录写入。等待确认时停用、关目录、切换标签所有权和到期均未改文件。只读权限和操作前授权复核另有单测 |
+| A08 | 通过 | 浏览器检查探测无全局 host、不透明来源、CSP、文本展示、卡片禁用六类操作、自身导航后销毁、停用在途请求、迟到响应、渲染与工具计时。错误来源、编号、未知方法、重复结算及过期消息由 [RPC 测试](tests/plugin-host.test.ts) 验证 |
+| A09 | 通过 | 浏览器模拟 HTTPS 和会话模型，验证费用确认、草稿拒绝、追加、原附件保留和手动发送。单测核对精确来源、无凭据、拒绝跳转、大小、锁定与连接修订，单次 5、单回复 12 次模型额度和单列 Token，未嵌入历史或递归工具 |
+| A10 | 通过 | 两张 SVG 卡分别显示 3、4 个文件，滚出销毁、滚入重建。关闭目录、改绑目录及模拟浏览器撤权后仅显示静态结果，重新绑定原目录并恢复授权后两张图表重新绘制。浏览器检查独立页返回、后台回复、折叠侧栏、移动抽屉、焦点、语言、主题、卡片与页面调整尺寸及小屏宽度 |
+| A11 | 通过 | 浏览器验证四种配置在线生效与重载、禁用中止、卸载删除私有数据、同来源重装保留配置、无插件重载后静态历史可读，模拟插件库打开失败后继续聊天。fake-indexeddb 验证插件和目录隔离、覆盖差额和 1 MiB 事务限额 |
+| A12 | 通过 | 浏览器更改隔离测试库的缓存，拒绝运行。模拟源离线使用已核验缓存，检测同版本变更、升级权限、取消保持暂停和重新授权，原地址替换为无效脚本也暂停。已停用的 1.0.0 升级到 1.0.1 后和刷新后均保持停用。切换索引、摘要不符和失败恢复均已验证 |
+| A13 | 通过（模拟） | 双上下文、真实 Worker 路由及内存 KV 验证既有项目、配对、待确认不取脚本、本机拒绝、开关、卸载重装、两端离线修改、重试、换码中断恢复和重新配对。停用操作在另一端确认弹窗打开期间到达，旧确认被拒绝，再次检查后按停用状态安装。解绑后开启空名单不会带入旧名单待确认项。[plugin-sync.test.ts](tests/plugin-sync.test.ts) 另验证乱序、重复、分页、延迟、同代卸载优先及撤销传播前后 |
+| A14 | 通过（模拟） | Node 调用 Worker 路由核对部署来源、预检、错误码、无绑定 503、鉴权、实际 65,536 和 65,537 字节边界、限流、静态资源和 profiles。原有 [worker_proxy.test.ts](tests/worker_proxy.test.ts) 同步通过 |
+| A15 | 通过 | 双上下文 JSON 导出、预览、合并、重复导入和待确认。手动导入和同步的相同文件只显示一条，停止同步恢复独立导入项，已安装插件保留。四协议含插件回复均实际写入并读回 ZIP，保留回答正文，省略本地工具块、授权与卡片数据。旧快照可缺省，导入未触发调用 |
+| A16 | 通过 | 两种构建、上述规定命令、状态检查、[示例索引](examples/plugins/index.json) 与三个 JS 实际字节校验通过。双语 README、[开发指南](examples/plugins/README.md)、[运行时说明](RUNTIME_CONTEXT.md)、双语隐私和协议已核对，两套构建的法律页面均含插件条款 |
+
+### 回归期间修正
+
+- 追加复核在旧本机包实际复现三项遗漏。手动更新曾将已停用插件重新启用，关闭工作区后两个文件卡片 iframe 仍在运行，解除配对后远端待确认记录仍出现在新名单中。已修复并通过 [生命周期浏览器测试](tests/plugin_lifecycle_browser.py) 和 [双端模拟同步](tests/plugin_sync_browser.py) 复验。文件访问使用临时 OPFS，额外用模拟的目录权限查询结果检查失去和恢复授权。独立导入与配对记录隔离另有 fake-indexeddb 回归用例。
+- 原设置脚本的模拟认证器缺少注册扩展结果和完成设置动作，且尝试在已失效的旧页改设置。改用最新页操作，仍检查旧页不可操作、跨页传播和完整验证次数。模型输入栏脚本的中文场景仍断言英文等级，已按现有本地化逐项更新。768 像素进阶布局曾换行，收紧权限按钮间距后原几何断言通过。
+- 进阶模拟连接补充已启用的图片模型，附件样例显式声明视觉能力。处理重复注册、确认焦点、移动端滚动、实例取消及排队停止。快速点击新建 iframe 控件偶发未命中，测试先核对焦点或悬停，再验证实际请求、弹窗关闭和文件内容。最终构建复测通过。
+- 补测执行后遇到 `context_length_exceeded`，重试只裁短已配对文本。续写产生新调用 ID 时，同一问题已提交的同名同参数操作仍只执行一次。
+
+### 部署边界和未验证项
+
+[部署配置](README.zh-CN.md#可选的列表同步)需要专用 `PLUGIN_SYNC_KV` 的真实命名空间 ID。仓库未绑定。`PLUGIN_APP_ORIGIN` 默认允许 `https://chat.567890123.xyz`，另允许 `http://127.0.0.1:8091`。构建期 `PLUGIN_SYNC_ORIGIN` 的本机默认值为上述 HTTPS 服务，托管版默认本身的 HTTPS 来源，可自定义或设为 `off`。官方索引留空，[示例](examples/plugins/)未发布。
+
+KV 名单和操作按创建起 180 天固定到期。可见性和旧码撤销传播可能超过 60 秒。仅验证了模拟延迟与到期设置。尚未验证真实 KV 绑定、跨地区传播、流量下的限流、实际到期、线上 CORS、第三方托管来源、收费模型、实体认证器及真实移动设备。部署后应使用隔离数据复核这些项目。沙箱不能保证拦截所有外联、自身导航或抢占同步死循环。路径过滤不能识别文件内所有秘密。
+
 ## 2026-12-16 本地模型规格表复验
 
 - [模型测试](tests/models.test.ts)逐条检查本地表中的 473 条 OpenRouter 记录和 54 条硅基流动对话记录。模拟连接把输入、输出和窗口降至 1、1、3 后，预算仍与只有 ID 时一致。已核对旧缓存、导入元数据、用户手动值、窗口余量和别名隔离。

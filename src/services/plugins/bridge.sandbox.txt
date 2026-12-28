@@ -1,0 +1,123 @@
+// Opaque iframe only. The parent never evaluates plugin bytes.
+(() => {
+  'use strict'
+  const nonce = document.currentScript.nonce
+  document.currentScript.remove()
+  const channel = new MessageChannel()
+  const port = channel.port1
+  const post = port.postMessage.bind(port)
+  const pending = new Map(), listeners = new Set()
+  let sent = 0, received = 0, registered = 0, plugin, state, descriptor, mode
+  let gesture = 0
+  // Page calls additionally require an explicit confirmation in the parent UI.
+  for(const name of ['click','keydown']){
+    addEventListener(name,event=>{if(event.isTrusted){gesture=performance.now()+1500}},true)
+  }
+  function rpc(method, ...params) {
+    return new Promise((resolve,reject) => {
+      if (mode==='page' && method==='complete') {
+        if (gesture < performance.now()) {throw Error('User action required')}
+        gesture=0
+      }
+      if (pending.size >= 8) { throw Error('RPC limit') }
+      const id = ++sent
+      pending.set(id, {resolve,reject})
+      try { post({id, method, params}) } catch(e) { pending.delete(id); reject(e) }
+    })
+  }
+  function update(data) {
+    state = data
+    document.documentElement.style.colorScheme = data.theme
+    document.documentElement.lang = data.locale
+    for (const fn of listeners) { fn() }
+  }
+  const host = Object.freeze({
+    get config(){return structuredClone(state.config)}, get locale(){return state.locale}, get theme(){return state.theme},
+    onChange(fn){listeners.add(fn);return ()=>listeners.delete(fn)},
+    resize:(...args)=>rpc('resize',...args),
+    listDir:(...args)=>rpc('listDir',...args),readFile:(...args)=>rpc('readFile',...args),
+    writeFile:(...args)=>rpc('writeFile',...args),editFile:(...args)=>rpc('editFile',...args),
+    fetch:(...args)=>rpc('fetch',...args),complete:(...args)=>rpc('complete',...args),
+    sendMessage:(...args)=>rpc('sendMessage',...args),
+    storage:Object.freeze({get:key=>rpc('get',key),set:(key,value)=>rpc('set',key,value)})
+  })
+  const verify = ok=>{if(!ok){throw Error('Invalid plugin')}}
+  function initialize({source,purpose}) {
+    verify(!mode)
+    mode = purpose
+    let registering = true
+    Object.defineProperty(window,'definePlugin',{value:value=>{
+      registered++
+      if(registering && registered===1){plugin=value}
+    }})
+    let failed = false
+    const failedToLoad=event=>{failed=true;event.preventDefault()}
+    window.addEventListener('error',failedToLoad)
+    const script = document.createElement('script')
+    script.nonce = nonce
+    script.textContent = source
+    document.head.append(script)
+    registering = false
+    window.removeEventListener('error',failedToLoad)
+    script.remove()
+    verify(!failed && registered===1 && plugin && Object.getPrototypeOf(plugin)===Object.prototype)
+    const plain=value=>{
+      verify(value && Object.getPrototypeOf(value)===Object.prototype)
+      for(const key of Reflect.ownKeys(value)){
+        const desc=Object.getOwnPropertyDescriptor(value,key)
+        verify(typeof key==='string' && desc.enumerable && 'value' in desc)
+      }
+    }
+    plain(plugin)
+    function json(value,depth=0){
+      verify(depth<=16)
+      if (value===null || typeof value!=='object'){return}
+      if(Array.isArray(value)){
+        verify(Reflect.ownKeys(value).length===value.length+1)
+        for(let i=0;i<value.length;i++){
+          const desc=Object.getOwnPropertyDescriptor(value,i)
+          verify(desc && desc.enumerable && 'value' in desc)
+          json(desc.value,depth+1)
+        }
+      } else {
+        plain(value)
+        for(const child of Object.values(value)){json(child,depth+1)}
+      }
+    }
+    const {tools=[],renderCard,renderPage,...meta}=plugin
+    for(const key of ['renderCard','renderPage']){verify(!(key in plugin)||typeof plugin[key]==='function')}
+    verify(Array.isArray(tools))
+    for(const tool of tools){plain(tool)}
+    descriptor={...meta,renderCard:!!renderCard,renderPage:!!renderPage,tools:tools.map(({run,...tool})=>{
+      verify(typeof run==='function');return tool
+    })}
+    json(descriptor)
+    return descriptor
+  }
+  async function dispatch(method, params){
+    if(method==='initialize'){return initialize(params)}
+    verify(registered===1 && mode!=='probe')
+    if(method==='update'){verify(state); update(params);return null}
+    verify(!state && method===mode)
+    update(params.state)
+    if(mode==='tool'){
+      const idx=descriptor.tools.findIndex(t=>t.name===params.name)
+      return plugin.tools[idx].run(params.input,host)
+    }
+    if(mode==='card'){await plugin.renderCard(params.result,host)}
+    if(mode==='page'){await plugin.renderPage(host)}
+    return null
+  }
+  port.onmessage=async ({data})=>{
+    const {id,method,params,error,result}=data
+    if(!method){
+      const task=pending.get(id)
+      if(task){pending.delete(id);if(error){task.reject(Error(error))}else{task.resolve(result)}}
+      return
+    }
+    if(id!==received+1){return}
+    received=id
+    try {post({id,result:await dispatch(method,params)})} catch {post({id,error:'plugin'})}
+  }
+  parent.postMessage({instance:'INSTANCE_TOKEN'},'*',[channel.port2])
+})()

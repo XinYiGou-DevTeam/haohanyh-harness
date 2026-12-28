@@ -54,6 +54,7 @@ export function legalPages(root: string) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>${labels[page]} · Haohanyh Harness</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="../reader.css">
   <script>
     try {

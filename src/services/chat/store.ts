@@ -73,10 +73,13 @@ import {
 } from './branches.js'
 import type { ChatRequest, ChatDelta } from '../api/openai.js'
 import * as db from './db.js'
+import { functionTools } from '../api/toolPayload.js'
+import { candidates, fitPlugins, replayable, type Binding } from '../plugins/catalog.js'
 import { toolDefinitions, type PermissionMode } from '../tools/registry.js'
-import { runToolRound } from '../tools/loop.js'
+import { runToolRound, submittedActions } from '../tools/loop.js'
 import { confirmToolUse } from '../tools/confirmation.js'
 import {
+  authorized,
   forgetWorkspace,
   registerWorkspace,
   setActiveWorkspace,
@@ -94,6 +97,8 @@ import {
 } from './drafts.js'
 import { ResponseBlocks } from './responseBlocks.js'
 import {
+  fitResults,
+  shortenResults,
   estimateTokens,
   historyAttachments,
   prepareChatContext,
@@ -1608,6 +1613,8 @@ const streamReply = async (
   let generatedTitle: string | undefined
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
+  const usage = { ...(initial.pluginUsage ?? { calls: 0 }) }
+  const repeated = submittedActions(session?.messages ?? [], request.question.id)
   let toolRounds = 0
   let overflowLimit: number | undefined
   let summaryAttempted = false
@@ -1706,10 +1713,25 @@ const streamReply = async (
           previous.connectionId === requestSettings.chatId &&
           previous.connectionRevision === chatConnection?.revision &&
           previous.protocol === protocol
-        const tools = workspace ? toolDefinitions() : undefined
-        const definitions = messageTools(protocol, capability, tools)
+        const verify = async () =>
+          !!workspace &&
+          (await authorized(workspaceId, workspace)) &&
+          getSession(sessionId)?.workspaceId === workspaceId
+        if (workspace && !(await verify())) {
+          controller.abort()
+          throwIfAborted(controller.signal)
+        }
+        const enabled = capability.supportsTools === true
+        const authorizedId = workspace ? workspaceId : undefined
+        const available = candidates(enabled, !!workspace)
         const includeTools = (previous: AssistantMessage) =>
-          !!tools && (!chat || previous.toolWorkspaceId === workspaceId)
+          enabled && previous.blocks.some(
+            (b) => b.type === 'tool_result' && replayable(previous, b, authorizedId, sessionId)
+          )
+        const safeThinking = (previous: AssistantMessage) =>
+          previous.blocks.every(
+            (b) => b.type !== 'tool_result' || (enabled && replayable(previous, b, authorizedId, sessionId))
+          )
         // 选中的底图已包含前几轮的修改。只保留历史文字，避免重复发送旧图片。
         const history =
           editing && protocol !== 'anthropic'
@@ -1736,16 +1758,16 @@ const streamReply = async (
             : history,
           prepared.question,
           prefix,
-          (!!initial.thinking && (protocol === 'anthropic' || preserveReasoning)) ||
-            (replayToolReasoning && !!prefix && includeTools(prefix) &&
-              prefix.blocks.some((b) => b.type === 'tool_use')),
+          (!prefix || safeThinking(prefix)) &&
+            ((!!initial.thinking && (protocol === 'anthropic' || preserveReasoning)) ||
+              (replayToolReasoning && !!prefix && includeTools(prefix) &&
+                prefix.blocks.some((b) => b.type === 'tool_use'))),
           prefix?.latestReminder ?? latestReminder,
-          (previous) =>
-            preserveReasoning && sameRoute(previous) &&
-            (!previous.toolWorkspaceId || includeTools(previous)),
+          (previous) => preserveReasoning && sameRoute(previous) && safeThinking(previous),
           includeTools,
           protocol,
-          sameRoute
+          sameRoute,
+          (previous, result) => replayable(previous, result, authorizedId, sessionId)
         )
         if (!model.trim()) {
           throw new ApiError('protocol', translateCurrentMessage('uiErrorChatModelRequired'))
@@ -1798,30 +1820,45 @@ const streamReply = async (
           frozen ? undefined : resolved,
           frozen ? undefined : settings.modelParameters[resolved.key]
         )
-        const workspaceNow = () => {
-          const current = getSession(sessionId)
-          const state = useWorkspace.getState()
-          const bound = state.workspaces.find((item) => item.id === current?.workspaceId)
-          return workspaceFacts(current, bound ?? folder, tools, requestApiKey)
+        const plan = (selected: Binding[]) => {
+          const tools = workspace || selected.length ? toolDefinitions(!!workspace, selected) : undefined
+          const definitions = messageTools(protocol, capability, tools)
+          const workspaceNow = () => {
+            const current = getSession(sessionId)
+            const state = useWorkspace.getState()
+            const bound = state.workspaces.find((item) => item.id === current?.workspaceId)
+            return workspaceFacts(current, bound ?? folder, tools, requestApiKey)
+          }
+          const runtime = runtimeForAttempt({
+            profile,
+            workspace: workspaceNow(),
+            plugins: selected.map((b) => b.facts),
+            definitions,
+            mode: chat ? 'chat' : 'advanced',
+            memory: settings.chatMemory,
+            previouslyCompacted: hadCompaction,
+            imageActions: chat ? undefined : advanced && !textOnly,
+            attempts: attempts + 1,
+            toolRounds: (initial.runtime?.toolRounds ?? 0) + toolRounds,
+          })
+          const prompt = planPrompt(runtime, {
+            instruction: advanced ? instruction : undefined,
+            material: material?.prompt,
+            vision: capability.supportsVision === true,
+            overflowLimit,
+            toolCost: definitions || tools
+              ? estimateTokens(definitions ?? functionTools(protocol, tools))
+              : 0,
+          })
+          return { prompt, runtime, workspaceNow, tools, definitions }
         }
-        const runtime = runtimeForAttempt({
-          profile,
-          workspace: workspaceNow(),
-          definitions,
-          mode: chat ? 'chat' : 'advanced',
-          memory: settings.chatMemory,
-          previouslyCompacted: hadCompaction,
-          imageActions: chat ? undefined : advanced && !textOnly,
-          attempts: attempts + 1,
-          toolRounds: (initial.runtime?.toolRounds ?? 0) + toolRounds,
-        })
-        const prompt = planPrompt(runtime, {
-          instruction: advanced ? instruction : undefined,
-          material: material?.prompt,
-          vision: capability.supportsVision === true,
-          overflowLimit,
-          toolCost: definitions || tools ? estimateTokens(definitions ?? tools) : 0,
-        })
+        const mandatory = joinRequestTurns({ ...turns, rounds: [] })
+        const required = available.length ? estimateTokens(shortenResults(mandatory, 256)) + 64 : 0
+        const { prompt, runtime, workspaceNow, tools, definitions, bindings, omitted } =
+          fitPlugins(available, required, plan)
+        if (omitted.length) {
+          runtime.omittedPlugins = omitted.slice(0, 256)
+        }
         const inputLimit = prompt.limit
         let selectedMessages: MessageParam[]
         if (chat) {
@@ -1830,7 +1867,7 @@ const streamReply = async (
             signal: controller.signal,
             outputBudget,
             previous: reply.contextMemory,
-            toolWorkspaceId: tools ? workspaceId : undefined,
+            toolWorkspaceId: authorizedId,
             localOnly: settings.chatMemory === 'local',
             summarize: summaryAttempted ? undefined : async (input) => {
               summaryAttempted = true
@@ -1879,8 +1916,8 @@ const streamReply = async (
             contextTrimmed: context.trimmed,
             toolResultsShortened: context.shortened,
           }
-          if (overflowLimit === undefined && turns.rounds.length) {
-            const currentSize = estimateTokens(joinRequestTurns({ ...turns, rounds: [] }))
+          if (overflowLimit === undefined && (turns.rounds.length || toolRounds)) {
+            const currentSize = estimateTokens(shortenResults(mandatory, 128))
             const sentSize = estimateTokens(selectedMessages)
             if (sentSize > currentSize) {
               retryLimit = Math.max(currentSize, Math.floor(sentSize * 0.65))
@@ -1889,6 +1926,10 @@ const streamReply = async (
         } else {
           const messages = joinRequestTurns(turns)
           selectedMessages = trimRequestMessages(messages, inputLimit)
+          if (estimateTokens(selectedMessages) > inputLimit) {
+            selectedMessages = fitResults(selectedMessages, inputLimit)
+            reply = { ...reply, toolResultsShortened: true }
+          }
           reply = { ...reply, contextTrimmed: selectedMessages.length < messages.length }
         }
         if (
@@ -1917,6 +1958,13 @@ const streamReply = async (
               )
         throwIfAborted(controller.signal)
         // Summary generation and file reads can yield to a permission change.
+        if (workspace && !(await verify())) {
+          controller.abort()
+        }
+        throwIfAborted(controller.signal)
+        if (bindings.some((binding) => !binding.current())) {
+          continue
+        }
         const final = prompt.finish(
           {
             ...runtime,
@@ -2040,14 +2088,36 @@ const streamReply = async (
           }
         }
         throwIfAborted(controller.signal)
-        if (workspace && reply.stopReason === 'tool_use') {
-          reply = { ...visibleReply(false), toolWorkspaceId: workspaceId }
+        if (tools && reply.stopReason === 'tool_use') {
+          reply = { ...visibleReply(false), toolWorkspaceId: authorizedId }
           flush()
           const outcome = await runToolRound(
             reply,
             roundStart,
             {
               fs: workspace,
+              declared: tools,
+              bindings,
+              verify,
+              repeated,
+              scope: {
+                sessionId,
+                messageId: initial.id,
+                workspaceId: authorizedId,
+                usage,
+                route: {
+                  connectionId: requestSettings.chatId,
+                  revision: chatConnection?.revision,
+                  model,
+                  protocol,
+                  baseUrl,
+                },
+                publishUsage() {
+                  reply = { ...reply, pluginUsage: { ...usage } }
+                  flush()
+                  persist(sessionId)
+                },
+              },
               signal: controller.signal,
               get permission() {
                 return getSession(sessionId)?.permissionMode ?? 'ask'
@@ -2055,7 +2125,7 @@ const streamReply = async (
               confirm: (call) => confirmToolUse(initial.id, call, controller.signal),
             },
             (next) => {
-              reply = next
+              reply = usage.calls ? { ...next, pluginUsage: { ...usage } } : next
               flush()
               persist(sessionId)
             }

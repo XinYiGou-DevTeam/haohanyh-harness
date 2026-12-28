@@ -487,7 +487,8 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
 /** 每轮以连续的结果块为界。仅回传本轮能配对的调用，过滤停止时的残缺参数和孤立结果。 */
 function appendToolBlocks(
   output: MessageParam[], reply: AssistantMessage, prefix: boolean, thinking: boolean,
-  includeTools: boolean, gemini: boolean
+  includeTools: boolean, gemini: boolean,
+  allowed?: (reply: AssistantMessage, result: ToolResultPart) => boolean
 ) {
   const blocks = includeTools ? reply.blocks : reply.blocks.filter((block) => block.type !== 'tool_use' && block.type !== 'tool_result')
   let index = 0
@@ -510,7 +511,7 @@ function appendToolBlocks(
         return true
       }
       const result = results.get(block.id)
-      if (!result) {
+      if (!result || (allowed && !allowed(reply, result))) {
         return false
       }
       results.delete(block.id)
@@ -539,7 +540,8 @@ export const buildRequestTurns = (
   preserveReasoning?: (reply: AssistantMessage) => boolean,
   includeTools: boolean | ((reply: AssistantMessage) => boolean) = true,
   protocol?: AssistantMessage['protocol'],
-  sameRoute: (reply: AssistantMessage) => boolean = () => true
+  sameRoute: (reply: AssistantMessage) => boolean = () => true,
+  allowed?: (reply: AssistantMessage, result: ToolResultPart) => boolean
 ) => {
   const canReplay = (reply: AssistantMessage) =>
     typeof includeTools === 'function' ? includeTools(reply) : includeTools
@@ -557,7 +559,8 @@ export const buildRequestTurns = (
       preserve,
       preserve,
       canReplay(reply),
-      protocol === 'gemini' && sameRoute(reply)
+      protocol === 'gemini' && sameRoute(reply),
+      allowed
     )
     if (messages.length > 1) {
       rounds.push({ user, reply, messages })
@@ -565,7 +568,7 @@ export const buildRequestTurns = (
   }
   const current: MessageParam[] = [toUserParam(question)]
   if (prefix?.prefix) {
-    appendToolBlocks(current, prefix, true, thinking, canReplay(prefix), protocol === 'gemini')
+    appendToolBlocks(current, prefix, true, thinking, canReplay(prefix), protocol === 'gemini', allowed)
   }
   return { rounds, current, latestReminder }
 }

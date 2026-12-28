@@ -1,3 +1,5 @@
+import { pluginSync } from './plugin-sync-worker.js'
+
 const API_KEY_HEADERS = ['authorization', 'x-api-key', 'x-goog-api-key']
 const ALLOWED_POSTS = new Set([
   '/chat/completions', '/responses', '/messages', '/images/generations', '/images/edits', '/files',
@@ -133,6 +135,7 @@ async function proxyDeploymentProvider(request, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
+    if (url.pathname.startsWith('/_hm/plugin-sync/')) {return pluginSync(request, env, url)}
     if (url.protocol === 'http:') {
       url.protocol = 'https:'
       return Response.redirect(url.href, 308)

@@ -566,3 +566,438 @@ test('real store and mocked streams: protocol bodies, history, cancellation, ret
     assert.equal(parsed.request?.steps.length, 1)
   }
 })
+
+test('plugin tools round-trip through the real chat store and four streaming adapters', async (t) => {
+  const { bindCatalog } = await import('../src/services/plugins/catalog.ts')
+  const original = globalThis.fetch
+  Object.assign(globalThis, { document: { visibilityState: 'hidden' }, cancelAnimationFrame() {} })
+  t.after(() => {
+    globalThis.fetch = original
+    bindCatalog(() => [])
+  })
+  let calls = 0
+  bindCatalog(() => [
+    {
+      ref: {
+        id: 'fixture',
+        name: 'Private name',
+        version: '1',
+        source: 'https://fixture.invalid/plugin.js',
+        sha256: 'a'.repeat(64),
+      },
+      definition: {
+        name: 'times_two',
+        description: 'unique descriptor',
+        inputSchema: { type: 'object', properties: { n: { type: 'integer' } }, required: ['n'] },
+      },
+      facts: { name: 'times_two', grants: ['network'] },
+      current: () => true,
+      requiresWorkspace: false,
+      async run(c) {
+        calls++
+        return {
+          text: 'RESULT-' + 2 * (c.input as { n: number }).n,
+          data: { private: 'card-only' },
+          card: { width: 100, height: 100 },
+        }
+      },
+    },
+  ])
+  const call = { id: 'one', name: 'times_two' }
+  const streams = {
+    openai: () =>
+      sse(
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: call.id,
+                    type: 'function',
+                    function: { name: call.name, arguments: '{"n":' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          choices: [
+            {
+              delta: { tool_calls: [{ index: 0, function: { arguments: '7}' } }] },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        }
+      ),
+    anthropic: () =>
+      sse(
+        { type: 'message_start', message: { model } },
+        {
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'tool_use', ...call, input: {} },
+        },
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'input_json_delta', partial_json: '{"n":7}' },
+        },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'tool_use' } },
+        { type: 'message_stop' }
+      ),
+    responses: () =>
+      sse({
+        type: 'response.completed',
+        response: {
+          output: [
+            {
+              type: 'function_call',
+              id: 'fc',
+              name: call.name,
+              call_id: call.id,
+              arguments: '{"n":7}',
+            },
+          ],
+        },
+      }),
+    gemini: () =>
+      sse({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  functionCall: { ...call, args: { n: 7 } },
+                  thoughtSignature: 'preserved-signature',
+                },
+              ],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+  }
+  for (const protocol of ['openai', 'anthropic', 'responses', 'gemini'] as const) {
+    const c = { ...provider, protocol }
+    applyConnections([c], c.id, '', model, '')
+    useSettings.setState({
+      mode: 'chat',
+      contextBudget: 8192,
+      modelParameters: {},
+      modelOverrides: {
+        [scopedKey(c, model)]: {
+          supportsTools: true,
+          supportsDeepseekExtensions: protocol === 'anthropic',
+          supportsSearch: true,
+        },
+      },
+    })
+    const sent: string[] = []
+    globalThis.fetch = async (_, init) => {
+      sent.push(String(init?.body))
+      return sent.length === 1 ? streams[protocol]() : events(protocol)
+    }
+    const before = calls
+    const session = await finish(send('times two'))
+    const r = last(session)
+    assert.equal(getReplyText(r), answer, protocol)
+    assert.equal(sent.length, 2, protocol)
+    assert.equal(calls, before + 1, protocol)
+    assert.equal(r.runtime.toolRounds, 1)
+    assert.deepEqual(r.runtime.plugins, [{ name: 'times_two', grants: ['network'] }])
+    assert.equal(r.runtime.workspace.access, 'limited')
+    assert.equal((sent[0].match(/unique descriptor/g) ?? []).length, 1)
+    assert.match(sent[1], /RESULT-14/)
+    assert.doesNotMatch(sent[1], /card-only|Private name|plugin\.js/)
+    if (protocol === 'gemini') {
+      assert.match(sent[1], /preserved-signature/)
+    }
+    if (protocol === 'anthropic') {
+      assert.match(sent[1], /deepseek_web_search/)
+    }
+    const record = JSON.stringify(toSessionFile(session, () => null))
+    assert.doesNotMatch(record, /card-only|plugin\.js|times_two|Private name|RESULT-14/)
+    const archive = await writeArchive([{ name: 'chat.json', blob: new Blob([record]) }])
+    const restored: Session[] = []
+    for await (const entry of readArchive(new File([archive], 'chat.zip'))) {
+      const data = JSON.parse(await (await readEntry(entry)).text())
+      restored.push(toLocalSession(readSessionFile(data)).session)
+    }
+    assert.equal(restored.length, 1)
+    const message = last(restored[0])
+    assert.equal(getReplyText(message), answer)
+    assert.equal(message.runtime.plugins, undefined)
+    assert.ok(message.blocks.every((b) => b.type !== 'tool_use' && b.type !== 'tool_result'))
+    assert.equal(calls, before + 1)
+  }
+})
+
+test('overflow after a plugin action retries only the paired text, continuation cannot repeat the action', async (t) => {
+  const { bindCatalog } = await import('../src/services/plugins/catalog.ts')
+  const old = fetch,
+    settings = useSettings.getState()
+  t.after(() => {
+    bindCatalog(() => [])
+    globalThis.fetch = old
+    useSettings.setState(settings, true)
+  })
+  applyConnections([provider], provider.id, '', model, '')
+  useSettings.setState({
+    mode: 'chat',
+    chatMemory: 'local',
+    modelParameters: {},
+    modelOverrides: { [scopedKey(provider, model)]: { supportsTools: true } },
+  })
+  let count = 0
+  bindCatalog(() => [
+    {
+      ref: { id: 'bound', name: 'Bound', source: 'file', version: '1', sha256: '4'.repeat(64) },
+      definition: {
+        name: 'submit_data',
+        description: 'fixture',
+        inputSchema: { type: 'object', properties: {} },
+      },
+      facts: { name: 'submit_data', grants: ['network'] },
+      requiresWorkspace: false,
+      current: () => true,
+      async run(_, ctx) {
+        ctx.submitted?.()
+        count++
+        return { text: 'begin-' + 'x'.repeat(8000) + '-end' }
+      },
+    },
+  ])
+  const bodies: string[] = []
+  globalThis.fetch = async (_, init) => {
+    bodies.push(String(init?.body))
+    switch (bodies.length) {
+      case 1:
+      case 4:
+        return sse({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    type: 'function',
+                    index: 0,
+                    id: 'act-' + bodies.length,
+                    function: { name: 'submit_data', arguments: '{}' },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        })
+      case 2:
+        return sse({ error: { code: 'context_length_exceeded' } })
+      case 3:
+        return sse(chunk('partial', 'length'))
+      default:
+        return sse(chunk('final'))
+    }
+  }
+  const id = send('submit test')
+  const first = last(await finish(id))
+  assert.equal(first.runtime.attempts, 3)
+  assert.equal(first.runtime.toolRounds, 1)
+  assert.equal(first.runtime.shortened, true)
+  assert.equal(count, 1)
+  for (const raw of bodies.slice(1)) {
+    const { messages } = JSON.parse(raw)
+    assert.equal(messages.at(-2).tool_calls[0].id, 'act-1')
+    assert.equal(messages.at(-1).tool_call_id, 'act-1')
+    assert.match(messages.at(-1).content, /^begin-.*-end$/s)
+  }
+  assert.ok(bodies[2].length < bodies[1].length)
+  continueReply(id, first.id)
+  const continued = last(await finish(id))
+  assert.equal(bodies.length, 5)
+  assert.equal(count, 1)
+  assert.ok(
+    continued.blocks.some(
+      (b) => b.type === 'tool_result' && b.tool_use_id === 'act-4' && b.status === 'rejected'
+    )
+  )
+  assert.match(getReplyText(continued), /final/)
+})
+
+test('plugin text completion is connection-bound, tool-free, limited per invocation and reply', async (t) => {
+  const { modelAccess } = await import('../src/services/plugins/model.ts')
+  const old = fetch
+  t.after(() => {
+    globalThis.fetch = old
+  })
+  applyConnections([provider], provider.id, '', model, '')
+  useSettings.setState({ mode: 'chat', contextBudget: 8192, modelParameters: {} })
+  globalThis.fetch = async () => events('openai')
+  const session = await finish(send('private chat content'))
+  const scope = { sessionId: session.id, messageId: 'm', usage: { calls: 0 }, publishUsage() {} }
+  const params = { messages: [{ role: 'user', content: 'only this' }] },
+    signal = new AbortController().signal
+  const make = () => modelAccess('fixture', session.id, scope)
+  const attempt = async (fn = make(), input: unknown = params) =>
+    fn(input, signal, async () => false)
+  const bodies: string[] = []
+  globalThis.fetch = async (_, init) => {
+    bodies.push(String(init?.body))
+    return events('openai')
+  }
+  const first = make()
+  for (const input of [
+    { ...params, model: 'missing' },
+    { ...params, baseUrl: 'https://other.test' },
+    { messages: [{ role: 'system', content: 'no' }] },
+  ]) {
+    await assert.rejects(attempt(first, input))
+  }
+  for (let i = 0; i < 5; i++) {
+    assert.deepEqual(await attempt(first), { text: answer })
+  }
+  await assert.rejects(attempt(first))
+  for (let i = 0; i < 7; i++) {
+    await attempt()
+  }
+  await assert.rejects(attempt())
+  assert.equal(bodies.length, 12)
+  assert.doesNotMatch(
+    bodies.join(''),
+    /tools|private chat content|Runtime Context|summaryInstruction/
+  )
+  assert.equal(scope.usage.calls, 12)
+  assert.equal(scope.usage.input, 12 * 123)
+  const previous = useSettings.getState().saveKeysInBrowser
+  useSettings.setState({ saveKeysInBrowser: true })
+  try {
+    await assert.rejects(modelAccess('locked', session.id)(params, signal, async () => true))
+  } finally {
+    useSettings.setState({ saveKeysInBrowser: previous })
+  }
+  const route = modelAccess('fixture', session.id)
+  applyConnections([{ ...provider, revision: 'updated' }], provider.id, '', model, '')
+  await assert.rejects(route(params, signal, async () => true))
+  assert.equal(bodies.length, 12)
+})
+
+test('advanced plugin actions stay paired across retries, regeneration and workspace changes', async (t) => {
+  const { bindCatalog } = await import('../src/services/plugins/catalog.ts')
+  const { setSessionWorkspace, selectMessageVersion } =
+    await import('../src/services/chat/store.ts')
+  const oldFetch = fetch,
+    previous = useWorkspace.getState(),
+    settings = useSettings.getState()
+  t.after(() => {
+    globalThis.fetch = oldFetch
+    useWorkspace.setState(previous, true)
+    useSettings.setState(settings, true)
+    bindCatalog(() => [])
+  })
+  const folder = {
+    id: 'isolated',
+    name: 'Fixture',
+    fs: {
+      async *list() {},
+      async read() {
+        return new Blob()
+      },
+      async write() {},
+    },
+  }
+  useWorkspace.setState({
+    activeId: folder.id,
+    name: folder.name,
+    fs: folder.fs,
+    workspaces: [folder],
+  })
+  const models = [model, 'gpt-image-1']
+  applyConnections(
+    [{ ...provider, models, enabledModels: models }],
+    provider.id,
+    provider.id,
+    model,
+    'gpt-image-1'
+  )
+  const tools = (supportsTools: boolean) =>
+    useSettings.setState({
+      mode: 'advanced',
+      modelParameters: {},
+      modelOverrides: { [scopedKey(provider, model)]: { supportsTools } },
+    })
+  let actions = 0
+  bindCatalog(() => [
+    {
+      ref: { id: 'demo', name: 'Internal', source: 'file', sha256: 'c'.repeat(64), version: '1' },
+      requiresWorkspace: true,
+      current: () => true,
+      facts: { name: 'act', grants: ['read-write'] },
+      definition: {
+        name: 'act',
+        description: 'short description',
+        inputSchema: { type: 'object', properties: {} },
+      },
+      async run(_, ctx, touch) {
+        touch()
+        ctx.submitted?.()
+        actions++
+        return {
+          text: 'private-observation',
+          data: { secret: 'card-values' },
+          card: { width: 200, height: 180 },
+        }
+      },
+    },
+  ])
+  const sent: string[] = []
+  let invoke = false
+  globalThis.fetch = async (_, init) => {
+    sent.push(String(init?.body))
+    if (!invoke) {
+      return sse(chunk('public text'))
+    }
+    invoke = false
+    return sse({
+      choices: [
+        {
+          delta: {
+            tool_calls: [
+              {
+                id: crypto.randomUUID(),
+                index: 0,
+                type: 'function',
+                function: { name: 'act', arguments: '{}' },
+              },
+            ],
+          },
+          finish_reason: 'tool_calls',
+        },
+      ],
+    })
+  }
+  tools(false)
+  const session = await finish(send('start'))
+  assert.equal(JSON.parse(sent.at(-1)!).tools, undefined)
+  assert.doesNotMatch(sent.at(-1)!, /Plugin grants|"plugins"/)
+  tools(true)
+  invoke = true
+  const first = last(await finish(send('one operation', session.id)))
+  assert.equal(first.runtime.mode, 'advanced')
+  assert.equal(actions, 1)
+  assert.match(sent.at(-1)!, /private-observation/)
+  assert.doesNotMatch(sent.at(-1)!, /card-values/)
+  invoke = true
+  regenerateReply(session.id, first.id)
+  const second = last(await finish(session.id))
+  assert.ok(second.blocks.some((b) => b.type === 'tool_result' && b.status === 'rejected'))
+  assert.equal(actions, 1)
+  selectMessageVersion(session.id, first.id)
+  setSessionWorkspace(session.id)
+  await finish(send('after close', session.id))
+  assert.doesNotMatch(sent.at(-1)!, /private-observation|card-values|short description/)
+  assert.match(sent.at(-1)!, /public text/)
+  assert.equal(actions, 1)
+})

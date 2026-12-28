@@ -186,7 +186,7 @@ export const ReplyArea = memo(function ReplyArea({
           </small>
         ) : null}
         {items.map((item, index) =>
-          item.type === 'file' ? (
+          item.type === 'file' || item.type === 'plugin' ? (
             <FileToolCard key={item.key} step={item} message={message} />
           ) : item.type === 'text' ? (
             <div
@@ -335,7 +335,7 @@ const StepItem = ({
   reasoningOpen,
   reset,
 }: {
-  step: Exclude<Step, {type: 'file'}>
+  step: Exclude<Step, {type: 'file' | 'plugin'}>
   message: AssistantMessage
   sources: Source[]
   streaming: boolean

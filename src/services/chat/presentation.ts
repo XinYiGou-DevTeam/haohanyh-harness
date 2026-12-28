@@ -1,5 +1,5 @@
 import type { AssistantMessage } from './types.js'
-import type { FileStep, PreambleStep, ReplyView, Step } from './view.js'
+import type { FileStep, PluginStep, PreambleStep, ReplyView, Step } from './view.js'
 
 export const TRANSCRIPT_VIEW_MODES = ['compact', 'standard', 'detailed', 'verbose'] as const
 export type TranscriptViewMode = (typeof TRANSCRIPT_VIEW_MODES)[number]
@@ -35,15 +35,15 @@ export function workDetailsPolicy(
   }
 }
 
-export type ProcessStep = Exclude<Step, PreambleStep | FileStep>
+export type ProcessStep = Exclude<Step, PreambleStep | FileStep | PluginStep>
 export type ProcessGroup = { type: 'process'; key: string; steps: ProcessStep[] }
-export type WorkDetailsItem = PreambleStep | FileStep | ProcessGroup
+export type WorkDetailsItem = PreambleStep | FileStep | PluginStep | ProcessGroup
 
 /** Group adjacent work while preserving the original positions of assistant replies. */
 export function groupWorkDetails(steps: Step[]): WorkDetailsItem[] {
   const items: WorkDetailsItem[] = []
   steps.forEach((step, index) => {
-    if (step.type === 'text' || step.type === 'file') {
+    if (step.type === 'text' || step.type === 'file' || step.type === 'plugin') {
       items.push(step)
     } else {
       const last = items.at(-1)

@@ -1,3 +1,7 @@
+import { clearPluginStorage } from '../../services/plugins/db.js'
+import { stopSync } from '../../services/plugins/sync.js'
+import { removeStorageKey } from '../../services/storage.js'
+import { PluginSettings } from '../plugins/PluginSettings.js'
 import clsx from 'clsx'
 import { useRef, useState, type ReactNode } from 'react'
 import {
@@ -98,6 +102,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
     icon: <IconSettingsOutline16 />,
   },
   { value: 'models', label: 'modelsAndApi', icon: <IconLinkOutline16 /> },
+  { value: 'plugins', label: 'pluginSettings', icon: <IconSettingsOutline16 /> },
   { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
   { value: 'legal', label: 'serviceAgreements', icon: <IconFileOutline16 /> },
 ]
@@ -165,6 +170,8 @@ const SettingsContent = ({
             <>
               <Connections />
             </>
+          ) : section === 'plugins' ? (
+            <PluginSettings />
           ) : section === 'legal' ? (
             <ServiceAgreements />
           ) : (
@@ -447,6 +454,13 @@ const ClearLocalData = ({ disabled }: { disabled: boolean }) => {
                   void clearHistory()
                     .then(async () => {
                       await clearLocalSettings()
+                      removeStorageKey('plugin-index')
+                      try {
+                        await stopSync()
+                        await clearPluginStorage()
+                      } catch {
+                        throw new Error(tr('pluginStore'))
+                      }
                       location.reload()
                     })
                     .catch((reason) => {

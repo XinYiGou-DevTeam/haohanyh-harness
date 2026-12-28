@@ -1,10 +1,10 @@
 # Haohanyh Harness Privacy Policy
 
-Updated and effective December 22, 2026
+Original version effective December 22, 2026. Draft additions dated December 28, 2026 cover plugins and optional sync. Availability depends on the deployment.
 
 芯异构（福州）信息科技有限公司 (“we”, “us”) operates the [official Haohanyh Harness online service](https://chat.567890123.xyz/). This policy explains how we process personal information and what your browser, the relay and your chosen model providers can access. The [User Agreement](./terms.md) covers use of the service.
 
-**Chats are stored locally. Calling a remote model still transmits data.** The official website relays requests through a Cloudflare Worker. We have not enabled Workers log collection or set up a separate user content database. An Anthropic-compatible interface can start uploading a file when you attach it. Optional Passkey protection covers only saved API keys for custom model providers.
+**Chats are stored locally. Calling a remote model still transmits data.** The official website relays requests through a Cloudflare Worker. Third-party plugins may send data to approved destinations. Plugin list sync is off by default. An Anthropic-compatible interface can start uploading a file when you attach it. Optional Passkey protection covers only saved API keys for custom model providers.
 
 ## 1. How we use information
 
@@ -19,6 +19,8 @@ We do not separately collect or store chats, attachments, workspace files or mod
 - **Site storage and cookies.** We use browser storage and session mechanisms for these features. The application sets no tracking cookies for advertising profiles. Network infrastructure may use necessary cookies or similar technology for security.
 
 Local records generally remain until you delete them, clear site data or your browser reclaims space. Different devices, browsers, site addresses and ports can have separate records. Ending a private browsing session or losing a device can erase them. We have no server-side chat library to restore them from.
+
+**Local plugins.** Local settings hold the index address. Separate IndexedDB storage holds scripts, sources, digests, approvals, settings, private plugin data, pending entries and sync state. Chats retain tool text and bounded card data. File-enabled plugins have separate private storage per workspace. The model key vault does not protect plugin settings or sync codes. Keep secrets out of settings and source URLs.
 
 ## 3. What API key encryption covers
 
@@ -41,11 +43,15 @@ Keys supplied through a local server’s environment configuration are managed b
 
 **Changing models, resuming a conversation or retrying can send previous context again.** Ensure you have a lawful basis to share another person’s information. Avoid unnecessary sensitive personal information, trade secrets and credentials.
 
+**Plugin traffic.** Browsing an index, inspecting a source or checking for updates on first use contacts the respective host, which can receive network information such as your IP address. Once approved, a plugin can use its granted access to read or change workspace files, send data to approved HTTPS origins, submit its own text to the selected model at possible cost, or propose a draft. Tool text can reach providers in chat or summary requests. Path filters cannot identify every secret inside a file. Limit access to necessary folders and trusted sources and check recipients’ privacy and deletion policies.
+
+**Optional list sync.** When enabled or paired, the configured HTTPS service receives public plugin IDs, sources, versions, SHA-256 digests, desired switches, operation types, random device and operation IDs, installation generations and logical clocks. A code sent in a request header gives its holder read and write access. The Worker uses a derived identifier for Cloudflare Workers KV list, operation, expiry and revocation records. Rate limiting temporarily uses an IP address or list identifier. Sync records exclude the raw code, scripts, settings, permissions, private plugin data, chats, workspace paths and model keys. Processing locations depend on the operator and infrastructure. Self-hosted builds may disable sync or select another service.
+
 ## 5. Official relay, local use and other deployments
 
 **Official website.** For HTTPS providers, the browser normally sends requests through our Cloudflare Worker. The Worker temporarily processes the destination, API key, request body and response to authenticate, forward requests and return results. The browser-to-Worker and Worker-to-provider connections use separate encrypted links. The relay has access to request data during processing.
 
-**Logs and retention.** We have not enabled Cloudflare Workers log collection. The application does not separately save keys, request bodies or responses to our server database. If an upstream connection fails, the code can output an error name and message with the API key masked to the runtime for troubleshooting. Emitting a diagnostic is separate from enabling persistent log collection.
+**Logs and retention.** Logging and retention depend on deployment and infrastructure settings. The model relay code does not store provider keys, request bodies or responses in the sync database. If an upstream connection fails, the code can output an error name and message with the API key masked to the runtime for troubleshooting. Emitting a diagnostic is separate from enabling persistent log collection.
 
 Cloudflare may still process technical information, including IP addresses, request times, paths, status codes and traffic volumes, or keep necessary records to deliver, secure and operate its network. See the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/). We cannot promise that no records exist anywhere along the network path.
 
@@ -66,6 +72,8 @@ Review or delete chats in the chat list. Edit or remove connections under Settin
 **Model exports exclude keys by default.** If you choose to include keys, the app’s JSON and CC Switch SQL exports contain custom keys in plain text. Magpie backups use a separate export password. Passkey protection does not extend to exported files. Check chats, files, tool results and credentials before sharing a backup.
 
 To withdraw workspace access, stop related tasks, remove the folder from the list and revoke site permissions in your browser as needed. Switching chats does not stop background work. Clearing local data cannot undo file operations or automatically erase independent backups, system passkeys or data received by providers. Manage each copy with the relevant device or service.
+
+**Removal and retention.** Chat ZIPs exclude plugin packages, card data, private storage, configuration and grants. Clearing chats leaves installations in place. Disabling retains data. Uninstalling removes local code and approval, retains settings and lets you delete private data. Remote uninstall preserves local data. Clear site storage to remove local copies. Separate JSON exports contain shareable list fields and remain under your control. Stopping sync clears local pairing, queued changes and pending entries from that list. Installed plugins and independent imports remain. After successful rotation, pair other devices again. Retry failed migrations. Changes and revocation may take over 60 seconds to propagate. This implementation expires lists and operations 180 days after list creation. Stopping or rotating does not immediately erase remote records or remove copies already downloaded or exported.
 
 ## 8. Security, feedback and your rights
 

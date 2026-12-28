@@ -55,7 +55,10 @@ export function workspaceFacts(
     confirm: string[] = []
   for (const { name } of binding === 'authorized' ? (local ?? []) : []) {
     const tool = registry.find((t) => t.name === name)
-    if (tool?.readOnly) {
+    if (!tool) {
+      continue
+    }
+    if (tool.readOnly) {
       read.push(name)
     } else {
       write.push(name)
@@ -72,7 +75,7 @@ export function workspaceFacts(
     write,
     confirm,
     access:
-      binding === 'authorized' && local?.length
+      binding === 'authorized' && (read.length || write.length)
         ? 'enabled'
         : binding === 'reauthorize'
           ? 'authorization_required'
@@ -100,6 +103,7 @@ export function previouslyCompacted(history: Message[]) {
 export function runtimeForAttempt(options: {
   profile: RequestProfile
   workspace: RuntimeSnapshot['workspace']
+  plugins?: RuntimeSnapshot['plugins']
   definitions: CreateMessageRequest['tools']
   mode: RuntimeSnapshot['mode']
   memory: 'auto' | 'local'
@@ -137,6 +141,7 @@ export function runtimeForAttempt(options: {
     attempts,
     toolRounds,
     workspace,
+    ...(options.plugins?.length ? { plugins: options.plugins } : {}),
     hosted,
     search: service('deepseek_web_search', profile.search),
     links: service('deepseek_read_url', profile.links),

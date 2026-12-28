@@ -243,7 +243,7 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
     const tree = {
       id: id(message),
       local_id: message.id,
-      local_runtime: message.role === 'assistant' ? readRuntime(message.runtime) : undefined,
+      local_runtime: message.role === 'assistant' ? archiveRuntime(message.runtime) : undefined,
       local_mode: message.role === 'assistant' ? message.mode : undefined,
       parent_id: message.parentId ? (ids.get(message.parentId) ?? null) : null,
     }
@@ -281,3 +281,13 @@ export const toIndexEntry = (file: SessionFile): SessionIndexEntry => ({
   inserted_at: file.inserted_at,
   updated_at: file.updated_at,
 })
+
+// Local grants and display payloads do not travel with the ZIP.
+function archiveRuntime(value: unknown) {
+  const runtime = readRuntime(value)
+  if (runtime) {
+    delete runtime.plugins
+    delete runtime.omittedPlugins
+  }
+  return runtime
+}

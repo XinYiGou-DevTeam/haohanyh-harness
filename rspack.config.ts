@@ -60,6 +60,7 @@ export const createConfig = ({
     parser: { 'css/module': { namedExports: false } },
     generator: { 'css/module': { localIdentName: '[local]-[hash:6]' } },
     rules: [
+      { test: /\.sandbox\.txt$/, type: 'asset/source' },
       { test: /\.module\.css$/, type: 'css/module', use: [cssLoader] },
       { test: /\.css$/, exclude: /\.module\.css$/, type: 'css', use: [cssLoader] },
       {
@@ -89,6 +90,7 @@ export const createConfig = ({
     }),
     new rspack.DefinePlugin({
       __API_ORIGIN__: JSON.stringify(apiOrigin),
+      __PLUGIN_SYNC_ORIGIN__: JSON.stringify(process.env.PLUGIN_SYNC_ORIGIN ?? (local ? 'https://chat.567890123.xyz' : 'self')),
       __LOCAL_GATEWAY__: JSON.stringify(local),
     }),
     ...legalPages(root),

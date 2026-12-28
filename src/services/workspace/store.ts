@@ -157,3 +157,17 @@ export function watchWorkspace(fs: WorkspaceFileSystem, controller: AbortControl
     }
   })
 }
+
+/** Also works for background sessions. Never request access or change the active folder here. */
+export async function authorized(id: string | undefined, fs: WorkspaceFileSystem | undefined) {
+  if (!id || !fs) {
+    return false
+  }
+  const handle = roots.get(id)
+  if (handle && (await handle.queryPermission(access).catch(() => 'denied')) !== 'granted') {
+    const state = useWorkspace.getState()
+    publish(state.activeId, state.workspaces.map((w) => w.fs === fs ? { ...w, fs: undefined } : w))
+    return false
+  }
+  return useWorkspace.getState().workspaces.some((w) => w.id === id && w.fs === fs)
+}

@@ -129,6 +129,25 @@ const snapshot = v.object({
     confirm: names,
   }),
   hosted: names,
+  plugins: v.optional(
+    v.pipe(
+      v.array(
+        v.object({
+          name: v.pipe(
+            v.string(),
+            v.regex(/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/),
+            v.check((x) => !!safeLabel(x))
+          ),
+          grants: v.pipe(
+            v.array(v.picklist(['read', 'read-write', 'network', 'model', 'sendMessage'])),
+            v.maxLength(4)
+          ),
+        })
+      ),
+      v.maxLength(64)
+    )
+  ),
+  omittedPlugins: v.optional(names),
   search: feature,
   links: feature,
   attachments: v.picklist(['files_api', 'images_only', 'none']),

@@ -36,6 +36,8 @@ tests/*
 !tests/reasoning.test.ts
 !tests/chat-context.test.ts
 !tests/chat_memory_browser.py
+!tests/plugin*.test.ts
+!tests/plugin*_browser.py
 !tests/harness.test.ts
 !tests/harness_browser.py
 !tests/work_details_browser.py
