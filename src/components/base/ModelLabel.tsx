@@ -43,7 +43,7 @@ import Udio from '@lobehub/icons/es/Udio/components/Color'
 import Volcengine from '@lobehub/icons/es/Volcengine/components/Color'
 import Yi from '@lobehub/icons/es/Yi/components/Color'
 import Zhipu from '@lobehub/icons/es/Zhipu/components/Color'
-import { memo } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { identify, isNovelAI } from '../../services/models/registry.js'
 import { familyIconFor, modelIconFor } from '../../services/models/modelIcons.js'
 import { NovelAI } from './NovelAI.js'
@@ -128,12 +128,71 @@ const GenericModelIcon = () => (
   </svg>
 )
 
+// Reserve at most half the available width for a version or route suffix.
+function visibleSuffix(text: Text, width: number) {
+  const range = document.createRange()
+  range.selectNodeContents(text)
+  let start = text.length
+  const chars = text.data.match(/.\p{M}*/gu) ?? []
+  for (const char of chars.slice(-12).reverse()) {
+    range.setStart(text, start - char.length)
+    if (range.getBoundingClientRect().width > width / 2) {
+      break
+    }
+    start -= char.length
+  }
+  return text.data.slice(start)
+}
+
+function CompactName({ id }: { id: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [suffix, setSuffix] = useState<string>()
+  const [expanded, setExpanded] = useState(false)
+  const clipped = suffix !== undefined
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    const name = el?.firstElementChild
+    const text = name?.firstChild
+    if (!el || !name || !(text instanceof Text)) {
+      return
+    }
+    const measure = () => {
+      const width = el.clientWidth
+      setSuffix(name.scrollWidth > width ? visibleSuffix(text, width) : undefined)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [clipped, expanded])
+
+  // The CSS suffix is visual only. Selection still copies the exact, unsplit ID.
+  const preview = (
+    <span className={s.preview} ref={ref} data-suffix={suffix} aria-hidden={clipped}>
+      <span className={s.name}>{id}</span>
+    </span>
+  )
+  return clipped ? (
+    <button
+      type="button"
+      className={s.toggle}
+      title={expanded ? undefined : id}
+      aria-label={id}
+      aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}
+    >
+      {expanded ? id : preview}
+    </button>
+  ) : preview
+}
+
 export type ModelLabelProps = {
   id: string
   title?: string
   name?: string
   provider?: string
-  wrap?: boolean
+  compact?: boolean
 }
 
 export const ModelLabel = memo(function ModelLabel({
@@ -141,7 +200,7 @@ export const ModelLabel = memo(function ModelLabel({
   title,
   name,
   provider,
-  wrap,
+  compact,
 }: ModelLabelProps) {
   const brand = modelBrand(id, name, provider)
   const Icon = icons[brand]
@@ -152,7 +211,7 @@ export const ModelLabel = memo(function ModelLabel({
       ? (title ?? id) + ' · NovelAI'
       : title
   return (
-    <span className={wrap ? s.wrapped : s.label} title={hint}>
+    <span className={compact ? s.compact : s.label} title={hint}>
       {exactIcon || familyIcon ? (
         <img
           className={s.image}
@@ -165,7 +224,7 @@ export const ModelLabel = memo(function ModelLabel({
       ) : (
         <GenericModelIcon />
       )}
-      <span className={s.name}>{id}</span>
+      {compact ? <CompactName key={id} id={id} /> : <span className={s.name}>{id}</span>}
     </span>
   )
 })

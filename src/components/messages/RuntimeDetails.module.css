@@ -104,6 +104,11 @@
     padding-block: 1px;
   }
 
+  .models > div {
+    grid-template-columns: fit-content(42%) minmax(0, 1fr);
+    gap: 12px;
+  }
+
   dt {
     color: color-mix(in srgb, var(--dsw-alias-label-tertiary), var(--dsw-alias-label-secondary) 50%);
   }

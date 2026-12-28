@@ -20,7 +20,7 @@
   text-overflow: ellipsis;
 }
 
-.wrapped {
+.compact {
   display: inline-flex;
   max-width: 100%;
   vertical-align: top;
@@ -31,11 +31,46 @@
     flex: none;
     margin-top: 0.2em;
   }
+}
+
+.preview {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+
+  &::after {
+    content: attr(data-suffix);
+    flex: none;
+  }
 
   .name {
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: inherit;
+    text-align: start;
+  }
+}
+
+.toggle {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  user-select: text;
+
+  &:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--dsw-alias-button-primary-fill);
+    outline-offset: 1px;
+    border-radius: 3px;
   }
 }
 

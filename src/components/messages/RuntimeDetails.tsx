@@ -89,7 +89,7 @@ function Facts({
   const p = r?.profile,
     w = r?.workspace
   const unknown = t('uiUnknown')
-  const model = (id?: string) => id && <ModelLabel id={id} wrap />
+  const model = (id?: string) => id && <ModelLabel id={id} compact />
   const count = (n?: number, basis?: number) => {
     if (n === undefined || !Number.isSafeInteger(n) || n < 0) {
       return unknown
@@ -195,7 +195,7 @@ function Facts({
         </svg>
         {t('runtimeNote')}
       </div>
-      <dl>
+      <dl className={styles.models}>
         {row('runtimeConfigured', model(p ? p.configured : safeLabel(message.model)))}
         {row('runtimeRequest', model(p?.request))}
         {row(
@@ -390,11 +390,15 @@ export const RuntimeDetails = memo(function RuntimeDetails({
             className={styles.panel}
             style={position ?? { visibility: 'hidden' }}
             onKeyDown={(event) => {
+              if (event.key !== 'Tab') {
+                return
+              }
+              const controls = event.currentTarget.querySelectorAll('button, summary')
+              const edge = event.shiftKey ? controls[0] : controls[controls.length - 1]
               if (
-                event.key === 'Tab' &&
-                (event.shiftKey ||
-                  event.target !== event.currentTarget ||
-                  !event.currentTarget.querySelector('summary'))
+                !edge ||
+                event.target === edge ||
+                (event.shiftKey && event.target === event.currentTarget)
               ) {
                 close()
               }

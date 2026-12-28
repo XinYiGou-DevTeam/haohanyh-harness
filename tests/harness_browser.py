@@ -5,7 +5,7 @@ from playwright.sync_api import expect, sync_playwright
 
 URL = 'http://127.0.0.1:8091/'
 MODEL = 'deepseek-flash'
-LONG = 'gateway/' + 'alternate-route-' * 18
+LONG = 'gateway/' + 'alternate-route-' * 18 + '5-5-discount'
 ANSWER = '我是 Claude，由 Anthropic 开发。'
 OUT = Path('tmp/runtime-context')
 
@@ -125,6 +125,7 @@ def check(browser, width, locale, theme):
         assert model_rows.nth(3).evaluate('el=>el.offsetHeight<=parseFloat(getComputedStyle(el).lineHeight)')
         for index in (0, 1):
             expect(model_rows.nth(index).locator('svg title')).to_have_text('DeepSeek')
+            expect(model_rows.nth(index).get_by_role('button')).to_have_count(0)
         if desktop:
             expect(model_rows.nth(2)).to_have_text('未提供')
             expect(model_rows.nth(2).locator('svg, img')).to_have_count(0)
@@ -169,6 +170,9 @@ def check(browser, width, locale, theme):
         expect(panel).to_have_count(0)
         toggles.first.press('Enter')
         expect(panel).to_be_focused()
+        for toggle in panel.get_by_role('button').all():
+            page.keyboard.press('Tab')
+            expect(toggle).to_be_focused()
         page.keyboard.press('Tab')
         expect(panel.locator('summary')).to_be_focused()
         page.keyboard.press('Enter')
@@ -212,7 +216,34 @@ def check(browser, width, locale, theme):
         expect(panel).to_contain_text(LONG)
         expect(model_rows.nth(2).locator('svg')).to_be_visible()
         expect(model_rows.nth(2).locator('svg title')).to_have_count(0)
-        assert model_rows.nth(2).evaluate('el=>el.scrollWidth<=el.clientWidth+1 && el.offsetHeight>30')
+        long_id = model_rows.nth(2).get_by_role('button', name=LONG, exact=True)
+        expect(long_id).to_have_attribute('title', LONG)
+        expect(long_id).to_have_attribute('aria-expanded', 'false')
+        assert model_rows.nth(2).evaluate('el=>el.scrollWidth<=el.clientWidth+1 && el.offsetHeight===20')
+        suffix = long_id.locator('[data-suffix]').get_attribute('data-suffix')
+        assert suffix.endswith('discount') and LONG.endswith(suffix)
+        assert long_id.evaluate('''button => {
+            const name = button.querySelector('[data-suffix] > span')
+            return name.scrollWidth > name.clientWidth && name.clientWidth >= button.clientWidth/2 - 1 &&
+                getComputedStyle(name).textOverflow === 'ellipsis'
+        }''')
+        check_position(toggles.last)
+        if width < 768:
+            long_id.tap()
+        else:
+            page.keyboard.press('Tab')
+            expect(long_id).to_be_focused()
+            page.keyboard.press('Enter')
+        expect(long_id).to_have_attribute('aria-expanded', 'true')
+        expect(long_id).to_have_text(LONG, use_inner_text=True)
+        assert long_id.evaluate('el=>el.scrollWidth<=el.clientWidth+1 && el.offsetHeight>30')
+        check_position(toggles.last)
+        if width < 768:
+            long_id.tap()
+        else:
+            page.keyboard.press('Space')
+        expect(long_id).to_have_attribute('aria-expanded', 'false')
+        assert long_id.evaluate('el=>el.offsetHeight===20')
         panel.locator('summary').last.click()
         expect(panel).to_contain_text('910 / 12')
         check_position(toggles.last)
@@ -292,10 +323,72 @@ def check(browser, width, locale, theme):
         page.close()
 
 
+def check_gateway_models(browser, configured):
+    requested = 'anthropic/claude-sonnet-5-5-discount'
+    returned = 'claude-sonnet-5-5-discount'
+    page = browser.new_page(locale='zh-CN', color_scheme='dark', service_workers='block',
+                            viewport={'width': 1340, 'height': 960}, reduced_motion='reduce')
+    page.set_default_timeout(6000)
+    sent = []
+
+    def fixture(route):
+        req = route.request
+        if req.url == URL or req.url.startswith(URL + 'static/'):
+            route.continue_()
+        elif req.url == URL + '_hm/profiles':
+            route.fulfill(json=[{'id': 'fixture', 'name': 'Fixture', 'protocol': 'responses'}],
+                          headers={'X-Profile-Revisions': '{"fixture":"test"}'})
+        elif req.url == URL + '_hm/fixture/v1/models':
+            route.fulfill(json={'data': [{'id': requested, 'display_name': configured}]})
+        elif req.url == URL + '_hm/fixture/v1/responses':
+            sent.append(req.post_data_json['model'])
+            output = [{'type': 'message', 'content': [{'type': 'output_text', 'text': ANSWER}]}]
+            event = {'type': 'response.completed', 'response': {'model': returned, 'output': output}}
+            route.fulfill(content_type='text/event-stream', body='data: ' + json.dumps(event) + '\n\ndata: [DONE]\n\n')
+        else:
+            route.abort()
+
+    page.route('**/*', fixture)
+    try:
+        page.goto(URL)
+        page.locator('button[class*=modelPicker]').first.wait_for()
+        page.locator('#chat-input').fill('你好')
+        page.locator('#chat-input').press('Enter')
+        page.get_by_role('button', name='本次调用信息', exact=True).click()
+        panel = page.get_by_role('dialog', name='本次调用信息')
+        rows = panel.locator('dl').first.locator('dd')
+        long_alias = len(configured) > 40
+        case = 'long-alias' if long_alias else 'claude'
+        for width in (1340, 320):
+            page.set_viewport_size({'width': width, 'height': 960})
+            expect(panel).to_have_css('width', '350px' if width == 1340 else '304px')
+            panel.screenshot(path=OUT / f'{case}-compact-{width}.png', animations='disabled')
+            for index, value in enumerate((configured, requested, returned)):
+                row = rows.nth(index)
+                expect(row).to_contain_text(value)
+                expect(row.locator('svg, img')).to_be_visible()
+                assert row.evaluate('el=>el.scrollWidth<=el.clientWidth+1 && el.offsetHeight===20')
+            expect(rows.first.get_by_role('button')).to_have_count(1 if long_alias else 0)
+            request = rows.nth(1).get_by_role('button', name=requested, exact=True)
+            request.click()
+            expect(request).to_have_text(requested, use_inner_text=True)
+            assert request.evaluate('el=>el.offsetHeight>20 && el.scrollWidth<=el.clientWidth+1')
+            assert rows.first.evaluate('el=>el.offsetHeight===20')
+            request.click()
+            expect(request).to_have_attribute('aria-expanded', 'false')
+            assert panel.evaluate('el=>el.scrollWidth===el.clientWidth')
+        assert sent == [requested]
+        print('PASS', case, 'gateway display name, request and response IDs at desktop and 320px')
+    finally:
+        page.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='chrome', headless=True)
         for size, language, scheme in [(1340, 'zh-CN', 'dark'), (768, 'en-US', 'dark'),
                                         (390, 'zh-CN', 'light'), (360, 'en-US', 'light')]:
             check(browser, size, language, scheme)
+        check_gateway_models(browser, 'Claude Sonnet 5.5 Discount')
+        check_gateway_models(browser, 'Claude Sonnet 5.5 Discount ' + '聚合平台自定义路由' * 8 + ' 2026.12')
         browser.close()

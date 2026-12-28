@@ -3,6 +3,7 @@ declare const styles: {
   readonly panel: string
   readonly subtitle: string
   readonly note: string
+  readonly models: string
   readonly tokens: string
 }
 export = styles
