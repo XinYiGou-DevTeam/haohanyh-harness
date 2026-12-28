@@ -350,9 +350,6 @@
   .title {
     margin-left: -10px;
   }
-  .title button[aria-label]:not([aria-controls]) {
-    margin-left: auto;
-  }
 }
 @container (max-width:550px) {
   .header {

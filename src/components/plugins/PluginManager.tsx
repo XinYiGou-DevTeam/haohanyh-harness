@@ -19,13 +19,7 @@ import {
 } from '../../services/plugins/manager.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
-import {
-  IconCloseOutline16,
-  IconRefreshOutline16,
-  IconSettingsOutline16,
-  PluginIcon,
-} from '../base/icons.js'
-import { IconButton } from '../base/IconButton.js'
+import { IconRefreshOutline16, IconSettingsOutline16, PluginIcon } from '../base/icons.js'
 import { showToast } from '../base/toastState.js'
 import { OpenSiderButton } from '../sider/OpenSiderButton.js'
 import { useMobileSider, closeMobileSider } from '../sider/mobileSiderState.js'
@@ -258,11 +252,6 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
             <h1 tabIndex={-1} data-initial-focus>
               {t('plugins')}
             </h1>
-            <IconButton
-              tooltip={t('pluginBack')}
-              icon={<IconCloseOutline16 />}
-              onClick={closePlugin}
-            />
           </div>
           <p>{t('pluginSubtitle')}</p>
           <div className={css.toolbar}>
