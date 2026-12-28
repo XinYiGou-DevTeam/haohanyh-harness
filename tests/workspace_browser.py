@@ -26,12 +26,19 @@ def check():
                             'name': 'Fixture provider',
                             'baseUrl': 'https://api.openai.com/v1',
                             'protocol': 'openai',
-                        }
+                        },
+                        {'id': 'relay', 'name': 'Second relay', 'protocol': 'openai'},
                     ],
-                    headers={'X-Profile-Revisions': '{"fixture":"test"}'},
+                    headers={'X-Profile-Revisions': '{"fixture":"test","relay":"other"}'},
                 )
+            elif url == URL + '_hm/relay/v1/models':
+                route.fulfill(json={'data': [{'id': 'fixture-unknown'}]})
             elif url == URL + '_hm/fixture/v1/models':
-                route.fulfill(json={'data': [{'id': 'gpt-5'}, {'id': 'fixture-unknown'}]})
+                route.fulfill(json={'data': [
+                    {'id': 'gpt-5'}, {'id': 'fixture-unknown'}, {'id': 'fixture-skip'},
+                    {'id': 'fixture-session'},
+                    {'id': 'GLM-5.3-n'}, {'id': 'gpt-5.4', 'capabilities': {'tools': False}},
+                ]})
             else:
                 route.abort()
 
@@ -87,18 +94,74 @@ def check():
         notice = page.get_by_role('dialog')
         expect(notice).to_have_count(0)
 
-        def select_chat_model(model_id):
+        def select_chat_model(model_id, index=0):
             picker = composer.locator('button[class*=modelPicker]').first
             picker.click()
             menu = page.get_by_role('menu')
             menu.get_by_role('menuitem').first.click()
-            menu.get_by_role('menuitemradio', name=model_id, exact=True).click()
+            menu.get_by_role('menuitemradio', name=model_id, exact=True).nth(index).click()
 
+        configure = composer.get_by_role('button', name='配置工具调用', exact=True)
+        select_chat_model('GLM-5.3-n')
+        expect(notice).to_have_count(0)
+        expect(configure).to_have_count(0)
+        select_chat_model('fixture-skip')
+        expect(notice).to_contain_text('fixture-skip')
+        page.keyboard.press('Escape')
+        expect(notice).to_have_count(0)
+        expect(configure).to_be_visible()
         select_chat_model('fixture-unknown')
         expect(notice).to_be_visible()
+        expect(notice).to_contain_text('fixture-unknown')
         expect(composer.locator('small')).to_have_count(0)
-        notice.locator('button').last.click()
+        notice.get_by_role('button', name='确定', exact=True).click()
+        expect(notice.get_by_role('combobox', name='模型 ID')).to_have_value('fixture-unknown')
+        tools = notice.get_by_role('checkbox', name='工具调用', exact=True)
+        save = notice.get_by_role('button', name='保存', exact=True)
+        expect(tools).to_be_checked()
+        expect(tools).to_be_focused()
+        expect(tools).to_be_in_viewport()
+        expect(save).to_be_in_viewport()
+        assert notice.get_by_role('tabpanel').evaluate('el => el.scrollTop > 0')
+        # Closing a preselected draft must not opt the model in.
+        page.keyboard.press('Escape')
         expect(notice).to_have_count(0)
+        expect(configure).to_be_visible()
+        select_chat_model('fixture-skip')
+        expect(notice).to_have_count(0)
+        select_chat_model('fixture-unknown')
+        expect(notice).to_have_count(0)
+        configure.click()
+        expect(tools).to_be_checked()
+        save.click()
+        expect(notice.get_by_role('status')).to_contain_text('已保存')
+        page.keyboard.press('Escape')
+        expect(configure).to_have_count(0)
+        page.reload()
+        editor.wait_for()
+        expect(composer.locator('button[class*=modelPicker]').first).to_contain_text('fixture-unknown')
+        expect(notice).to_have_count(0)
+        expect(configure).to_have_count(0)
+        # A different connection exposing the same ID has its own notice and setting.
+        select_chat_model('fixture-unknown', 1)
+        notice.get_by_role('button', name='确定', exact=True).click()
+        expect(notice).to_contain_text('Second relay')
+        expect(tools).to_be_checked()
+        page.keyboard.press('Escape')
+        expect(configure).to_be_visible()
+        select_chat_model('fixture-unknown')
+        expect(configure).to_have_count(0)
+        expect(notice).to_have_count(0)
+        select_chat_model('fixture-skip')
+        expect(notice).to_have_count(0)
+        expect(configure).to_be_visible()
+        select_chat_model('gpt-5.4')
+        expect(notice).to_have_count(0)
+        composer.get_by_role('button', name='工具调用不可用', exact=True).click()
+        expect(tools).to_be_in_viewport()
+        expect(tools).to_be_disabled()
+        expect(tools).not_to_be_checked()
+        page.keyboard.press('Escape')
         select_chat_model('gpt-5')
         expect(notice).to_have_count(0)
         entry = sidebar.get_by_role('button', name='项目开发进度评估', exact=True)
@@ -265,9 +328,31 @@ def check():
         expect(sidebar.get_by_text('src', exact=True)).to_have_count(0)
         expect(same_name.nth(0)).to_contain_text('(1)')
         expect(same_name.nth(1)).to_contain_text('(1)')
+        # The session selection differs from the welcome page's default.
+        select_chat_model('fixture-session')
+        notice.get_by_role('button', name='确定', exact=True).click()
+        expect(notice.get_by_role('combobox', name='模型 ID')).to_have_value('fixture-session')
+        expect(tools).to_be_checked()
+        tools.uncheck()
+        save.click()
+        page.keyboard.press('Escape')
+        expect(configure).to_be_visible()
+        configure.click()
+        expect(tools).not_to_be_checked()
+        expect(tools).to_be_enabled()
+        # A normal model switch should not carry the shortcut or its draft forward.
+        notice.get_by_role('combobox', name='模型 ID').select_option('fixture-skip')
+        expect(notice.locator('details[open]')).to_have_count(0)
+        notice.get_by_text('高级设置', exact=True).click()
+        expect(tools).not_to_be_checked()
+        page.keyboard.press('Escape')
+        assigned.click()
+        entry.click()
+        expect(configure).to_be_visible()
+        expect(notice).to_have_count(0)
         assert not errors, errors
         browser.close()
-        print('PASS workspace grouping, legacy recovery, both pickers, reload, isolation, close, add, cancel, forget and same-name directories')
+        print('PASS workspace tools, model settings, grouping, legacy recovery, both pickers, reload, isolation, close, add, cancel, forget and same-name directories')
 
 
 if __name__ == '__main__':

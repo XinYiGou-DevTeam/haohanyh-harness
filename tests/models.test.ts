@@ -256,6 +256,98 @@ test('official tool support applies through its managed upstream and stays model
   assert.equal(resolveModel(declaredFalse, id).cap.supportsTools, false)
   assert.equal(resolveModel(upstream, 'custom-unknown').cap.supportsTools, undefined)
 })
+test('listed recent chat models get tool recommendations without inheriting other capabilities', () => {
+  for (const [id, protocol] of [
+    ['gpt-5.4', 'responses'],
+    ['openai/gpt-4o-mini', 'openai'],
+    ['claude-sonnet-4-6', 'anthropic'],
+    ['claude-opus-5-6', 'anthropic'],
+    ['anthropic/claude-sonnet-4.6', 'openai'],
+    ['models/gemini-2.5-pro', 'gemini'],
+    ['gemini-3-pro-preview', 'gemini'],
+    ['gemini-3.1-pro-preview', 'gemini'],
+    ['DeepSeek-V4.1-Flash-1214', 'openai'],
+    ['deepseek-chat', 'openai'],
+    ['Pro/deepseek-ai/DeepSeek-V3.2', 'openai'],
+    ['GLM-5.3-n', 'openai'],
+    ['kimi-k3.1-pro-n', 'openai'],
+    ['kimi-k2-thinking', 'openai'],
+    ['MiniMax-M4-Highspeed', 'openai'],
+    ['Qwen/Qwen3-8B', 'openai'],
+    ['Qwen3.5-Plus', 'openai'],
+    ['qwen3-max', 'openai'],
+    ['doubao-seed-2.1-pro', 'openai'],
+    ['doubao-seed-2-1-pro-260915', 'openai'],
+    ['MiMo-V2.6-Pro', 'openai'],
+    ['grok-4.6', 'openai'],
+    ['meta-llama/llama-3.3-70b-instruct', 'openai'],
+  ] as const) {
+    const c = {
+      ...connection('/_hm/relay/v1', protocol),
+      upstreamBaseUrl: 'https://relay.example.test/v1',
+      managed: true,
+      models: [id],
+      catalog: [{ id }],
+    }
+    const r = resolveModel(c, id)
+    assert.equal(r.cap.supportsTools, true, id)
+    assert.equal(r.origin('supportsTools'), 'recommended', id)
+    assert.equal(r.cap.supportsSearch, undefined, id)
+    assert.equal(r.cap.supportsVision, undefined, id)
+    assert.equal(r.cap.supportsStreaming, undefined, id)
+    const off = resolveModel(c, id, { supportsTools: false })
+    assert.equal(off.cap.supportsTools, false, id)
+    assert.equal(off.origin('supportsTools'), 'manual', id)
+    assert.equal(off.origin('supportsTools', false), 'recommended', id)
+  }
+})
+test('automatic tool support requires a matching catalog ID and protocol', () => {
+  const id = 'gpt-5.4'
+  const listed = (model: string) => ({ ...connection(), catalog: [{ id: model, name: id }] })
+  for (const model of [
+    'custom', 'my-tenant/gpt-5.4', 'gpt-5.4-custom', 'gpt-5.4-n', 'gpt-5.4-image-2',
+    'openai/gpt-5.4:batch', 'google/gemini-3-pro-image', 'openrouter/auto',
+    'qwen-image', 'DeepSeek-OCR', 'bge-reranker-v2-m3', 'microsoft/phi-4',
+  ]) {
+    assert.equal(resolveModel(listed(model), model).cap.supportsTools, undefined, model)
+  }
+  assert.equal(resolveModel(listed(id), id).cap.supportsTools, true)
+  assert.equal(resolveModel(listed(id), id, { kind: 'image' }).cap.supportsTools, undefined)
+  assert.equal(resolveModel(listed(id), id, {}, {}, 'anthropic').cap.supportsTools, undefined)
+  assert.equal(resolveModel(listed(id), 'gpt-5').cap.supportsTools, undefined)
+  const declared = {
+    ...connection(),
+    catalog: [{ id, protocols: ['openai' as const], capabilities: { supportsTools: true } }],
+  }
+  assert.equal(resolveModel(declared, id, {}, {}, 'responses').cap.supportsTools, undefined)
+  assert.equal(resolveModel(declared, id).origin('supportsTools'), 'gateway')
+  const router = connection('https://openrouter.ai/api/v1')
+  assert.equal(resolveModel(router, 'openai/gpt-5.4:batch').origin('supportsTools'), 'official')
+  assert.equal(resolveModel(router, 'microsoft/phi-4', { supportsTools: true }).cap.supportsTools, false)
+})
+test('provider tool metadata overrides recommendations and an explicit denial wins', () => {
+  const id = 'gpt-5.4'
+  for (const fields of [
+    { capabilities: { tools: false }, supported_parameters: ['tools'] },
+    { supported_parameters: ['temperature'] },
+    { tool_call: false },
+    { capabilities: { tool_calling: false } },
+  ]) {
+    const catalog = parseListing({ data: [{ id, ...fields }] }, 'openai')
+    const disabled = resolveModel({ ...connection(), catalog }, id, { supportsTools: true })
+    assert.equal(disabled.cap.supportsTools, false)
+    assert.equal(disabled.origin('supportsTools'), 'gateway')
+  }
+  for (const fields of [
+    { tool_call: true }, { capabilities: ['tools'] }, { capabilities: { function_calling: true } },
+    { supported_parameters: ['tools'] }, { supportsToolCalls: true },
+  ]) {
+    const catalog = parseListing({ data: [{ id: 'custom', ...fields }] }, 'openai')
+    const enabled = resolveModel({ ...connection(), catalog }, 'custom')
+    assert.equal(enabled.cap.supportsTools, true)
+    assert.equal(enabled.origin('supportsTools'), 'gateway')
+  }
+})
 test('managed image input declarations apply only to the matching model and protocol', () => {
   const id = 'custom-vision'
   const pro = { ...connection('/_hm/fixture/v1'), managed: true, visionModels: [id] }

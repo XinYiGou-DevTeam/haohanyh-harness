@@ -1,7 +1,8 @@
 import type { ChatProtocol, Connection } from '../settings.js'
 import { openRouter, siliconFlow } from './modelLimits.generated.js'
 import { openRouterToolSupport } from './modelToolSupport.generated.js'
-import { registeredModel } from './registry.js'
+import { recentToolModels } from './recentToolModels.generated.js'
+import { presets, registeredModel } from './registry.js'
 
 type Limits = { id: string; context?: number; input?: number; output?: number }
 
@@ -112,16 +113,20 @@ function curated(
   return registeredModel(key)
 }
 
+function referenceKey(baseUrl: string, id: string) {
+  const normalized = id
+    .trim()
+    .toLowerCase()
+    .replace(/^models\//, '')
+  return baseUrl.startsWith('/_hm/') ? normalized.replace(/-n$/, '') : normalized
+}
+
 export function modelLimits(
   c: Pick<Connection, 'baseUrl' | 'upstreamBaseUrl'>,
   id: string,
   thinkingOff = false
 ) {
-  const normalized = id
-    .trim()
-    .toLowerCase()
-    .replace(/^models\//, '')
-  const local = c.baseUrl.startsWith('/_hm/') ? normalized.replace(/-n$/, '') : normalized
+  const local = referenceKey(c.baseUrl, id)
   const key = local === 'qwen3-235b-a22b' || local === 'qwen3-8b' ? 'qwen/' + local : local
   const upstream = c.upstreamBaseUrl ?? c.baseUrl
   const native = curated(key, upstream, thinkingOff)
@@ -144,23 +149,50 @@ export function modelLimits(
   }
 }
 
-// Tool support is opt-in by exact model ID. Preserve explicit catalog declarations
-// on compatible gateways, and use the generated directory for official OpenRouter routes.
-export function modelToolSupport(
-  c: Pick<Connection, 'baseUrl' | 'upstreamBaseUrl' | 'catalog'>,
+const providerHosts = [...presets.map(([, url]) => new URL(url).hostname), 'openrouter.ai']
+
+// A gateway listing a known model can use its tool recommendation. Do not copy
+// other providers' negative results, native parameters or route-specific variants.
+export function recommendedTools(
+  c: Pick<Connection, 'baseUrl' | 'upstreamBaseUrl'>,
   id: string,
   protocol: ChatProtocol
-): boolean | undefined {
-  const exact = c.catalog?.find((model) => model.id === id)
-  if (exact && (!exact.protocols || exact.protocols.includes(protocol))) {
-    const listed = exact.capabilities?.supportsTools
-    if (typeof listed === 'boolean') {
-      return listed
+) {
+  const upstream = c.upstreamBaseUrl ?? c.baseUrl
+  if (!upstream.startsWith('/_hm/')) {
+    let host: string
+    try {
+      host = new URL(upstream).hostname
+    } catch {
+      return false
+    }
+    if (providerHosts.some((name) => host.startsWith(name + '.'))) {
+      return false
     }
   }
-  const upstream = c.upstreamBaseUrl ?? c.baseUrl
-  if (!/^https:\/\/openrouter\.ai(?:\/|$)/i.test(upstream)) {
-    return undefined
+  const key = referenceKey(c.baseUrl, id)
+  if (key.startsWith('~') || key.includes(':') || key.startsWith('openrouter/')) {
+    return false
   }
-  return openRouterToolSupport[id.toLowerCase()]
+  const native = registeredModel(key)
+  if (native?.cap.supportsTools && native.protocols.includes(protocol)) {
+    return true
+  }
+  const match = routerMatch(key)?.id.toLowerCase()
+  const listed =
+    match &&
+    openRouterToolSupport[match] === true &&
+    !/-(?:image|nano-banana|audio)(?:-|$)/.test(match)
+  if (!listed && !recentToolModels.has(key)) {
+    return false
+  }
+  // Check the protocol only after matching a specific release.
+  const release = match ?? key
+  return (
+    protocol === 'openai' ||
+    (protocol === 'responses' && /^(?:openai\/)?(?:gpt-|o[134]\b)/.test(release)) ||
+    (protocol === 'anthropic' &&
+      /^(?:(?:anthropic\/)?claude-|(?:minimax\/)?minimax-m)/.test(release)) ||
+    (protocol === 'gemini' && /^(?:google\/)?gemini-/.test(release))
+  )
 }

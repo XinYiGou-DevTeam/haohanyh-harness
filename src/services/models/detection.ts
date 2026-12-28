@@ -163,6 +163,37 @@ function readLimits(r: Record<string, unknown>, c: Record<string, unknown>): Cap
   return cap
 }
 
+function listedTools(r: Record<string, unknown>, capabilities: Record<string, unknown>) {
+  // Explicit denials take precedence over positive flags or a parameter list.
+  const flags = [r, capabilities].flatMap((fields) => [
+    fields.tools,
+    fields.supportsTools,
+    fields.supports_tools,
+    fields.tool_call,
+    fields.tool_calling,
+    fields.supports_tool_calls,
+    fields.supportsToolCalls,
+    fields.function_calling,
+    record(fields.tools).supported,
+  ])
+  if (flags.includes(false)) {
+    return false
+  }
+  const parameters = [
+    r.supported_parameters,
+    r.supportedParameters,
+    capabilities.supported_parameters,
+    capabilities.supportedParameters,
+  ].find(Array.isArray)
+  if (parameters) {
+    return parameters.some((value) => typeof value === 'string' && value.toLowerCase() === 'tools')
+  }
+  if (flags.includes(true) || (Array.isArray(r.capabilities) && r.capabilities.includes('tools'))) {
+    return true
+  }
+  return undefined
+}
+
 export function parseListing(
   body: Record<string, unknown>,
   protocol: ChatProtocol,
@@ -187,7 +218,6 @@ export function parseListing(
     const cap: Caps = source === 'file' ? readLimits(r, c) : {}
     for (const [field, key] of [
       ['supportsVision', 'vision'],
-      ['supportsTools', 'tools'],
       ['supportsStreaming', 'streaming'],
       ['supportsThinking', 'thinking'],
       ['supportsTemperature', 'temperature'],
@@ -209,16 +239,9 @@ export function parseListing(
     if (Array.isArray(modalities)) {
       cap.supportsVision ??= modalities.includes('image')
     }
-    const supportedParameters = [
-      r.supported_parameters,
-      r.supportedParameters,
-      c.supported_parameters,
-      c.supportedParameters,
-    ].find(Array.isArray)
-    if (Array.isArray(supportedParameters)) {
-      cap.supportsTools = supportedParameters.some(
-        (parameter) => typeof parameter === 'string' && parameter.toLowerCase() === 'tools'
-      )
+    const tools = listedTools(r, c)
+    if (tools !== undefined) {
+      cap.supportsTools = tools
     }
     const field = c.outputTokenField ?? c.max_tokens_field
     if (field === 'max_tokens' || field === 'max_completion_tokens') {

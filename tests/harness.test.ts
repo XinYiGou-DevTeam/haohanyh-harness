@@ -454,6 +454,15 @@ test('real store and mocked streams: protocol bodies, history, cancellation, ret
   assert.equal(disabled.runtime?.workspace.binding, 'authorized')
   assert.equal(disabled.runtime?.workspace.access, 'limited')
   assert.equal(requestBody().tools, undefined)
+  // A listing with only the ID should enable the registered model on a relay.
+  applyConnections([{ ...provider, catalog: [{ id: model }] }], provider.id, '', model, '')
+  const automatic = last(await finish(send('列出项目文件')))
+  assert.deepEqual(automatic.runtime.profile.tools, {
+    state: 'enabled', source: 'recommended', reason: 'auto',
+  })
+  assert.equal(automatic.runtime.workspace.permission, 'ask')
+  assert.ok(requestBody().tools.some((tool) => tool.function?.name === 'list_dir'))
+  applyConnections([provider], provider.id, '', model, '')
   useSettings.setState({
     modelOverrides: { [scopedKey(provider, model)]: { supportsTools: true } },
   })

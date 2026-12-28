@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   discover,
   imageModelFor,
@@ -31,17 +31,18 @@ import s from './Providers.module.css'
 export function ModelDetails({
   c,
   model,
+  focusTools,
   inspect,
   close,
 }: {
   c: Connection
   model: string
+  focusTools: boolean
   inspect: (id: string, model: string) => void
   close: () => void
 }) {
   const tr = useCopy(),
     key = scopedKey(c, model)
-  const [manual, setManual] = useState<Caps>(() => useSettings.getState().modelOverrides[key] ?? {})
   const [route, setRoute] = useState<'' | 'openai' | 'responses' | 'anthropic'>(
     () => c.modelProtocols?.[model] ?? ''
   )
@@ -64,8 +65,22 @@ export function ModelDetails({
     busy = refreshing || !!c.unlockProbe,
     [message, setMessage] = useState('')
   const preview = withRoute(c)
-  const current = resolveModel(preview, model, manual, params),
-    auto = resolveModel(preview, model)
+  const auto = resolveModel(preview, model)
+  const [manual, setManual] = useState<Caps>(() => {
+    const saved = useSettings.getState().modelOverrides[key] ?? {}
+    // The workspace shortcut only prepares a draft. An explicit choice always wins.
+    return focusTools && saved.supportsTools === undefined && auto.cap.supportsTools === undefined
+      ? { ...saved, supportsTools: true }
+      : saved
+  })
+  const current = resolveModel(preview, model, manual, params)
+  const toolInput = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    if (focusTools && toolInput.current) {
+      toolInput.current.focus({ preventScroll: true })
+      toolInput.current.scrollIntoView({ block: 'center' })
+    }
+  }, [focusTools])
   const { limits, info, cap, image, levels, parameters, availableInput } = current
   const limitFields = [
     ['contextWindow', tr('uiContextLimit'), limits?.context],
@@ -376,7 +391,7 @@ export function ModelDetails({
           </small>
         </>
       )}
-      <details>
+      <details open={focusTools}>
         <summary>{tr('uiAdvancedSettings2')}</summary>
         <div className={s.stack}>
           <label>
@@ -548,18 +563,34 @@ export function ModelDetails({
                 ).map(([k, label]) =>
                   current.protocol !== 'anthropic' &&
                   (k === 'supportsSearch' || k === 'supportsDeepseekExtensions') ? null : (
-                    <label className={s.check} key={k}>
+                    <label
+                      className={s.check}
+                      key={k}
+                      data-highlight={k === 'supportsTools' && focusTools ? '' : undefined}
+                    >
                       <input
+                        ref={k === 'supportsTools' ? toolInput : undefined}
                         type="checkbox"
                         disabled={auto.cap[k] === false}
                         checked={!!cap[k]}
-                        onChange={(e) => setManual({ ...manual, [k]: e.target.checked })}
+                        onChange={(e) => {
+                          setMessage('')
+                          setManual({ ...manual, [k]: e.target.checked })
+                        }}
                       />
                       {label}
                     </label>
                   )
                 )}
               </div>
+              {focusTools && !message && (
+                <small className={s.toolHint}>
+                  {tr(
+                    auto.cap.supportsTools === false ? 'workspaceToolsBlocked' : 'workspaceToolsSaveHint',
+                    { model }
+                  )}
+                </small>
+              )}
               <small>{tr('uiOnlyEnableDocumentedFeatures')}</small>
             </>
           )}

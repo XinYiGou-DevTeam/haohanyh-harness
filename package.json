@@ -13,6 +13,7 @@
     "lint": "oxlint src server scripts rspack.config.ts worker.js plugin-sync-worker.js",
     "test": "tsx --test tests/*.test.ts",
     "sync:model-limits": "tsx scripts/sync-model-limits.ts",
+    "sync:model-tools": "tsx scripts/sync-model-tools.ts",
     "format": "oxfmt --write ."
   },
   "dependencies": {

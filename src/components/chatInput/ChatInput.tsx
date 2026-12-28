@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef } from 'react'
 import {
   IconPaperclipOutline16,
   IconSendOutline16,
@@ -32,7 +32,12 @@ import {
   useDrafts,
 } from '../../services/chat/drafts.js'
 import { IconButton } from '../base/IconButton.js'
-import { ensureApiKey } from '../settings/settingsDialogState.js'
+import {
+  dismissToolNotice,
+  ensureApiKey,
+  openModelDetail,
+  useSettingsDialog,
+} from '../settings/settingsDialogState.js'
 import { DragMask, useFileDrop } from './DragMask.js'
 import { showToast } from '../base/toastState.js'
 import { ACCEPT, useUploads } from '../../services/attachments.js'
@@ -78,30 +83,29 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
   const mode = lockedMode ?? newChatMode
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
-  const { cap: capability, levels } = getChatModelContext(settings)
+  const { cap: capability, levels, key, image, detected } = getChatModelContext(settings)
   const activeWorkspaceId = useWorkspace((state) => state.activeId)
   const workspaceName = useWorkspace((state) => state.name)
   const sessionWorkspaceId = useChatStore((state) =>
     sessionId === null ? undefined : state.sessionCache[sessionId]?.workspaceId
   )
-  const [unsupportedToolsNoticeOpen, setUnsupportedToolsNoticeOpen] = useState(false)
-  useEffect(() => {
-    setUnsupportedToolsNoticeOpen(
-      mode !== 'image' &&
-        Boolean(workspaceName) &&
-        (sessionId === null || sessionWorkspaceId === activeWorkspaceId) &&
-        capability.supportsTools !== true
-    )
-  }, [
-    activeWorkspaceId,
-    capability.supportsTools,
-    mode,
-    sessionId,
-    sessionWorkspaceId,
-    settings.chatId,
-    settings.chatModel,
-    workspaceName,
-  ])
+  const toolsUnavailable =
+    mode !== 'image' &&
+    !image &&
+    !!workspaceName &&
+    (sessionId === null || sessionWorkspaceId === activeWorkspaceId) &&
+    !!settings.chatId &&
+    !!settings.chatModel &&
+    !!settings.apiKey &&
+    capability.supportsTools !== true
+  const hideNotice = useSettingsDialog(
+    (state) => state.open || state.unlockOpen || state.dismissedToolNotices.has(key)
+  )
+  const showToolNotice = toolsUnavailable && capability.supportsTools === undefined && !hideNotice
+  const configureTools = () => {
+    dismissToolNotice(key)
+    openModelDetail(settings.chatId, settings.chatModel, 'tools')
+  }
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const acceptFiles = (files: File[]) => {
@@ -198,6 +202,13 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       {canPickDirectory() ? (
         <div className={styles.workspaceBar}>
           <WorkspacePicker sessionId={sessionId} />
+          {toolsUnavailable && !showToolNotice && (
+            <button type="button" className={styles.toolSettings} onClick={configureTools}>
+              {t(detected.supportsTools === false
+                ? 'workspaceToolsUnavailable'
+                : 'workspaceConfigureTools')}
+            </button>
+          )}
         </div>
       ) : null}
       <div className={styles.inputExtras}>
@@ -344,18 +355,20 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       </div>
       {dragging ? <DragMask /> : null}
       </div>
-      {unsupportedToolsNoticeOpen ? (
+      {showToolNotice ? (
         <Modal
           title={t('workspaceUnsupportedModelTitle')}
           closable
-          onClose={() => setUnsupportedToolsNoticeOpen(false)}
+          onClose={() => dismissToolNotice(key)}
           footer={
-            <Button size="m" autoFocus onClick={() => setUnsupportedToolsNoticeOpen(false)}>
+            <Button size="m" autoFocus onClick={configureTools}>
               {t('confirm')}
             </Button>
           }
         >
-          {t('workspaceUnsupportedModelMessage')}
+          <div className={styles.toolNotice}>
+            {t('workspaceUnsupportedModelMessage', { model: settings.chatModel })}
+          </div>
         </Modal>
       ) : null}
     </>

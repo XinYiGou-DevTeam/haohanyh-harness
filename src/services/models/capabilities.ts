@@ -13,7 +13,8 @@ import {
   standardEfforts,
   testedKind,
 } from './detection.js'
-import { modelLimits, modelToolSupport } from './modelLimits.js'
+import { modelLimits, recommendedTools } from './modelLimits.js'
+import { openRouterToolSupport } from './modelToolSupport.generated.js'
 import { identify, lookup, suggestedReasoning } from './registry.js'
 const minimum = (...values: unknown[]) => {
   const limits = values.filter(positive)
@@ -68,21 +69,6 @@ export function resolveModel(
 ) {
   const { info, family, defaults, image } = modelIdentity(c, id, manual)
   const { entry, cap: native, direct } = lookup(id, c.baseUrl, protocol)
-  // A managed route is called locally, so consult its configured public
-  // upstream specifically for registered tool support.
-  const registeredToolRoute = c.upstreamBaseUrl
-    ? lookup(id, c.upstreamBaseUrl, protocol)
-    : { entry, direct }
-  const registeredTools: Caps =
-    !image &&
-    registeredToolRoute.direct &&
-    registeredToolRoute.entry?.protocols.includes(protocol) &&
-    registeredToolRoute.entry.cap.supportsTools === true
-      ? { supportsTools: true }
-      : {}
-  const listedToolSupport = !image ? modelToolSupport(c, id, protocol) : undefined
-  const listedTools: Caps =
-    typeof listedToolSupport === 'boolean' ? { supportsTools: listedToolSupport } : {}
   const gateway: Caps = {
     ...(c.managed && protocol === 'openai' && c.visionModels?.includes(id)
       ? { supportsVision: true }
@@ -93,6 +79,36 @@ export function resolveModel(
   delete gateway.contextWindow
   delete gateway.maxInputTokens
   delete gateway.maxOutputTokens
+  // Tool recommendations require the exact ID in this connection's catalog.
+  // A saved alias, display name or successful text request is insufficient.
+  const toolRoute = !image && (!info?.protocols || info.protocols.includes(protocol))
+  if (!toolRoute) {
+    delete native.supportsTools
+    if (gateway.supportsTools === true) {
+      delete gateway.supportsTools
+    }
+  }
+  const upstream = c.upstreamBaseUrl ?? c.baseUrl
+  const router = /^https:\/\/openrouter\.ai(?:\/|$)/i.test(upstream)
+  // lookup returns a fresh copy. Only import the tool flag from a managed
+  // upstream, leaving all native generation settings tied to the actual route.
+  if (toolRoute && gateway.supportsTools === undefined) {
+    const support = router
+      ? openRouterToolSupport[id.toLowerCase()]
+      : c.upstreamBaseUrl
+        ? lookup(id, upstream, protocol).cap.supportsTools
+        : native.supportsTools
+    if (typeof support === 'boolean') {
+      native.supportsTools = support
+    }
+  }
+  const suggestTools =
+    toolRoute &&
+    !!info &&
+    !router &&
+    native.supportsTools === undefined &&
+    gateway.supportsTools === undefined &&
+    recommendedTools(c, id, protocol)
   if (
     gateway.reasoningEffortValues?.length &&
     (protocol === 'openai' || protocol === 'responses')
@@ -122,8 +138,7 @@ export function resolveModel(
   const detected: Caps = {
     ...suggested,
     ...native,
-    ...registeredTools,
-    ...listedTools,
+    ...(suggestTools ? { supportsTools: true } : {}),
     ...gateway,
   }
   const cap: Caps = { ...detected, ...normalizeEfforts(manual) }
@@ -245,7 +260,7 @@ export function resolveModel(
         ? 'tested'
         : Object.keys(gateway).length
           ? 'gateway'
-          : suggested
+          : suggested || suggestTools
             ? 'recommended'
             : entry
               ? 'official'
@@ -259,23 +274,17 @@ export function resolveModel(
     if (includeOverride && manual[field] !== undefined) {
       return 'manual'
     }
-    if (field === 'supportsTools' && listedTools.supportsTools === false) {
-      return 'official'
-    }
     if (verified && field === 'supportsStreaming') {
       return 'tested'
     }
     if (gateway[field] !== undefined) {
       return 'gateway'
     }
-    if (field === 'supportsTools' && registeredTools.supportsTools) {
-      return 'official'
-    }
-    if (field === 'supportsTools' && listedTools.supportsTools) {
-      return 'official'
+    if (field === 'supportsTools' && suggestTools) {
+      return 'recommended'
     }
     if (native[field] !== undefined) {
-      return direct ? 'official' : 'tested'
+      return direct || field === 'supportsTools' ? 'official' : 'tested'
     }
     if (suggested && (field === 'supportsThinking' || suggested[field] !== undefined)) {
       return 'recommended'

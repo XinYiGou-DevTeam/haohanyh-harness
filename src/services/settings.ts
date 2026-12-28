@@ -738,6 +738,7 @@ export const clearLocalSettings = async () => {
   removeStorageKey(storageKey('connections'))
   removeStorageKey(vaultStorageKey)
   removeStorageKey(storageKey('connection-keys'), getStorageArea('session'))
+  removeStorageKey(storageKey('dismissed-tool-notices'), getStorageArea('session'))
   for (const key of Object.values(KEYS)) {
     removeStorageKey(key)
   }

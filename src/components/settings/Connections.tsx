@@ -302,7 +302,9 @@ export function Connections() {
     [expandedId, setExpandedId] = useState<string>()
   const root = useRef<HTMLElement>(null)
   useEffect(() => {
-    root.current?.parentElement?.scrollTo(0, 0)
+    if (!detail?.focus) {
+      root.current?.parentElement?.scrollTo(0, 0)
+    }
   }, [editing, detail])
   const inspect = (id: string, model: string) => {
     setExpandedId(undefined)
@@ -337,6 +339,7 @@ export function Connections() {
         <ModelDetails
           c={selected}
           model={detail.model}
+          focusTools={detail.focus === 'tools'}
           key={JSON.stringify(detail)}
           inspect={inspect}
           close={() => setDetail(undefined)}
