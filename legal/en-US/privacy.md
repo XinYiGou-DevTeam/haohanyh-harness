@@ -1,6 +1,6 @@
 # Haohanyh Harness Privacy Policy
 
-Original version effective December 22, 2026. Draft additions dated December 28, 2026 cover plugins and optional sync. Availability depends on the deployment.
+Original version effective December 22, 2026. The December 28, 2026 update covers plugins, the plugin marketplace and optional sync. Availability depends on the deployment. The [Plugin Marketplace Privacy Notice](./plugin-privacy.md) provides supplemental marketplace details.
 
 芯异构（福州）信息科技有限公司 (“we”, “us”) operates the [official Haohanyh Harness online service](https://chat.567890123.xyz/). This policy explains how we process personal information and what your browser, the relay and your chosen model providers can access. The [User Agreement](./terms.md) covers use of the service.
 
@@ -43,7 +43,7 @@ Keys supplied through a local server’s environment configuration are managed b
 
 **Changing models, resuming a conversation or retrying can send previous context again.** Ensure you have a lawful basis to share another person’s information. Avoid unnecessary sensitive personal information, trade secrets and credentials.
 
-**Plugin traffic.** Browsing an index, inspecting a source or checking for updates on first use contacts the respective host, which can receive network information such as your IP address. Once approved, a plugin can use its granted access to read or change workspace files, send data to approved HTTPS origins, submit its own text to the selected model at possible cost, or propose a draft. Tool text can reach providers in chat or summary requests. Path filters cannot identify every secret inside a file. Limit access to necessary folders and trusted sources and check recipients’ privacy and deletion policies.
+**Plugin traffic.** Browsing an index, inspecting a source or checking for updates on first use contacts the respective host, which can receive network information such as your IP address. Once approved, a plugin can use its granted access to read or change workspace files, send data to approved HTTPS origins, submit its own text to the selected model at possible cost, or propose a draft. Tool text can reach providers in chat or summary requests. Path filters cannot identify every secret inside a file. Limit access to necessary folders and trusted sources and check recipients’ privacy and deletion policies. The supplemental categories, retention and deletion details appear in the [Plugin Marketplace Privacy Notice](./plugin-privacy.md).
 
 **Optional list sync.** When enabled or paired, the configured HTTPS service receives public plugin IDs, sources, versions, SHA-256 digests, desired switches, operation types, random device and operation IDs, installation generations and logical clocks. A code sent in a request header gives its holder read and write access. The Worker uses a derived identifier for Cloudflare Workers KV list, operation, expiry and revocation records. Rate limiting temporarily uses an IP address or list identifier. Sync records exclude the raw code, scripts, settings, permissions, private plugin data, chats, workspace paths and model keys. Processing locations depend on the operator and infrastructure. Self-hosted builds may disable sync or select another service.
 

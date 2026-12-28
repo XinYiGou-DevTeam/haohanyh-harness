@@ -3,7 +3,15 @@ import { join } from 'node:path'
 import { rspack } from '@rspack/core'
 import { micromark } from 'micromark'
 
-const pages = ['terms', 'privacy', 'license'] as const
+const pages = [
+  'terms',
+  'privacy',
+  'license',
+  'plugin-market',
+  'plugin-developer',
+  'plugin-safety',
+  'plugin-privacy',
+] as const
 const locales = ['zh-CN', 'en-US'] as const
 
 // Render at build time so reading a policy never starts the app, vault or model connections.
@@ -13,12 +21,31 @@ export function legalPages(root: string) {
     const zh = locale === 'zh-CN'
     const other = zh ? 'en-US' : 'zh-CN'
     const labels = zh
-      ? { terms: '用户协议', privacy: '隐私政策', license: 'MIT 开源许可证' }
-      : { terms: 'User Agreement', privacy: 'Privacy Policy', license: 'MIT License' }
+      ? {
+          terms: '用户协议',
+          privacy: '隐私政策',
+          license: 'MIT 开源许可证',
+          'plugin-market': '插件市场服务协议',
+          'plugin-developer': '插件开发者协议',
+          'plugin-safety': '插件内容与安全规范',
+          'plugin-privacy': '插件市场隐私与数据处理说明',
+        }
+      : {
+          terms: 'User Agreement',
+          privacy: 'Privacy Policy',
+          license: 'MIT License',
+          'plugin-market': 'Plugin Marketplace Terms',
+          'plugin-developer': 'Plugin Developer Agreement',
+          'plugin-safety': 'Plugin Content and Safety Rules',
+          'plugin-privacy': 'Plugin Marketplace Privacy Notice',
+        }
     return pages.map((page) => {
       const source = readFileSync(join(root, 'legal', locale, page + '.md'), 'utf8')
       let article = micromark(source)
-        .replace(/href="\.\/(terms|privacy|license)\.md"/g, 'href="./$1.html"')
+        .replace(
+          /href="\.\/(terms|privacy|license|plugin-market|plugin-developer|plugin-safety|plugin-privacy)\.md"/g,
+          'href="./$1.html"'
+        )
         .replace('href="../../LICENSE"', 'href="#original"')
       if (page === 'license') {
         const heading = zh ? 'MIT 许可原文与版权声明' : 'Original MIT License and copyright notices'

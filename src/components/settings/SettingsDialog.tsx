@@ -215,6 +215,10 @@ const ServiceAgreements = () => {
   const documents = [
     { file: 'terms', title: t('userAgreement') },
     { file: 'privacy', title: t('privacyPolicy') },
+    { file: 'plugin-market', title: t('pluginMarketAgreement') },
+    { file: 'plugin-developer', title: t('pluginDeveloperAgreement') },
+    { file: 'plugin-safety', title: t('pluginSafetyRules') },
+    { file: 'plugin-privacy', title: t('pluginPrivacyNotice') },
   ]
   return (
     <>
