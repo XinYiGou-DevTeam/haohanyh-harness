@@ -48,6 +48,7 @@ import Zhipu from '@lobehub/icons/es/Zhipu/components/Color'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { identify, isNovelAI } from '../../services/models/registry.js'
 import { familyIconFor, imagePrimaryColor, modelIconFor } from '../../services/models/modelIcons.js'
+import type { Connection } from '../../services/settings.js'
 import { NovelAI } from './NovelAI.js'
 import s from './ModelLabel.module.css'
 
@@ -127,8 +128,22 @@ function resolveIcon(id: string, name?: string, provider?: string, bare = false)
   return { icon, src }
 }
 
-export function modelActivityColor(id: string, name?: string, provider?: string) {
-  const { icon, src } = resolveIcon(id, name, provider, true)
+// 侧栏和思考步骤共用同一主色。历史回复优先使用请求时保存的模型名称。
+export function modelActivityColor(
+  id: string | null | undefined,
+  connection?: Connection,
+  savedName?: string
+) {
+  if (!id) {
+    return undefined
+  }
+  const metadata = connection?.catalog?.find((item) => item.id === id)
+  const { icon, src } = resolveIcon(
+    id,
+    savedName ?? metadata?.name,
+    metadata?.ownedBy ?? connection?.name,
+    true
+  )
   if (src) {
     return imagePrimaryColor(src)
   }

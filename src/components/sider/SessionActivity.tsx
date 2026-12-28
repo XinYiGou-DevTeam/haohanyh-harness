@@ -12,12 +12,8 @@ export type SessionActivity = {
 }
 
 function requestColor({ model, connectionId }: { model: string | null; connectionId?: string }) {
-  if (!model) {
-    return undefined
-  }
   const connection = useSettings.getState().connections.find((item) => item.id === connectionId)
-  const metadata = connection?.catalog?.find((item) => item.id === model)
-  return modelActivityColor(model, metadata?.name, metadata?.ownedBy ?? connection?.name)
+  return modelActivityColor(model, connection)
 }
 
 function lastReply(session?: Session) {

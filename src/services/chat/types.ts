@@ -180,6 +180,11 @@ export type SessionSummary = Pick<
   usedModels?: string[]
 }
 
+/** 旧消息可能只在请求快照里记录了模型。 */
+export function replyModelId({ model, runtime }: AssistantMessage) {
+  return model || runtime?.profile.request || runtime?.profile.configured || runtime?.provider
+}
+
 /** 包含所有分支，按最近使用去重。切回用过的模型时置顶，未发送的新选择不计入。 */
 export function sessionModelIds(session: Session): string[] {
   const used = new Set<string>()
@@ -188,9 +193,7 @@ export function sessionModelIds(session: Session): string[] {
     if (reply.role !== 'assistant' || reply.status !== 'done') {
       continue
     }
-    const { runtime } = reply
-    const model =
-      reply.model || runtime?.profile.request || runtime?.profile.configured || runtime?.provider
+    const model = replyModelId(reply)
     if (model?.trim()) {
       used.add(model.trim())
     }

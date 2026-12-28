@@ -1,6 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
@@ -14,7 +14,8 @@ import {
   IconSearchWarningOutline16,
   IconThinkOutline16,
 } from '../base/icons.js'
-import type { AssistantMessage } from '../../services/chat/types.js'
+import { modelActivityColor } from '../base/ModelLabel.js'
+import { replyModelId, type AssistantMessage } from '../../services/chat/types.js'
 import { useSettings } from '../../services/settings.js'
 import { openModelDetail } from '../settings/settingsDialogState.js'
 import { requestSummary } from '../../services/models/reasoning.js'
@@ -78,10 +79,18 @@ export const ReplyArea = memo(function ReplyArea({
   const timing = useSettings((state) => state.collapseTiming)
   const replies = useSettings((state) => state.foldedReplies)
   const model = message.model
-  const connectionId = useSettings((state) => state.connections.find((c) =>
-    c.id === message.connectionId && c.revision === message.connectionRevision &&
-    !!message.model && c.models.includes(message.model)
-  )?.id)
+  const connection = useSettings((state) =>
+    state.connections.find(
+      (c) => c.id === message.connectionId && c.revision === message.connectionRevision
+    )
+  )
+  const connectionId = model && connection?.models.includes(model) ? connection.id : undefined
+  const modelId = replyModelId(message)
+  const savedName = message.runtime?.profile.configured
+  const activityColor = useMemo(
+    () => modelActivityColor(modelId, connection, savedName),
+    [modelId, connection, savedName]
+  )
   const policy = workDetailsPolicy(mode, timing, message, streaming, isLatestTurn)
   const disclosure = useWorkDetailsDisclosure(policy.turnOpen, mode === 'verbose' || streaming)
   const contentId = useId()
@@ -139,7 +148,11 @@ export const ReplyArea = memo(function ReplyArea({
   const stopped = message.status === 'error' || message.status === 'stopped'
   const { open } = disclosure
   return (
-    <div className={styles.area} data-work-details={mode}>
+    <div
+      className={styles.area}
+      data-work-details={mode}
+      style={{ '--thinking-color': activityColor } as CSSProperties}
+    >
       {showTitle ? (
         <button
           type="button"

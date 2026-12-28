@@ -6,6 +6,17 @@ URL = 'http://127.0.0.1:8091'
 API = URL + '/_hm/fixture/v1/'
 WORK = '演示步骤ABC'
 ANSWER = '重复字词哈哈最终答复XYZ'
+MODEL_COLORS = {
+    'Qwen3-32B': 'rgb(115, 103, 238)',
+    'claude-opus-4-6': 'rgb(217, 119, 87)',
+    'deepseek-flash': 'rgb(77, 107, 254)',
+    'gemini-2.5-flash': 'rgb(49, 134, 255)',
+    'custom-gemini-model': 'rgb(66, 133, 244)',
+    'gpt-5': 'rgb(15, 17, 21)',
+    'MiniMax-M2.5': 'rgb(242, 63, 93)',
+    'kimi-k3': 'rgb(2, 122, 255)',
+    'glm-4.7': 'rgb(56, 89, 255)',
+}
 
 
 def events(protocol, model, split_response=False):
@@ -57,7 +68,7 @@ def events(protocol, model, split_response=False):
 
 
 def check(browser, model, protocol, mode='detailed', switch=False, summary_override=None, split_response=False):
-    page = browser.new_page(locale='zh-CN', reduced_motion='reduce')
+    page = browser.new_page(locale='zh-CN', reduced_motion='reduce', color_scheme='light')
     page.set_default_timeout(5000)
     errors, sent = [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -135,11 +146,20 @@ def check(browser, model, protocol, mode='detailed', switch=False, summary_overr
         editor = page.locator('#chat-input')
         editor.fill('演示')
         editor.press('Enter')
+        area = page.locator('[data-work-details]')
+        group = area.locator('[data-work-group]')
+        group_icon = group.locator(':scope > button > span:first-child svg path').first
+        dot = group.locator('.ds-think-content > span > span').first
+        primary = MODEL_COLORS.get(model, 'rgb(57, 100, 254)')
         if mode == 'standard':
-            group = page.locator('[data-work-group]')
             expect(group.locator('button:visible')).to_have_count(1)
             expect(group.locator('button:visible')).to_contain_text(WORK)
             group.locator('button:visible').click()
+            spinner = page.locator('#chat-sider [data-state=generating] path')
+            expect(spinner).to_have_css('stroke', primary)
+            expect(group_icon).to_have_css('fill', primary)
+            expect(dot).to_have_css('background-color', primary)
+            expect(dot).to_have_css('opacity', '1')
             expect(group.locator('button:visible')).to_have_count(2)
             assert group.inner_text().count(WORK) == 1, group.inner_text()
             group.locator('button:visible').last.click()
@@ -151,7 +171,6 @@ def check(browser, model, protocol, mode='detailed', switch=False, summary_overr
         expect(page.get_by_text(ANSWER, exact=True)).to_be_visible()
         expect(page.locator('body')).to_contain_text('哈哈')
         assert page.get_by_text(ANSWER, exact=True).count() == 1
-        area = page.locator('[data-work-details]')
         expect(area).to_have_attribute('data-work-details', mode)
         if mode == 'standard' and title.get_attribute('aria-expanded') == 'false':
             title.click()
@@ -164,6 +183,9 @@ def check(browser, model, protocol, mode='detailed', switch=False, summary_overr
             expect(area.get_by_text(WORK, exact=True)).not_to_be_visible()
             title.click()
         expect(title).to_have_attribute('aria-expanded', 'true')
+        expect(title.locator('span:first-child svg path').first).to_have_css('fill', primary)
+        if mode == 'standard':
+            expect(group_icon).to_have_css('fill', primary)
         if model == 'gpt-5' and protocol == 'openai':
             expect(area).to_contain_text('未返回思考内容')
             expect(area).to_contain_text('OpenAI Responses')
@@ -173,6 +195,9 @@ def check(browser, model, protocol, mode='detailed', switch=False, summary_overr
             expect(area).not_to_contain_text(WORK)
         else:
             expect(area.get_by_text(WORK, exact=True)).to_be_visible()
+            if model in MODEL_COLORS:
+                expect(dot).to_have_css('background-color', primary)
+                expect(dot).to_have_css('opacity', '0.75')
             assert area.get_by_text(WORK, exact=True).count() == 1
             expect(area).not_to_contain_text(ANSWER)
             expect(area).not_to_contain_text('HIDDEN')

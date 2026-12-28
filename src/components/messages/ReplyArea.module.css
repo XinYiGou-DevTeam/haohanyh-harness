@@ -97,7 +97,12 @@
 .titleIcon {
   display: flex;
   margin-right: 6px;
-  color: var(--dsw-alias-brand-primary);
+  color: var(--thinking-color, var(--dsw-alias-brand-primary));
+}
+
+[data-ds-dark-theme] .titleIcon:not(.stoppedIcon),
+[data-ds-dark-theme] .dotInner {
+  filter: brightness(1.2);
 }
 
 .stoppedIcon {
@@ -175,12 +180,13 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--dsw-alias-brand-primary);
+  background: var(--thinking-color, var(--dsw-alias-brand-primary));
   animation: pulse 1.5s linear infinite;
 
   &.inactive {
     animation: none;
-    background-color: var(--dsw-alias-label-tertiary);
+    background-color: var(--thinking-color, var(--dsw-alias-label-tertiary));
+    opacity: 0.75;
   }
 }
 
