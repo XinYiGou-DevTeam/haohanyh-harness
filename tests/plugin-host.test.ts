@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { test } from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { digest } from '../src/services/plugins/network.js'
+import { marketName, marketIndex, readIndex } from '../src/services/plugins/indexList.js'
 import assert from 'node:assert/strict'
 import { validateManifest, configFor, pluginResult } from '../src/services/plugins/contract.js'
 import { storage, type Installed } from '../src/services/plugins/db.js'
@@ -212,19 +213,40 @@ test('manifest and host payload limits include their exact boundaries', async ()
 test('sample index identifies each actual JS file and the SHA-256 of its UTF-8 bytes', async () => {
   const dir = new URL('../examples/plugins/', import.meta.url)
   const index = JSON.parse(await readFile(new URL('index.json', dir), 'utf8'))
+  assert.equal(index.name, marketName)
   assert.deepEqual(index.plugins.map((p) => p.id).sort(), [
     'file-insights',
     'line-counter',
     'plugin-demo',
+    'text-stats',
   ])
   for (const entry of index.plugins) {
     const file = entry.id + '.plugin.js'
-    assert.ok(entry.source.endsWith('/' + file))
+    assert.equal(entry.source, new URL('plugins/' + file, marketIndex).href)
     const bytes = await readFile(new URL(file, dir))
     assert.equal(await digest(new Uint8Array(bytes)), entry.sha256)
     const source = script(bytes)
-    for (const key of ['id', 'version', 'name']) {
+    for (const key of ['id', 'version', 'name', 'description']) {
       assert.ok(source.includes(key + ": '" + entry[key] + "'"))
     }
   }
+})
+
+test('official catalog requires the expected market, repository scripts and checksums', async (t) => {
+  const index = JSON.parse(
+    await readFile(new URL('../examples/plugins/index.json', import.meta.url), 'utf8')
+  )
+  const signal = new AbortController().signal
+  t.mock.method(globalThis, 'fetch', async () => Response.json(index))
+  assert.deepEqual(await readIndex(marketIndex, signal), index.plugins)
+  const entry = index.plugins[0]
+  index.name = 'other'
+  await assert.rejects(readIndex(marketIndex, signal))
+  index.name = marketName
+  entry.source = 'https://other.example/text-stats.plugin.js'
+  await assert.rejects(readIndex(marketIndex, signal))
+  entry.source = new URL('plugins/' + entry.id + '.plugin.js', marketIndex).href
+  delete entry.sha256
+  await assert.rejects(readIndex(marketIndex, signal))
+  assert.deepEqual(await readIndex('https://other.example/index.json', signal), index.plugins)
 })

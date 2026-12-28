@@ -1,6 +1,6 @@
 """Production browser checks for cache, grants, isolated frames, settings and updates."""
 import re
-from plugins_browser import setup, install, manager, button, ROOT, BASE
+from plugins_browser import setup, install, manager, button, ROOT, BASE, MARKET
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -56,7 +56,7 @@ def check(browser):
         p.evaluate('''async()=>{const db=await new Promise(r=>{const q=indexedDB.open('haohanyh-harness:plugins');q.onsuccess=()=>r(q.result)});
           const tx=db.transaction('code','readwrite');tx.objectStore('code').put(new Uint8Array([1,2,3]),'plugin-demo');await new Promise(r=>tx.oncomplete=r);db.close()}''')
         click('插件实验室');expect(button(p,'插件实验室')).to_have_count(0);expect(p.locator('iframe')).to_have_count(0)
-        assert not network and not posts and not errors,errors
+        assert network == [MARKET+'index.json']*2 and not posts and not errors,(network, errors)
         print('PASS drop, invalid descriptors, conflicts, config, reinstall, storage deletion, resize, system theme, en/zh, mobile, corrupt bytes')
     finally:p.context.close()
 
@@ -73,10 +73,10 @@ def updates(browser):
     p.route(source,lambda r:r.fulfill(body=raw,headers={'Access-Control-Allow-Origin':'*'}))
     click('配置');click('检查更新');expect(p.get_by_role('dialog').last).to_contain_text('读写工作区');click('取消');expect(p.locator('[data-plugin-view]')).to_contain_text('需确认更新')
     expect(button(p,'文件分析图表')).to_have_count(0);click('检查更新');click('确认关联并更新');expect(button(p,'文件分析图表')).to_have_count(1)
-    click('发现');click('管理来源');p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引');button(p,'检查插件').first.click();expect(p.locator('[data-plugin-view]')).to_contain_text('内容摘要不匹配')
+    click('管理来源');p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引');button(p.get_by_role('article').filter(has_text='文件分析图表'),'检查插件').click();expect(p.locator('[data-plugin-view]')).to_contain_text('内容摘要不匹配')
     p.route(BASE+'offline.json',lambda r:r.abort());p.get_by_label('插件索引地址').fill(BASE+'offline.json');click('加载索引')
     expect(p.locator('[data-plugin-view]')).to_contain_text('索引无法加载');expect(button(p,'检查插件')).to_have_count(0)
-    p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引');expect(button(p,'检查插件')).to_have_count(3)
+    p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引');expect(button(p,'检查插件')).to_have_count(4)
     click('已安装');expect(button(p,'停用插件')).to_have_count(1)
     # An invalid replacement at an existing URL must also pause its previous grant.
     p.route(source,lambda r:r.fulfill(body='definePlugin({})',headers={'Access-Control-Allow-Origin':'*'}))

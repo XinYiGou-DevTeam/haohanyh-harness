@@ -5,7 +5,14 @@ import { readStorage, writeStorage } from '../../services/storage.js'
 import { PluginError } from '../../services/plugins/schema.js'
 import { syncNow, useSync } from '../../services/plugins/sync.js'
 import type { Installed, Shared, Pending } from '../../services/plugins/db.js'
-import { readIndex, shareable, type IndexEntry } from '../../services/plugins/indexList.js'
+import {
+  marketIndex,
+  marketName,
+  marketRepo,
+  readIndex,
+  shareable,
+  type IndexEntry,
+} from '../../services/plugins/indexList.js'
 import {
   approve,
   checkUpdate,
@@ -65,6 +72,7 @@ function Details({ item }: { item: Installed }) {
 }
 const sections = ['pluginInstalled', 'pluginBrowse'] as const
 type Section = (typeof sections)[number] | 'pluginSync'
+type Source = 'market' | 'custom' | 'offline'
 export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobile: boolean }) {
   const t = useTranslate()
   const { items, pending, error, ready } = usePlugins()
@@ -74,9 +82,9 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
   const [expanded, expand] = useState<string>()
   const [url, setUrl] = useState('')
   const [index, setIndex] = useState(() => readStorage('plugin-index') ?? '')
-  const [custom, setCustom] = useState(!!index)
+  const [source, setSource] = useState<Source>(index ? 'custom' : 'market')
   const [sources, showSources] = useState(false)
-  const [entries, setEntries] = useState<IndexEntry[]>()
+  const [entries, setEntries] = useState<IndexEntry[] | 'offline'>()
   const [notice, report] = useState(''),
     [busy, setBusy] = useState(false)
   const [candidate, review] = useState<Candidate>(),
@@ -132,7 +140,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
     }
   }, [])
   async function run(
-    fn: (signal: AbortSignal) => Promise<void>,
+    fn: (signal: AbortSignal) => Promise<unknown>,
     fallback: 'pluginStore' | 'pluginDownload' | 'pluginIndexError' = 'pluginStore'
   ) {
     controller.current?.abort()
@@ -164,25 +172,41 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
       }
     }, 'pluginDownload')
   }
-  async function load(signal: AbortSignal) {
+  async function load(signal: AbortSignal, target: Source) {
     setEntries(undefined)
-    const result = await readIndex(index.trim(), signal)
+    if (target === 'offline') {
+      setEntries('offline')
+      return true
+    }
+    const custom = target === 'custom'
+    let result: IndexEntry[]
+    try {
+      result = await readIndex(custom ? index.trim() : marketIndex, signal)
+    } catch (e) {
+      if (custom || signal.aborted) {
+        throw e
+      }
+      setEntries('offline')
+      return false
+    }
     if (!signal.aborted) {
-      if (!writeStorage('plugin-index', index.trim())) {
+      if (custom && !writeStorage('plugin-index', index.trim())) {
         report(t('pluginStore'))
       }
       setEntries(result)
     }
+    return true
   }
-  function change(next: Section, remote = custom) {
+  function change(next: Section, target = source) {
     cancelRequest()
     select(next)
-    setCustom(remote)
-    if (next === 'pluginBrowse' && remote) {
-      if (index.trim()) {
-        void run(load, 'pluginIndexError')
-      } else {
+    setSource(target)
+    if (next === 'pluginBrowse') {
+      if (target === 'custom' && !index.trim()) {
+        setEntries(undefined)
         showSources(true)
+      } else {
+        void run((signal) => load(signal, target), 'pluginIndexError')
       }
     }
   }
@@ -195,13 +219,14 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
       if (signal.aborted) {
         return
       }
-      if (section === 'pluginBrowse' && custom && index.trim()) {
-        await load(signal)
+      let refreshed = true
+      if (section === 'pluginBrowse' && (source !== 'custom' || index.trim())) {
+        refreshed = await load(signal, source)
       }
       if (!signal.aborted) {
         if (useSync.getState().enabled && useSync.getState().failed) {
           report(t('pluginSyncError'))
-        } else if (!usePlugins.getState().error) {
+        } else if (refreshed && !usePlugins.getState().error) {
           showToast(t('pluginRefreshed'))
         }
       }
@@ -229,7 +254,8 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
     <p role="status">{notice}</p>
   ) : null
   const discover = section === 'pluginBrowse'
-  const catalog = custom ? entries : examples
+  const local = entries === 'offline'
+  const catalog = local ? examples : entries
   return (
     <section
       aria-label={t('plugins')}
@@ -308,6 +334,18 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
             <>
               <div className={css.market}>
                 <h2>{t('pluginMarket')}</h2>
+                <div className={css.guides}>
+                  <a href={marketRepo} target="_blank" rel="noopener noreferrer">
+                    {t('pluginGuide')}
+                  </a>
+                  <a
+                    href={marketRepo + '/blob/main/CONTRIBUTING.md'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t('pluginSubmit')}
+                  </a>
+                </div>
                 <button
                   className={css.sourceToggle}
                   aria-expanded={sources}
@@ -319,18 +357,18 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
               </div>
               <div className={css.sources}>
                 <button
-                  aria-pressed={discover && !custom}
-                  onClick={() => change('pluginBrowse', false)}
+                  aria-pressed={discover && source === 'market'}
+                  onClick={() => change('pluginBrowse', 'market')}
                 >
-                  <strong>{t('pluginBundled')}</strong>
-                  <small>{t('pluginBuiltinHelp')}</small>
+                  <strong>{marketName}</strong>
+                  <small>{t('pluginMarketHelp')}</small>
                 </button>
                 <button
-                  aria-pressed={discover && custom}
-                  onClick={() => change('pluginBrowse', true)}
+                  aria-pressed={discover && source === 'custom'}
+                  onClick={() => change('pluginBrowse', 'custom')}
                 >
                   <strong>{t('pluginCustom')}</strong>
-                  <small>{index || t('pluginCustomHelp')}</small>
+                  <small className={css.address}>{index || t('pluginCustomHelp')}</small>
                 </button>
               </div>
               {sources && (
@@ -338,7 +376,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                   className={css.index}
                   onSubmit={(e) => {
                     e.preventDefault()
-                    change('pluginBrowse', true)
+                    change('pluginBrowse', 'custom')
                   }}
                 >
                   <p>{t('pluginIndexHelp')}</p>
@@ -349,8 +387,10 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                       placeholder="https://…/index.json"
                       value={index}
                       onChange={(e) => {
-                        cancelRequest()
-                        setEntries(undefined)
+                        if (source === 'custom') {
+                          cancelRequest()
+                          setEntries(undefined)
+                        }
                         setIndex(e.target.value)
                       }}
                     />
@@ -363,9 +403,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                       variant="outlined"
                       size="s"
                       onClick={() => {
-                        cancelRequest()
-                        setEntries(undefined)
-                        setCustom(false)
+                        change(section, 'market')
                         setIndex('')
                         if (!writeStorage('plugin-index', null)) {
                           report(t('pluginStore'))
@@ -373,6 +411,14 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                       }}
                     >
                       {t('pluginClear')}
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      size="s"
+                      aria-pressed={discover && source === 'offline'}
+                      onClick={() => change('pluginBrowse', 'offline')}
+                    >
+                      {t('pluginBundled')}
                     </Button>
                   </div>
                 </form>
@@ -474,6 +520,11 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
               })}
             </>
           )}
+          {discover && local && (
+            <p role="status">
+              {t(source === 'market' ? 'pluginMarketFallback' : 'pluginBuiltinHelp')}
+            </p>
+          )}
           {discover && catalog?.length === 0 && <p>{t('pluginIndexEmpty')}</p>}
           {discover &&
             catalog?.map((entry) => (
@@ -487,14 +538,15 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                     </h3>
                     <p>{entry.description}</p>
                     <small>
-                      {entry.author} · {custom ? entry.source : t('pluginLocal')}
+                      {entry.author} ·{' '}
+                      {local ? t('pluginLocal') : source === 'market' ? marketName : entry.source}
                     </small>
                   </div>
                   <div className={css.buttons}>
                     <button
                       className={css.configure}
                       disabled={busy}
-                      onClick={() => inspect(custom ? entry.source : exampleFile(entry.id), entry)}
+                      onClick={() => inspect(local ? exampleFile(entry.id) : entry.source, entry)}
                     >
                       {t('pluginCheck')}
                     </button>

@@ -2,10 +2,13 @@
 
 ## 从本地文件开始
 
-用 `pnpm start` 打开 [8091 本机版](http://127.0.0.1:8091/)，从侧栏 **插件 → 添加插件** 选择或拖入下面任一文件。也可以在[插件页](http://127.0.0.1:8091/#plugins)点 **发现 → 内置示例**，选择 **检查插件**。三个脚本按纯文本打包，浏览不会执行代码。检查时会按本地文件核对版本和摘要。核对弹窗中的来源、SHA-256、工具、页面和权限后确认。示例没有预装。目录选择器不可用时仍可测试纯计算和页面。
+用 `pnpm start` 启动[本机版](http://127.0.0.1:8091/#plugins)，进入 **插件 → 管理来源 → 离线示例**，选择 **检查插件**，也可以在 **添加插件** 中选择或拖入下面任一文件。四个脚本以纯文本随应用打包，按本地文件安装。浏览不会执行代码。请在弹窗中核对来源、版本、SHA-256、工具、页面和权限后确认。
+
+在线使用可选择 **发现 → haohanyh-community-market**。去[独立示例仓库](https://github.com/XinYiGou-DevTeam/haohanyh-community-market)查看[从零制作插件](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/docs/create.md)和[提交插件](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/CONTRIBUTING.md)的步骤。在线与本地文件属于不同来源，切换同一 ID 的安装来源前要先卸载旧版。
 
 | 文件 | 试用方法 |
 | --- | --- |
+| [text-stats.plugin.js](text-stats.plugin.js) | 无需额外权限。打开 **文字统计** 页面，默认显示 9 个字符和 2 行。输入 `A B`，在 **插件设置** 勾选 **忽略空白字符** 后，计数会从 3 变成 2。也可调用 `text_stats`。 |
 | [line-counter.plugin.js](line-counter.plugin.js) | 选一个只含测试数据的目录，让支持工具的模型调用 `count_lines`。顺着 `nextOffset` 和 `next` 分页，处理长行和未换行的最后一行。扫描上限为 1,200 个条目、400 个文本页。二进制及读取失败项会跳过并显示部分统计。受保护路径在列表阶段过滤。 |
 | [file-insights.plugin.js](file-insights.plugin.js) | 调用 `file_insights`，或从侧栏打开页面并点统计。原生 SVG 显示前五种文件类型。默认 200 个文件，最多 500 个，遍历最多 2,500 个条目。星号表示部分统计。 |
 | [plugin-demo.plugin.js](plugin-demo.plugin.js) | 无目录调用 `demo_add`。`demo_write` 和页面写入按钮会覆盖授权目录下的 `plugin-demo.txt`。在测试目录中使用。页面的网络和模型按钮可能发送信息并产生费用。`example.com` 仅为示意，真实浏览器可能因 CORS 拒绝请求。 |
@@ -66,9 +69,9 @@ definePlugin({
 
 ## 托管脚本和索引
 
-[index.json](index.json) 是待托管示例。`example.com` 地址仅用于说明和本地请求拦截。请使用自己的 HTTPS 静态站点，将每条 `source` 换成无凭据、无查询、无片段、无跳转且以 `.js` 结尾的公开链接。允许应用来源跨域读取原始 UTF-8 文件和 JSON。仅手动直链支持 `http://127.0.0.1` 加可选端口的本地开发例外。索引、导入与同步只接受 HTTPS。
+[index.json](index.json) 是[官方市场索引](https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/main/index.json)的离线快照。官方市场要求每条记录都有 SHA-256，脚本位于市场仓库的 `plugins/` 目录。要自建索引，请在副本中把每条 `source` 换成无凭据、无查询、无片段、无跳转且以 `.js` 结尾的公开链接，允许应用来源跨域读取原始 UTF-8 文件和 JSON。仅手动直链支持 `http://127.0.0.1` 加可选端口的本地开发例外。索引、导入与同步只接受 HTTPS。
 
-1. 修改脚本和索引中的 ID、版本、名称、描述和作者，保留 LF 换行。用下面的 PowerShell 命令计算最终文件的摘要，填入各自的 `sha256`。索引可省略摘要，提供时必须与实际下载的字节相符。摘要无法证明发布者身份。
+1. 修改脚本和索引中的 ID、版本、名称、描述和作者，保留 LF 换行。用下面的 PowerShell 命令计算最终文件的摘要，填入各自的 `sha256`。自定义索引可省略摘要，提供时必须与实际下载的字节相符。摘要无法证明发布者身份。
 2. 将脚本和索引放至静态站点并检查响应。托管平台若转换换行或压缩脚本源码，需以实际下载解码传输编码后的字节重算摘要。浏览器不预先执行索引中的代码。
 3. 在 **插件 → 管理来源** 填入自己的索引链接，加载后手动检查并确认安装。网络恢复后的首次使用会再检查来源，离线只能核对本机缓存。托管与同步相互独立，[可选 KV 配置](../../README.zh-CN.md#可选的列表同步)见根目录说明。
 

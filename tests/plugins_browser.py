@@ -5,6 +5,7 @@ from playwright.sync_api import sync_playwright, expect
 URL = 'http://127.0.0.1:8091/'
 ROOT = Path(__file__).resolve().parents[1] / 'examples/plugins'
 BASE = 'https://example.com/plugins/'
+MARKET = 'https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/main/'
 
 
 def setup(browser, locale='zh-CN'):
@@ -21,15 +22,23 @@ def setup(browser, locale='zh-CN'):
             route.fulfill(json=[dict(id='fixture', name='Fixture', protocol='openai', baseUrl='https://api.deepseek.com/v1')], headers={'X-Profile-Revisions':'{"fixture":"test"}'})
         elif url == URL+'_hm/fixture/v1/models':
             route.fulfill(json={'data':[{'id':'deepseek-flash'}]})
-        elif url.startswith(BASE) or url=='https://example.com/':
+        elif url == BASE+'index.json':
             network.append(url)
-            route.fulfill(body=(ROOT/url.split('/')[-1]).read_bytes() if url.startswith(BASE) else b'fixture-network',headers={'Access-Control-Allow-Origin':'*'})
+            custom = json.loads((ROOT/'index.json').read_text('utf8'))
+            custom['name'] = 'Custom source'
+            for item in custom['plugins']:
+                item['source'] = BASE + item['id'] + '.plugin.js'
+            route.fulfill(json=custom, headers={'Access-Control-Allow-Origin':'*'})
+        elif url.startswith((BASE, MARKET)) or url=='https://example.com/':
+            network.append(url)
+            route.fulfill(body=(ROOT/url.split('/')[-1]).read_bytes() if url.startswith((BASE, MARKET)) else b'fixture-network',headers={'Access-Control-Allow-Origin':'*'})
         elif url == URL+'_hm/fixture/v1/chat/completions':
             post = req.post_data_json
             posts.append(post)
             tail = post['messages'][-1]
             content = tail['content']
             commands={'calc':[('demo_add',{'a':23,'b':19})], 'count':[('count_lines',{})], 'charts':[('file_insights',{}),('file_insights',{'recursive':True})], 'write':[('demo_write',{'content':'approved'})]}
+            commands['stats'] = [('text_stats', {'text': 'A B\n银河'})]
             if tail['role']=='user' and content in commands:
                 calls=[dict(index=i,id='call'+str(i),type='function',function=dict(name=name,arguments=json.dumps(args))) for i,(name,args) in enumerate(commands[content])]
                 choice = dict(delta={'tool_calls':calls},finish_reason='tool_calls')
@@ -79,10 +88,10 @@ def check(browser):
         click('取消');click('已安装');expect(p.locator('[data-plugin-view]').locator('article')).to_have_count(0)
         install(p,ROOT/'plugin-demo.plugin.js')
         install(p,BASE+'line-counter.plugin.js')
-        click('发现');click('管理来源');p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引')
-        expect(button(p,'检查插件')).to_have_count(3)
+        click('管理来源');p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引')
+        expect(button(p,'检查插件')).to_have_count(4)
         assert network==[BASE+'line-counter.plugin.js',BASE+'index.json']
-        button(p,'检查插件').first.click();click('确认安装');expect(p.get_by_role('dialog')).to_have_count(0)
+        button(p.get_by_role('article').filter(has_text='文件分析图表'),'检查插件').click();click('确认安装');expect(p.get_by_role('dialog')).to_have_count(0)
         esc();expect(p.locator('iframe')).to_have_count(0)
         print('link, file, cancel, index OK')
         click('插件实验室');frame=p.frame_locator('iframe[title="plugin-demo"]')

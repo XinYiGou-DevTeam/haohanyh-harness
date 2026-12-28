@@ -2,6 +2,13 @@ import { pluginId, versionId } from './contract.js'
 import { publicUrl, decode, download } from './network.js'
 import { check, bounded, record } from './schema.js'
 import type { Shared } from './db.js'
+
+export const marketName = 'haohanyh-community-market'
+const repository = 'XinYiGou-DevTeam/' + marketName
+export const marketRepo = 'https://github.com/' + repository
+const marketRoot = 'https://raw.githubusercontent.com/' + repository + '/main/'
+export const marketIndex = marketRoot + 'index.json'
+
 export type IndexEntry = Omit<Shared, 'enabled' | 'sha256'> & {
   sha256?: string
   name: string
@@ -39,6 +46,10 @@ export async function readIndex(source: string, signal: AbortSignal) {
   const data: unknown = JSON.parse(decode(await download(publicUrl(source), 256 * 1024, signal)))
   record(data, ['name', 'plugins'])
   bounded(data.name, 128)
+  const official = source === marketIndex
+  if (official) {
+    check(data.name === marketName, 'pluginIndexError')
+  }
   check(Array.isArray(data.plugins) && data.plugins.length <= 200, 'pluginLimit', '200')
   const ids = new Set<string>()
   for (const item of data.plugins) {
@@ -46,7 +57,10 @@ export async function readIndex(source: string, signal: AbortSignal) {
     bounded(item.name, 80)
     bounded(item.description, 1024)
     bounded(item.author, 100)
-    verifyEntry(item, true)
+    verifyEntry(item, !official)
+    if (official) {
+      check(item.source === marketRoot + 'plugins/' + item.id + '.plugin.js', 'pluginURL')
+    }
     check(!ids.has(item.id), 'pluginConflict', item.id)
     ids.add(item.id)
   }

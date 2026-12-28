@@ -192,6 +192,23 @@
 .market {
   margin-bottom: 12px;
 }
+.guides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-left: auto;
+  margin-right: 10px;
+  font-size: 13px;
+  a {
+    color: var(--accent);
+    text-decoration: none;
+    &:hover,
+    &:focus-visible {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+}
 .sources {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -199,6 +216,7 @@
   margin-bottom: 22px;
   button {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
     min-height: 74px;
     align-content: center;
@@ -216,10 +234,12 @@
       background: var(--dsw-alias-button-ghost-active-fill);
     }
     small {
+      color: var(--muted);
+    }
+    .address {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      color: var(--muted);
     }
   }
 }
@@ -292,6 +312,9 @@
   }
   &[data-icon='plugin-demo'] {
     background: linear-gradient(140deg, #b184f6, #7450c7);
+  }
+  &[data-icon='text-stats'] {
+    background: linear-gradient(140deg, #f5a14b, #cd5731);
   }
 }
 .description {
@@ -371,7 +394,13 @@
   .sync {
     margin-left: auto;
   }
+  .guides {
+    order: 1;
+    width: 100%;
+    margin: 0;
+  }
   .sources {
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     margin-bottom: 10px;
   }

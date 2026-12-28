@@ -1,5 +1,13 @@
 # Haohanyh AI 第二阶段验收报告
 
+## 2026-12-28 官方市场接入复验
+
+公开市场 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的[索引](https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/main/index.json)已发布。插件管理页的「已安装」和「发现」都显示官方市场名称和介绍。下方第二期验收中的三个示例和空索引描述的是接入前的版本。
+
+- `pnpm type`、`pnpm lint`、`pnpm build` 和 `pnpm test` 通过，236 项测试无失败。四组插件浏览器脚本在 [8091 本机生产页](http://127.0.0.1:8091/#plugins) 运行，覆盖自定义索引、离线示例、官方来源加载失败与重试、授权、设置和模拟工具调用。
+- 独立 Chrome 上下文读取真实 GitHub 索引，逐一核对四份脚本的来源和 SHA-256。安装“文字统计”后验证页面和配置变化。按制作教程在单独副本生成并安装“非空行统计”，两行示例及纯空格输入分别返回 2 和 0。测试未调用付费模型。
+- 公开仓库的 [GitHub Actions 检查](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/actions/runs/52292220867)通过。投稿生成器、静态声明检查和摘要生成在本地副本验证，未提交测试投稿。
+
 ## 2026-12-28 第二期插件系统验收
 
 本轮基于 `main` 的 `7de610a` 工作树，任务文档的历史基线为 212 项。下面只记录本轮结果。后文旧记录中的真实供应商验证、历史测试数量和预算数据不作为插件上线依据。

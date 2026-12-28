@@ -115,6 +115,16 @@ export function PluginLogo({ id }: { id: string }) {
         >
           <path d="m8 8-6 6 6 6m12-12 6 6-6 6M16 4l-4 20" />
         </svg>
+      ) : id === 'text-stats' ? (
+        <svg
+          viewBox="0 0 28 28"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        >
+          <path d="M4 8V5h13v3M10.5 5v17M7 22h7M17 12h7m-7 5h7m-7 5h4" />
+        </svg>
       ) : id === 'plugin-demo' ? (
         <svg
           viewBox="0 0 28 28"
