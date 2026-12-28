@@ -28,6 +28,7 @@ export const en = {
   runtimeLimits: 'Max input / output',
   runtimeEstimate: 'Estimated input / budget left',
   runtimeUsage: 'Provider usage (in / out)',
+  runtimeThinkingSource: 'Thinking setting source',
   runtimeLevels: 'Reasoning levels',
   runtimeHistory: 'History in request',
   runtimeEarlier: 'Earlier context was shortened',

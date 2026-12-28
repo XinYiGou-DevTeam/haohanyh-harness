@@ -23,9 +23,12 @@
   overflow-wrap: anywhere;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scroll-color-hover) transparent;
+  scrollbar-width: none;
   outline: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 
   header,
   strong,

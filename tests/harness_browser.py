@@ -95,6 +95,10 @@ def check(browser, width, locale, theme):
             dialog = page.get_by_role('dialog', name='确认启用完全权限？')
             dialog.get_by_role('checkbox').check()
             button('启用完全权限').click()
+        if cn:
+            picker.click()
+            page.locator('button[data-pane="effort"]').click()
+            page.get_by_role('menuitemradio', name='高', exact=True).click()
         title = '你是什么模型？' if cn else 'What model are you?'
         send(title, 1)
         expect(toggles.first).to_have_attribute('aria-expanded', 'false')
@@ -113,10 +117,12 @@ def check(browser, width, locale, theme):
         check_position(toggles.first)
         expect(panel).to_be_focused()
         expect(panel).to_contain_text('Haohanyh Harness')
-        expect(panel).to_contain_text('Flow Mythos')
-        expect(panel).to_contain_text('OpenAI Chat Completions')
+        expect(panel.locator('header + div')).to_have_text('OpenAI Chat Completions')
+        assert 'Flow Mythos' not in panel.inner_text()
         assert toggles.first.bounding_box() == before
         model_rows = panel.locator('dl').first.locator('dd')
+        expect(model_rows.nth(3)).to_have_text('已启用 · 高' if cn else 'Provider default')
+        assert model_rows.nth(3).evaluate('el=>el.offsetHeight<=parseFloat(getComputedStyle(el).lineHeight)')
         for index in (0, 1):
             expect(model_rows.nth(index).locator('svg title')).to_have_text('DeepSeek')
         if desktop:
@@ -168,6 +174,20 @@ def check(browser, width, locale, theme):
         page.keyboard.press('Enter')
         expect(panel.locator('details')).to_have_js_property('open', True)
         details = panel.locator('details')
+        expect(details).to_contain_text('Haohanyh Harness · Flow Mythos')
+        source = details.locator('dt').filter(has_text='思考设置来源' if cn else 'Thinking setting source')
+        expect(source.locator('..').locator('dd')).to_contain_text('用户自定义' if cn else 'Recommended')
+        expect(panel).to_have_css('scrollbar-width', 'none')
+        expect(panel).to_have_css('overflow-y', 'auto')
+        if desktop:
+            panel.hover()
+            page.mouse.wheel(0, 220)
+            page.wait_for_function('el=>el.scrollTop>0', arg=panel.element_handle())
+            expect(details.locator('dt').first).to_be_in_viewport()
+            panel.screenshot(path=OUT / (mode + '-expanded.png'), animations='disabled')
+        page.keyboard.press('End')
+        expect(panel.locator('footer')).to_be_in_viewport()
+        assert panel.evaluate('el=>el.scrollTop>0')
         expect(details).to_contain_text('32K')
         expect(details).to_contain_text('384K')
         expect(details).to_contain_text('588.8K')

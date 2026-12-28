@@ -26,6 +26,7 @@ export const zh = {
   runtimeLimits: '最大输入 / 输出',
   runtimeEstimate: '估算输入 / 预算余量',
   runtimeUsage: '服务商用量（输入 / 输出）',
+  runtimeThinkingSource: '思考设置来源',
   runtimeLevels: '可选思考档位',
   runtimeHistory: '本次历史处理',
   runtimeEarlier: '此前有压缩或截断',

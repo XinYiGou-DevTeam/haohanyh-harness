@@ -130,15 +130,15 @@ function Facts({
     ) : (
       unknown
     )
-  const feature = (f: Feature) =>
+  const featureSource = (f: Feature) =>
     join(
-      t(states[f.state]),
       f.reason === 'auto' && t('uiAuto'),
       f.reason === 'manual' && f.source !== 'manual' && t('uiCustom'),
       f.reason === 'protocol' && t('runtimeProtocol'),
       f.source !== 'unknown' && t(sources[f.source]),
       f.evidence && f.evidence !== f.source && t(sources[f.evidence])
     )
+  const feature = (f: Feature) => join(t(states[f.state]), featureSource(f))
   const row = (key: TranslationKey, value?: ReactNode, valueClass?: string) => (
     <div>
       <dt>{t(key)}</dt>
@@ -152,23 +152,19 @@ function Facts({
     protocol && Object.hasOwn(protocols, protocol) ? protocols[protocol] : unknown
   const legacy = message.capabilitySnapshot
   const share = r && r.input > 0 ? (100 * r.estimatedInput) / r.input : undefined
-  const thinking = p ? (
-    <>
-      {join(
-        feature(p.thinking),
+  const thinkingSource = p && featureSource(p.thinking)
+  const thinking = p
+    ? join(
+        t(states[p.thinking.state]),
         p.adaptive && t('runtimeAdaptive'),
-        p.level && p.level !== 'auto' && t(efforts[p.level])
-      )}
-      {!!p.thinkingBudget && (
-        <>
-          {' '}
-          · {t('uiThinkingBudget2')} {count(p.thinkingBudget)}
-        </>
-      )}
-    </>
-  ) : (
-    (safeLabel(message.thinkingLevel) ?? (message.thinking ? t('uiEnabled') : undefined))
-  )
+        p.thinking.state === 'enabled' &&
+          p.level &&
+          p.level !== 'auto' &&
+          p.level !== 'on' &&
+          p.level !== 'none' &&
+          t(efforts[p.level])
+      )
+    : (safeLabel(message.thinkingLevel) ?? (message.thinking ? t('uiEnabled') : undefined))
   return (
     <>
       <header>
@@ -179,7 +175,7 @@ function Facts({
         {r && <small>{t(r.mode)}</small>}
         {r && <b>{host.framework}</b>}
       </header>
-      {r && <div className={styles.subtitle}>{join(host.code, protocolName)}</div>}
+      {r && <div className={styles.subtitle}>{protocolName}</div>}
       {!r && <p>{t('runtimeLegacy')}</p>}
       {r && r.attempts > 1 && (
         <p>{t('runtimeRounds', { count: r.attempts, tools: r.toolRounds })}</p>
@@ -278,6 +274,8 @@ function Facts({
             {row('uiStreaming2', feature(p.streaming))}
             {p.temperature !== undefined && row('runtimeTemperature', String(p.temperature))}
             {p.topP !== undefined && row('runtimeTopP', String(p.topP))}
+            {thinkingSource && row('runtimeThinkingSource', thinkingSource)}
+            {!!p.thinkingBudget && row('uiThinkingBudget2', count(p.thinkingBudget))}
             {!!p.levels.length &&
               row('runtimeLevels', p.levels.map((level) => t(efforts[level])).join(', '))}
             {row('uiVision2', feature(p.vision))}
