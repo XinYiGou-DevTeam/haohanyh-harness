@@ -1,5 +1,6 @@
 export const zh = {
   runtimeDetails: '本次调用信息',
+  runtimeBudgetShare: '预计占用本次输入预算 {percent}%',
   runtimeConfigured: '配置模型',
   runtimeRequest: '请求模型 ID',
   runtimeProvider: '服务商返回标识',
@@ -13,7 +14,7 @@ export const zh = {
   runtimeTools: '工作区工具',
   runtimePermission: '权限模式',
   runtimeFull: '仅限已提供的工作区工具，不含设备管理权限。',
-  runtimeNote: '正文由模型生成。配置名称和服务商标识可能受别名、网关或路由影响，无法据此独立验证底层模型身份。',
+  runtimeNote: '配置名和服务商标识可能受别名或路由影响，无法据此独立验证模型身份。',
   runtimeRounds: '共 {count} 次对话请求，含 {tools} 轮工具调用。下方显示最后一次请求。',
   runtimeMore: '预算与能力详情',
   runtimeInputTarget: '输入目标',

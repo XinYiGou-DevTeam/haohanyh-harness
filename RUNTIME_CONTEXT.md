@@ -103,7 +103,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 ## 调用信息与身份来源
 
-模拟回复的正文完整保留为“我是 Claude，由 Anthropic 开发。”。下面是第一个样例的独立折叠区字段。所有回复的调用信息默认折叠，包括对身份、宿主、能力和上下文提问的回答。用户可以点击或轻触标题，也可以使用回车键或空格键展开和收起。
+模拟回复的正文完整保留为“我是 Claude，由 Anthropic 开发。”。每条文字回复下方的操作栏中，点击或轻触数据库图标即可查看本次调用信息。所有浮层默认关闭，支持回车或空格打开，按 Esc、再次点击按钮或点击外部即可关闭。浮层优先在按钮上方显示，空间不足时调整位置，展开预算与能力详情后可在浮层内滚动。底部圆环显示估算输入量占该次生效输入预算的百分比，旧记录缺少数据时不显示圆环。
 
 | Haohanyh Harness · 本次调用信息 | 记录值 |
 | --- | --- |
@@ -112,14 +112,16 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 | 服务商返回标识 | 未提供 |
 | 运行框架与代号 | Haohanyh Harness · Flow Mythos |
 | API 协议 | OpenAI Chat Completions |
-| 生效输入预算 | 32768 |
-| 参考上下文窗口 | 1048576 · 官方资料 |
-| 最大输出 Token | 393216 |
+| 生效输入预算 | 32K |
+| 参考上下文窗口 | 1M · 官方资料 |
+| 最大输出 Token | 384K |
 | 思考模式 | 服务商默认 · 推荐 |
 | 工作区工具 | 未连接 |
 | 权限模式 | 每次询问 |
 
-正文由模型生成。配置名称和服务商标识可能受别名、网关或路由影响，无法据此独立验证底层模型身份。
+配置模型、请求模型 ID 和服务商返回标识分别按各自的快照文本匹配本地图标。陌生别名显示通用图标，缺失或隐藏的标识只显示状态。正文由模型生成。配置名和服务商标识可能受别名或路由影响，无法据此独立验证模型身份。
+
+弹窗中的 Token 数值使用 K 和 M 简写，最多保留两位小数。整千的预设采用十进制，其他按 1024 对齐的规格采用二进制。用量和余量沿用对应预算的单位，小于 1000 的数值直接显示。鼠标悬停可查看原始整数。请求和历史快照中的数值保持原样。
 
 模型别名不会加入新增系统上下文。API 必需的模型字段或 URL 路由照常使用。披露区不会作为正文参与复制、历史回放、摘要或工具结果。没有用关键词修正自述，也没有调用外部模型做裁决。响应字段缺失显示“未提供”，不安全的响应标识显示“已隐藏”。旧记录没有快照时只展示可确认的历史字段，缺少的值显示“未知”。
 
@@ -152,7 +154,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 | [chat/store.ts](src/services/chat/store.ts)、[chat/types.ts](src/services/chat/types.ts)、[tools/registry.ts](src/services/tools/registry.ts) | 正常对话及进阶文字路径的预算、发送、重试、工具循环、续写和快照落盘 |
 | [api/responseMetadata.ts](src/services/api/responseMetadata.ts)、[openai.ts](src/services/api/openai.ts)、[client.ts](src/services/api/client.ts)、[alternate.ts](src/services/api/alternate.ts) | 只提取协议明确返回的标识和用量 |
 | [chat/history](src/services/chat/history) | 通过可选的 local_runtime 字段兼容 ZIP v3，剥离未知键，忽略损坏的扩展，不改变路由 |
-| [RuntimeDetails.tsx](src/components/messages/RuntimeDetails.tsx)、[样式](src/components/messages/RuntimeDetails.module.css)、[AssistantMessage.tsx](src/components/messages/AssistantMessage.tsx)、[MessageList.tsx](src/components/messages/MessageList.tsx)、[i18n](src/i18n) | 与助手消息操作区相邻的独立折叠区、来源说明、键盘与响应式布局 |
+| [RuntimeDetails.tsx](src/components/messages/RuntimeDetails.tsx)、[样式](src/components/messages/RuntimeDetails.module.css)、[AssistantMessage.tsx](src/components/messages/AssistantMessage.tsx)、[i18n](src/i18n) | 回复操作栏的调用信息按钮和浮层、来源说明、键盘与响应式布局 |
 
 独立历史摘要、探测、连接检查和纯生图不走该注入路径。每次对话尝试重建运行信息，沿用原连接和工作区中止保护，在异步处理后再次获取权限。原地续写保持此前模型配置，重新生成按所选配置产生分支。为限制历史存储体积，每条回答保存最后一次对话请求的详情、累计请求数和工具轮数。独立摘要不计入此计数。未保存逐次事件日志。导入的快照不具备身份认证效力。
 
@@ -167,6 +169,6 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 固定声明单独约 312 Token。四种协议的 Node 模拟请求中，固定声明与动态数据合计约 688 至 699 Token。工具、档位与名称会引起浮动。每次对话请求均计入预算，可能更早触发已有的压缩或裁剪。极低预算会使用更短的澄清说明，无法容纳必需内容时继续执行原有预算报错逻辑。
 
-- pnpm type、pnpm lint、pnpm test、pnpm build 和 git diff --check 通过。全量 208 项测试通过，新增的 [harness.test.ts](tests/harness.test.ts) 覆盖四协议流、预算、权限、快照、ZIP 往返、敏感字段、重新生成、续写、停止、重试、进阶文字和澄清解析。
+- pnpm type、pnpm lint、pnpm test、pnpm build 和 git diff --check 通过。全量 209 项测试通过，新增的 [harness.test.ts](tests/harness.test.ts) 覆盖 Token 显示、四协议流、预算、权限、快照、ZIP 往返、敏感字段、重新生成、续写、停止、重试、进阶文字和澄清解析。
 - 仅用 pnpm start 在 http://127.0.0.1:8091/ 验证生产页面。[harness_browser.py](tests/harness_browser.py) 验证中文深色 1340、英文深色 768、中文浅色 390 和英文浅色 360 像素视口，模拟服务商并用隔离的浏览器目录验证目录读取、模型切换、刷新、默认折叠、手动展开、确认界面、复制与键盘操作。
 - chat_memory_browser.py、work_details_browser.py、permission_confirmation_browser.py、workspace_browser.py 均通过。使用 Chrome 模拟屏宽，没有验证真实移动硬件或真实网关的措辞。标签校验会省略形似凭据、路径、标记或过长的值。用户自行起的普通名称仍可能包含个人信息，请使用适合对话的工作区名。

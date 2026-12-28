@@ -1,4 +1,5 @@
-import { memo, useState } from 'react'
+import { memo, useId, useLayoutEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import type { AssistantMessage } from '../../services/chat/types.js'
 import { host } from '../../services/harness/identity.js'
@@ -9,8 +10,29 @@ import {
   type RuntimeSnapshot,
 } from '../../services/harness/types.js'
 import { protocols } from '../../services/models/registry.js'
+import { formatTokenCount } from '../../utils/format.js'
+import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
+import { IconButton } from '../base/IconButton.js'
+import { IconChevronDownOutline14 } from '../base/icons.js'
+import { ModelLabel } from '../base/ModelLabel.js'
+import { Tooltip } from '../base/Tooltip.js'
 import { efforts } from '../settings/providerCopy.js'
 import styles from './RuntimeDetails.module.css'
+
+const DatabaseIcon = () => (
+  <svg
+    aria-hidden="true"
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.25"
+  >
+    <ellipse cx="8" cy="3.5" rx="5.75" ry="2.4" />
+    <path d="M2.25 3.5v9c0 1.33 2.57 2.4 5.75 2.4s5.75-1.07 5.75-2.4v-9M2.25 8c0 1.33 2.57 2.4 5.75 2.4s5.75-1.07 5.75-2.4" />
+  </svg>
+)
 
 const sources = {
   official: 'uiOfficial',
@@ -67,15 +89,47 @@ function Facts({
   const p = r?.profile,
     w = r?.workspace
   const unknown = t('uiUnknown')
-  const count = (n?: number) => (Number.isSafeInteger(n) ? String(n) : unknown)
-  const target = (saved?: number, auto?: number) =>
-    saved
-      ? join(saved, t('uiCustom'), auto && t('uiRecommended') + ' ' + count(auto))
-      : auto
-        ? join(auto, t('uiAuto'))
-        : unknown
+  const model = (id?: string) => id && <ModelLabel id={id} wrap />
+  const count = (n?: number, basis?: number) => {
+    if (n === undefined || !Number.isSafeInteger(n) || n < 0) {
+      return unknown
+    }
+    const exact = n + ' Token'
+    return (
+      <data value={n} title={exact} aria-label={exact}>
+        {formatTokenCount(n, basis)}
+      </data>
+    )
+  }
+  const pair = (input: ReactNode, output: ReactNode) => (
+    <>
+      {input} / {output}
+    </>
+  )
+  const target = (saved?: number, auto?: number) => {
+    if (!saved && !auto) {
+      return unknown
+    }
+    return (
+      <>
+        {count(saved ?? auto)} · {t(saved ? 'uiCustom' : 'uiAuto')}
+        {!!saved && !!auto && (
+          <>
+            {' '}
+            · {t('uiRecommended')} {count(auto)}
+          </>
+        )}
+      </>
+    )
+  }
   const spec = (value?: NonNullable<typeof p>['window']) =>
-    value ? join(value.value, t(sources[value.source])) : unknown
+    value ? (
+      <>
+        {count(value.value)} · {t(sources[value.source])}
+      </>
+    ) : (
+      unknown
+    )
   const feature = (f: Feature) =>
     join(
       t(states[f.state]),
@@ -85,45 +139,83 @@ function Facts({
       f.source !== 'unknown' && t(sources[f.source]),
       f.evidence && f.evidence !== f.source && t(sources[f.evidence])
     )
-  const row = (key: TranslationKey, value?: string) => (
+  const row = (key: TranslationKey, value?: ReactNode, valueClass?: string) => (
     <div>
       <dt>{t(key)}</dt>
-      <dd dir="auto">{value || unknown}</dd>
+      <dd dir="auto" className={valueClass}>
+        {value || unknown}
+      </dd>
     </div>
   )
   const protocol = p?.protocol ?? message.protocol
+  const protocolName =
+    protocol && Object.hasOwn(protocols, protocol) ? protocols[protocol] : unknown
   const legacy = message.capabilitySnapshot
-  const mode = r?.mode ?? message.mode
-  const thinking = p
-    ? join(
+  const share = r && r.input > 0 ? (100 * r.estimatedInput) / r.input : undefined
+  const thinking = p ? (
+    <>
+      {join(
         feature(p.thinking),
         p.adaptive && t('runtimeAdaptive'),
-        p.level && p.level !== 'auto' && t(efforts[p.level]),
-        p.thinkingBudget && t('uiThinkingBudget2') + ' ' + count(p.thinkingBudget)
-      )
-    : (safeLabel(message.thinkingLevel) ?? (message.thinking ? t('uiEnabled') : undefined))
+        p.level && p.level !== 'auto' && t(efforts[p.level])
+      )}
+      {!!p.thinkingBudget && (
+        <>
+          {' '}
+          · {t('uiThinkingBudget2')} {count(p.thinkingBudget)}
+        </>
+      )}
+    </>
+  ) : (
+    (safeLabel(message.thinkingLevel) ?? (message.thinking ? t('uiEnabled') : undefined))
+  )
   return (
-    <div className={styles.facts}>
+    <>
+      <header>
+        <strong>
+          <DatabaseIcon />
+          {t('runtimeDetails')}
+        </strong>
+        {r && <small>{t(r.mode)}</small>}
+        {r && <b>{host.framework}</b>}
+      </header>
+      {r && <div className={styles.subtitle}>{join(host.code, protocolName)}</div>}
       {!r && <p>{t('runtimeLegacy')}</p>}
       {r && r.attempts > 1 && (
         <p>{t('runtimeRounds', { count: r.attempts, tools: r.toolRounds })}</p>
       )}
+      <div className={styles.note}>
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 14 14"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.2"
+        >
+          <circle cx="7" cy="7" r="5.6" />
+          <path strokeLinecap="round" d="M7 6.4v3M7 4.4v.1" />
+        </svg>
+        {t('runtimeNote')}
+      </div>
       <dl>
-        {row('runtimeConfigured', p ? p.configured : safeLabel(message.model))}
-        {row('runtimeRequest', p?.request)}
+        {row('runtimeConfigured', model(p ? p.configured : safeLabel(message.model)))}
+        {row('runtimeRequest', model(p?.request))}
         {row(
           'runtimeProvider',
-          r ? (r.provider ?? t(r.providerHidden ? 'runtimeHidden' : 'runtimeMissing')) : unknown
+          r
+            ? (model(r.provider) ?? t(r.providerHidden ? 'runtimeHidden' : 'runtimeMissing'))
+            : unknown
         )}
-        {row('runtimeHost', r ? join(host.framework, host.code) : unknown)}
-        {row(
-          'runtimeProtocol',
-          protocol && Object.hasOwn(protocols, protocol) ? protocols[protocol] : unknown
-        )}
-        {row('runtimeInput', count(r?.input ?? message.contextBudget))}
-        {row('runtimeWindow', p ? spec(p.window) : count(legacy?.contextWindow))}
-        {row('uiMaxOutputTokens', count(p?.output ?? message.maxOutputTokens))}
+        {!r && row('runtimeHost', unknown)}
+        {!r && row('runtimeProtocol', protocolName)}
         {row('uiThinking2', thinking)}
+      </dl>
+      <dl>
+        {row('runtimeInput', count(r?.input ?? message.contextBudget), styles.tokens)}
+        {row('runtimeWindow', p ? spec(p.window) : count(legacy?.contextWindow), styles.tokens)}
+        {row('uiMaxOutputTokens', count(p?.output ?? message.maxOutputTokens), styles.tokens)}
         {row(
           'runtimeTools',
           w
@@ -142,27 +234,37 @@ function Facts({
         )}
       </dl>
       {w?.permission === 'full' && <p>{t('runtimeFull')}</p>}
-      <p>{t('runtimeNote')}</p>
       {p && r && w && (
         <details>
-          <summary>{t('runtimeMore')}</summary>
+          <summary>
+            {t('runtimeMore')}
+            <IconChevronDownOutline14 />
+          </summary>
           <dl>
-            {row('runtimeMode', mode && t(mode))}
+            {row('runtimeHost', join(host.framework, host.code))}
+            {row('runtimeProtocol', protocolName)}
+            {row('runtimeMode', t(r.mode))}
             {r.imageActions !== undefined &&
               row('runtimeImageActions', t(r.imageActions ? 'uiEnabled' : 'uiDisabled'))}
             {row('runtimeInputTarget', target(p.savedInput, p.autoInput))}
             {r.input < p.input && row('runtimeBeforeRetry', count(p.input))}
             {row('runtimeOutputTarget', target(p.savedOutput, p.autoOutput))}
-            {row('runtimeLimits', spec(p.maxInput) + ' / ' + spec(p.maxOutput))}
+            {row('runtimeLimits', pair(spec(p.maxInput), spec(p.maxOutput)))}
             {p.windowCap && row('uiContextLimit', count(p.windowCap))}
             {p.inputCap && row('uiInputLimit', count(p.inputCap))}
             {p.outputCap && row('uiOutputLimit', count(p.outputCap))}
-            {row('uiAvailableInput', count(p.room))}
+            {row('uiAvailableInput', count(p.room, p.windowCap ?? p.window?.value))}
             {row(
               'runtimeEstimate',
-              count(r.estimatedInput) + ' / ' + count(Math.max(0, r.input - r.estimatedInput))
+              pair(
+                count(r.estimatedInput, r.input),
+                count(Math.max(0, r.input - r.estimatedInput), r.input)
+              )
             )}
-            {row('runtimeUsage', count(r.reportedInput) + ' / ' + count(r.reportedOutput))}
+            {row(
+              'runtimeUsage',
+              pair(count(r.reportedInput, r.input), count(r.reportedOutput, p.output))
+            )}
             {row('runtimeCompression', t(compression[r.compression]))}
             {row(
               'runtimeHistory',
@@ -194,7 +296,31 @@ function Facts({
           </dl>
         </details>
       )}
-    </div>
+      {share !== undefined && (
+        <footer>
+          <svg
+            aria-hidden="true"
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+          >
+            <circle cx="7" cy="7" r="5.9" opacity="0.32" />
+            <circle
+              cx="7"
+              cy="7"
+              r="5.9"
+              pathLength="100"
+              strokeDasharray={Math.min(share, 100) + ' 100'}
+              transform="rotate(-90 7 7)"
+            />
+          </svg>
+          {t('runtimeBudgetShare', { percent: Math.round(share * 10) / 10 })}
+        </footer>
+      )}
+    </>
   )
 }
 
@@ -205,14 +331,81 @@ export const RuntimeDetails = memo(function RuntimeDetails({
 }) {
   const t = useTranslate()
   const [open, setOpen] = useState(false)
+  const id = useId()
+  const label = t('runtimeDetails')
+  const { anchorRef, floatingRef, position } = useAnchoredPosition<HTMLSpanElement, HTMLDivElement>(
+    open,
+    {
+      side: 'top',
+      align: 'center',
+      maxHeightAlign: 'start',
+      maxHeight: 560,
+      minSpace: 460,
+      offset: 7,
+    }
+  )
+  const close = () => {
+    setOpen(false)
+    if (floatingRef.current?.contains(document.activeElement)) {
+      anchorRef.current?.querySelector('button')?.focus({ preventScroll: true })
+    }
+  }
+  useDismiss(open, [anchorRef, floatingRef], close, { captureEscape: true })
+  const positioned = open && !!position
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current
+    if (!positioned || !anchor) {
+      return
+    }
+    floatingRef.current?.focus({ preventScroll: true })
+    // Dismiss if the message scrolls out of view, including behind the composer.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) {
+        setOpen(false)
+      }
+    })
+    observer.observe(anchor)
+    return () => observer.disconnect()
+  }, [positioned, anchorRef, floatingRef])
   return (
-    <details
-      className={styles.details}
-      open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary>{join(host.framework, t('runtimeDetails'))}</summary>
-      {open && <Facts message={message} snapshot={readRuntime(message.runtime)} />}
-    </details>
+    <>
+      <span className={styles.anchor} ref={anchorRef}>
+        <Tooltip content={open ? null : label} placement="bottom">
+          <IconButton
+            icon={<DatabaseIcon />}
+            aria-label={label}
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            aria-controls={open ? id : undefined}
+            onClick={() => setOpen((current) => !current)}
+          />
+        </Tooltip>
+      </span>
+      {open &&
+        createPortal(
+          <div
+            ref={floatingRef}
+            id={id}
+            role="dialog"
+            aria-label={label}
+            tabIndex={-1}
+            className={styles.panel}
+            style={position ?? { visibility: 'hidden' }}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Tab' &&
+                (event.shiftKey ||
+                  event.target !== event.currentTarget ||
+                  !event.currentTarget.querySelector('summary'))
+              ) {
+                close()
+              }
+            }}
+          >
+            <Facts message={message} snapshot={readRuntime(message.runtime)} />
+          </div>,
+          document.body
+        )}
+    </>
   )
 })

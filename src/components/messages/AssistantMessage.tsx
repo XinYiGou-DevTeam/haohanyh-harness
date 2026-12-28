@@ -196,7 +196,6 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         </div>
       ) : null}
-      {!streaming && message.mode !== 'image' && <RuntimeDetails message={message} />}
       {streaming || message.mode === 'image' ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
@@ -213,6 +212,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                 }
               }}
             />
+            <RuntimeDetails message={message} />
           </div>
           {canRetry && isLast && canContinueReply(message) ? (
             <Button

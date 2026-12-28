@@ -1,5 +1,8 @@
 declare const styles: {
-  readonly details: string
-  readonly facts: string
+  readonly anchor: string
+  readonly panel: string
+  readonly subtitle: string
+  readonly note: string
+  readonly tokens: string
 }
 export = styles

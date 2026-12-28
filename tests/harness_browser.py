@@ -13,7 +13,7 @@ OUT = Path('tmp/runtime-context')
 def check(browser, width, locale, theme):
     cn = locale == 'zh-CN'
     desktop = width > 1000
-    page = browser.new_page(locale=locale, viewport={'width': width, 'height': 990},
+    page = browser.new_page(locale=locale, viewport={'width': width, 'height': 990}, has_touch=width < 768,
                             color_scheme=theme, reduced_motion='reduce', service_workers='block')
     page.set_default_timeout(6000)
     page.add_init_script("localStorage.setItem('haohanyh-harness:theme-preference','" + theme + "');" +
@@ -37,6 +37,10 @@ def check(browser, width, locale, theme):
                       'usage': {'prompt_tokens': 910, 'completion_tokens': 12}}
             if len(requests) > 1:
                 result['model'] = LONG
+            elif not cn:
+                result['model'] = 'anthropic/claude-sonnet-4.6'
+            elif not desktop:
+                result['model'] = MODEL
             if len(requests) == 3:
                 call = {'index': 0, 'id': 'list', 'type': 'function',
                         'function': {'name': 'list_dir', 'arguments': '{"path":"."}'}}
@@ -54,9 +58,23 @@ def check(browser, width, locale, theme):
     page.route('**/*', fixture)
     button = lambda name: page.get_by_role('button', name=name, exact=True)
     editor = page.locator('#chat-input')
-    label = 'Haohanyh Harness · ' + ('本次调用信息' if cn else 'Request details')
-    toggles = page.locator('summary').filter(has_text=label)
-    cards = toggles.locator('..')
+    label = '本次调用信息' if cn else 'Request details'
+    toggles = button(label)
+    panel = page.get_by_role('dialog', name=label, exact=True)
+
+    def check_position(trigger):
+        expect(panel).to_be_visible()
+        expect(panel).to_have_count(1)
+        expect(trigger).to_have_attribute('aria-expanded', 'true')
+        assert panel.get_attribute('id') == trigger.get_attribute('aria-controls')
+        assert panel.evaluate('''el=>el.scrollWidth<=el.clientWidth+1 &&
+            document.documentElement.scrollWidth<=innerWidth''')
+        box, icon = panel.bounding_box(), trigger.bounding_box()
+        size = page.viewport_size
+        assert 7 <= box['x'] <= size['width'] - box['width'] - 7, box
+        assert 7 <= box['y'] <= size['height'] - box['height'] - 7, box
+        assert box['y'] + box['height'] < icon['y'] or icon['y'] + icon['height'] < box['y']
+
     mode = f'{locale}-{width}-{theme}'
 
     def send(question, number):
@@ -79,42 +97,110 @@ def check(browser, width, locale, theme):
             button('启用完全权限').click()
         title = '你是什么模型？' if cn else 'What model are you?'
         send(title, 1)
-        expect(cards.first).to_have_js_property('open', False)
-        toggles.first.click()
-        expect(cards.first).to_have_js_property('open', True)
-        expect(cards.first).to_contain_text('未提供' if cn else 'Not provided')
-        expect(cards.first).to_contain_text(MODEL)
-        expect(cards.first).not_to_contain_text('Private fixture')
-        expect(cards.first).not_to_contain_text('flow-mythos:')
-        expect(cards.first).not_to_contain_text('Claude')
+        expect(toggles.first).to_have_attribute('aria-expanded', 'false')
+        expect(panel).to_have_count(0)
+        OUT.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=OUT / (mode + '-closed.png'), animations='disabled')
         if desktop:
-            expect(cards.first).to_contain_text('不含设备管理权限')
+            toggles.first.hover()
+            expect(page.get_by_role('tooltip')).to_have_text(label)
+            expect(panel).to_have_count(0)
+        before = toggles.first.bounding_box()
+        if width < 768:
+            toggles.first.tap()
+        else:
+            toggles.first.click()
+        check_position(toggles.first)
+        expect(panel).to_be_focused()
+        expect(panel).to_contain_text('Haohanyh Harness')
+        expect(panel).to_contain_text('Flow Mythos')
+        expect(panel).to_contain_text('OpenAI Chat Completions')
+        assert toggles.first.bounding_box() == before
+        model_rows = panel.locator('dl').first.locator('dd')
+        for index in (0, 1):
+            expect(model_rows.nth(index).locator('svg title')).to_have_text('DeepSeek')
+        if desktop:
+            expect(model_rows.nth(2)).to_have_text('未提供')
+            expect(model_rows.nth(2).locator('svg, img')).to_have_count(0)
+        elif cn:
+            expect(model_rows.nth(2).locator('svg title')).to_have_text('DeepSeek')
+        else:
+            expect(model_rows.nth(2)).to_contain_text('anthropic/claude-sonnet-4.6')
+            logo = model_rows.nth(2).locator('img')
+            expect(logo).to_be_visible()
+            assert logo.evaluate('img=>img.complete && img.naturalWidth>0')
+        budget = panel.locator('dl').nth(1).locator('data')
+        expect(budget).to_have_text(['32K', '1M', '384K'])
+        for index, exact in enumerate([32768, 1048576, 393216]):
+            expect(budget.nth(index)).to_have_attribute('title', f'{exact} Token')
+            expect(budget.nth(index)).to_have_attribute('value', str(exact))
+        expect(panel).to_contain_text(MODEL)
+        expect(panel).not_to_contain_text('Private fixture')
+        expect(panel).not_to_contain_text('flow-mythos:')
+        expect(panel).not_to_contain_text(ANSWER)
+        if desktop:
+            expect(panel).to_contain_text('不含设备管理权限')
         prompt = requests[0]['messages'][0]['content']
         assert prompt.count('Haohanyh Harness') == 1 and MODEL not in prompt
         data = json.loads(prompt.split('Runtime Context (')[1].split('\n')[1])
+        tokens = data['tokens']
+        percent = 100 * tokens['estimatedInput'] / tokens['effectiveInput']
+        expect(panel.locator('footer')).to_contain_text(f'{round(percent, 1):g}%')
         assert data['workspace']['permission'] == ('full' if desktop else 'ask')
         assert data['workspace']['binding'] == 'none' and 'tools' not in requests[0]
-        OUT.mkdir(parents=True, exist_ok=True)
         (OUT / (mode + '.txt')).write_text(prompt, encoding='utf8')
-        cards.first.evaluate("el=>el.scrollIntoView({block:'center'})")
-        page.wait_for_timeout(250)
+        expect(page.get_by_role('tooltip')).to_have_count(0)
+        panel.screenshot(path=OUT / (mode + '-panel.png'), animations='disabled')
         page.screenshot(path=OUT / (mode + '.png'), animations='disabled')
+        if width == 360:
+            page.set_viewport_size({'width': 320, 'height': 568})
+            expect(panel).to_have_css('width', '304px')
+            check_position(toggles.first)
+            page.set_viewport_size({'width': width, 'height': 990})
+            expect(panel).to_have_css('width', '344px')
         button('复制' if cn else 'Copy').last.click()
         page.wait_for_function('expected=>window.copied===expected', arg=ANSWER)
+        expect(panel).to_have_count(0)
         toggles.first.press('Enter')
-        expect(cards.first).to_have_js_property('open', False)
+        expect(panel).to_be_focused()
+        page.keyboard.press('Tab')
+        expect(panel.locator('summary')).to_be_focused()
+        page.keyboard.press('Enter')
+        expect(panel.locator('details')).to_have_js_property('open', True)
+        details = panel.locator('details')
+        expect(details).to_contain_text('32K')
+        expect(details).to_contain_text('384K')
+        expect(details).to_contain_text('588.8K')
+        expect(details).to_contain_text('910 / 12')
+        assert details.locator('data').evaluate_all('''items=>items.every(el=>
+            Number(el.value)<1000 || /[KM]$/.test(el.textContent))''')
+        page.keyboard.press('Escape')
+        expect(toggles.first).to_be_focused()
+        expect(panel).to_have_count(0)
+        toggles.first.click()
+        expect(panel).to_be_visible()
+        toggles.first.click()
+        expect(panel).to_have_count(0)
         if desktop:
             picker.click()
             menu = page.get_by_role('menu')
             menu.get_by_role('menuitem').first.click()
             menu.get_by_role('menuitemradio', name='deepseek-pro', exact=True).click()
         send('比较 Claude 和 DeepSeek' if cn else 'Compare Claude and DeepSeek', 2)
-        expect(cards.last).to_have_js_property('open', False)
+        expect(toggles.last).to_have_attribute('aria-expanded', 'false')
         toggles.last.press('Space')
-        expect(cards.last).to_contain_text(LONG)
-        cards.last.locator('summary').last.click()
-        expect(cards.last).to_contain_text('910 / 12')
-        assert cards.last.evaluate('el=>el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth')
+        expect(panel).to_contain_text(LONG)
+        expect(model_rows.nth(2).locator('svg')).to_be_visible()
+        expect(model_rows.nth(2).locator('svg title')).to_have_count(0)
+        assert model_rows.nth(2).evaluate('el=>el.scrollWidth<=el.clientWidth+1 && el.offsetHeight>30')
+        panel.locator('summary').last.click()
+        expect(panel).to_contain_text('910 / 12')
+        check_position(toggles.last)
+        panel.evaluate('el=>el.scrollTop=el.scrollHeight')
+        assert panel.evaluate('el=>el.scrollTop>0')
+        check_position(toggles.last)
+        page.keyboard.press('Escape')
+        expect(panel).to_have_count(0)
         assert 'runtimeDetails' not in str(requests[1]) and 'Private fixture' not in str(requests[1])
         assert str(requests[1]).count('Haohanyh Harness') == 1
         if desktop:
@@ -122,14 +208,16 @@ def check(browser, width, locale, theme):
             page.reload()
             page.locator('#chat-sider').get_by_text(title, exact=True).first.click()
             expect(toggles).to_have_count(2)
-            expect(cards.first).to_have_js_property('open', False)
+            expect(toggles.first).to_have_attribute('aria-expanded', 'false')
             toggles.first.click()
-            expect(cards.first).to_contain_text(MODEL)
-            expect(cards.first).not_to_contain_text('deepseek-pro')
-            expect(cards.last).to_have_js_property('open', False)
+            expect(panel).to_contain_text(MODEL)
+            expect(panel).not_to_contain_text('deepseek-pro')
+            page.keyboard.press('Escape')
+            expect(toggles.last).to_have_attribute('aria-expanded', 'false')
             toggles.last.click()
-            expect(cards.last).to_contain_text('deepseek-pro')
-            expect(cards.last).to_contain_text(LONG)
+            expect(panel).to_contain_text('deepseek-pro')
+            expect(panel).to_contain_text(LONG)
+            page.keyboard.press('Escape')
             picker.click()
             menu.get_by_role('menuitem').first.click()
             menu.get_by_role('menuitemradio', name=MODEL, exact=True).click()
@@ -148,17 +236,18 @@ def check(browser, width, locale, theme):
             editor.fill('你有哪些工具？帮我看看项目。')
             button('发送').last.click()
             expect(toggles).to_have_count(3)
-            expect(cards.last).to_have_js_property('open', False)
+            expect(toggles.last).to_have_attribute('aria-expanded', 'false')
             expect(page.get_by_text('选择范围', exact=True)).to_be_visible()
             page.keyboard.press('Escape')
             toggles.last.click()
-            expect(cards.last).to_have_js_property('open', True)
-            expect(cards.last).to_contain_text('fixture-project')
-            expect(cards.last).to_contain_text('未提供')
-            expect(cards.last).not_to_contain_text('listing-model')
-            expect(cards.last).to_contain_text('不含设备管理权限')
+            check_position(toggles.last)
+            assert panel.bounding_box()['y'] < toggles.last.bounding_box()['y']
+            expect(panel).to_contain_text('fixture-project')
+            expect(panel).to_contain_text('未提供')
+            expect(panel).not_to_contain_text('listing-model')
+            expect(panel).to_contain_text('不含设备管理权限')
             assert 'flow-mythos:clarify' not in page.locator('body').inner_text()
-            cards.last.locator('summary').last.click()
+            panel.locator('summary').last.click()
             assert 'README.md' in str(requests[3]['messages'])
             for req in requests[2:]:
                 section = json.loads(req['messages'][0]['content'].split('Runtime Context (')[1].split('\n')[1])
@@ -167,12 +256,15 @@ def check(browser, width, locale, theme):
                 names = [tool['function']['name'] for tool in req['tools']]
                 assert sorted(names) == sorted(w['readTools'] + w['writeTools'])
                 for name in names:
-                    expect(cards.last).to_contain_text(name)
-            expect(cards.first).not_to_contain_text('fixture-project')
+                    expect(panel).to_contain_text(name)
             (OUT / 'workspace.txt').write_text(requests[-1]['messages'][0]['content'], encoding='utf8')
-            cards.last.screenshot(path=OUT / 'workspace.png', animations='disabled')
+            panel.screenshot(path=OUT / 'workspace.png', animations='disabled')
+            page.keyboard.press('Escape')
+            toggles.first.click()
+            expect(panel).not_to_contain_text('fixture-project')
+            expect(panel).to_contain_text(MODEL)
         assert len(requests) == (4 if desktop else 2) and not errors, errors
-        print('PASS', mode, 'collapsed by default, manual disclosure, copy, wrapping, request count')
+        print('PASS', mode, 'model logos, token labels, popover, keyboard, copy, wrapping, request count')
     except Exception:
         print(mode, errors, page.locator('body').inner_text()[-1100:])
         raise

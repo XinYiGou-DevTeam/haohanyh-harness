@@ -6,6 +6,7 @@ import type { AssistantMessage, Session } from '../src/services/chat/types.ts'
 import { resolveModel } from '../src/services/models/capabilities.ts'
 import { identity } from '../src/services/harness/identity.ts'
 import { readRuntime, safeLabel, workspaceLabel } from '../src/services/harness/types.ts'
+import { formatTokenCount } from '../src/utils/format.ts'
 
 Object.assign(globalThis, {
   __API_ORIGIN__: 'https://example.invalid',
@@ -64,6 +65,30 @@ const defaults = {
   previouslyCompacted: false,
   definitions: undefined,
 }
+
+test('compact token labels retain decimal presets and binary model limits', () => {
+  for (const [tokens, label] of [
+    [0, '0'],
+    [910, '910'],
+    [1000, '1K'],
+    [1024, '1K'],
+    [32768, '32K'],
+    [393216, '384K'],
+    [1048576, '1M'],
+    [2097152, '2M'],
+    [128000, '128K'],
+    [200000, '200K'],
+    [1000000, '1M'],
+    [1500000, '1.5M'],
+    [999999, '1M'],
+    [602931, '602.93K'],
+  ] as const) {
+    assert.equal(formatTokenCount(tokens), label)
+  }
+  assert.equal(formatTokenCount(1453, 32768), '1.42K')
+  assert.equal(formatTokenCount(31315, 32768), '30.58K')
+  assert.equal(formatTokenCount(602931, 1048576), '588.8K')
+})
 
 test('capabilities preserve evidence, manual disabling, protocol limits, provider defaults and automatic budgets', () => {
   const c = {

@@ -1,5 +1,20 @@
 const pad = (value: number, length = 2): string => String(value).padStart(length, '0')
 
+/** Use the parent budget's scale for both consumption and remaining space. */
+export function formatTokenCount(tokens: number, basis = tokens): string {
+  if (tokens < 1000) {
+    return String(tokens)
+  }
+  const base = basis % 1000 !== 0 && basis % 1024 === 0 ? 1024 : 1000
+  const millions = tokens >= base * base
+  const value = tokens / (millions ? base * base : base)
+  const rounded = Number(value.toFixed(2))
+  if (!millions && rounded === base) {
+    return '1M'
+  }
+  return rounded + (millions ? 'M' : 'K')
+}
+
 const toDate = (value: string | number | Date): Date | null => {
   const date = value instanceof Date ? value : new Date(value)
   return Number.isNaN(date.getTime()) ? null : date

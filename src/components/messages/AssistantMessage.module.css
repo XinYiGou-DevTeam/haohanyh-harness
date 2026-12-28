@@ -125,8 +125,15 @@
   transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
+.actions:has([aria-expanded='true']),
 .alwaysShow {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .actions {
+    opacity: 1;
+  }
 }
 
 .continueButton {

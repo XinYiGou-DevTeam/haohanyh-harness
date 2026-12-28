@@ -133,6 +133,7 @@ export type ModelLabelProps = {
   title?: string
   name?: string
   provider?: string
+  wrap?: boolean
 }
 
 export const ModelLabel = memo(function ModelLabel({
@@ -140,6 +141,7 @@ export const ModelLabel = memo(function ModelLabel({
   title,
   name,
   provider,
+  wrap,
 }: ModelLabelProps) {
   const brand = modelBrand(id, name, provider)
   const Icon = icons[brand]
@@ -150,7 +152,7 @@ export const ModelLabel = memo(function ModelLabel({
       ? (title ?? id) + ' · NovelAI'
       : title
   return (
-    <span className={s.label} title={hint}>
+    <span className={wrap ? s.wrapped : s.label} title={hint}>
       {exactIcon || familyIcon ? (
         <img
           className={s.image}

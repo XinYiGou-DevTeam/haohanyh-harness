@@ -113,10 +113,12 @@ def check(browser, scenario):
         }''', [TITLE, model, 24 if files else 5 if scenario in ('overflow', 'repeat', 'started') else 12, LEDGER, files])
         reopen()
         if scenario == 'overflow':
-            legacy = page.locator('summary').filter(has_text='本次调用信息').first
+            legacy = button('本次调用信息').first
+            panel = page.get_by_role('dialog', name='本次调用信息')
             legacy.click()
-            expect(legacy.locator('..')).to_contain_text('此回复没有完整的调用快照')
-            expect(legacy.locator('..')).to_contain_text('未知')
+            expect(panel).to_contain_text('此回复没有完整的调用快照')
+            expect(panel).to_contain_text('未知')
+            expect(panel.locator('footer')).to_have_count(0)
             legacy.click()
         send('继续，预算是多少？')
         if scenario == 'stop':
