@@ -103,7 +103,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 ## 调用信息与身份来源
 
-模拟回复的正文完整保留为“我是 Claude，由 Anthropic 开发。”。下面是第一个样例的独立折叠区字段。中文或英文的直接身份、宿主、能力和上下文提问会自动展开。用户可以用鼠标、触摸或键盘切换。
+模拟回复的正文完整保留为“我是 Claude，由 Anthropic 开发。”。下面是第一个样例的独立折叠区字段。所有回复的调用信息默认折叠，包括对身份、宿主、能力和上下文提问的回答。用户可以点击或轻触标题，也可以使用回车键或空格键展开和收起。
 
 | Haohanyh Harness · 本次调用信息 | 记录值 |
 | --- | --- |
@@ -147,7 +147,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 | --- | --- |
 | [identity.ts](src/services/harness/identity.ts)、[prompt.ts](src/services/harness/prompt.ts) | 固定声明、白名单 JSON、预留与最终估算、紧预算下的简短澄清说明 |
 | [capabilities.ts](src/services/harness/capabilities.ts)、[runtime.ts](src/services/harness/runtime.ts) | 借用已有能力解析、思考参数映射、工作区绑定与权限判断，构建本次请求事实 |
-| [types.ts](src/services/harness/types.ts)、[intent.ts](src/services/harness/intent.ts) | 限长标签、可选快照的结构校验与中英文提问规则 |
+| [types.ts](src/services/harness/types.ts) | 限长标签、可选快照的结构校验 |
 | [models/capabilities.ts](src/services/models/capabilities.ts)、[modelLimits.ts](src/services/models/modelLimits.ts) | 从同一次计算保留自动目标、手动覆盖前的证据和各项规格来源 |
 | [chat/store.ts](src/services/chat/store.ts)、[chat/types.ts](src/services/chat/types.ts)、[tools/registry.ts](src/services/tools/registry.ts) | 正常对话及进阶文字路径的预算、发送、重试、工具循环、续写和快照落盘 |
 | [api/responseMetadata.ts](src/services/api/responseMetadata.ts)、[openai.ts](src/services/api/openai.ts)、[client.ts](src/services/api/client.ts)、[alternate.ts](src/services/api/alternate.ts) | 只提取协议明确返回的标识和用量 |
@@ -167,6 +167,6 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 固定声明单独约 312 Token。四种协议的 Node 模拟请求中，固定声明与动态数据合计约 688 至 699 Token。工具、档位与名称会引起浮动。每次对话请求均计入预算，可能更早触发已有的压缩或裁剪。极低预算会使用更短的澄清说明，无法容纳必需内容时继续执行原有预算报错逻辑。
 
-- pnpm type、pnpm lint、pnpm test、pnpm build 和 git diff --check 通过。全量 209 项测试通过，新增的 [harness.test.ts](tests/harness.test.ts) 覆盖四协议流、预算、权限、快照、ZIP 往返、敏感字段、重新生成、续写、停止、重试、进阶文字和澄清解析。
-- 仅用 pnpm start 在 http://127.0.0.1:8091/ 验证生产页面。[harness_browser.py](tests/harness_browser.py) 验证中文深色 1340、英文深色 768、中文浅色 390 和英文浅色 360 像素视口，模拟服务商并用隔离的浏览器目录验证目录读取、模型切换、刷新、确认界面、复制与键盘操作。
-- chat_memory_browser.py、work_details_browser.py、permission_confirmation_browser.py、workspace_browser.py 均通过。使用 Chrome 模拟屏宽，没有验证真实移动硬件或真实网关的措辞。意图识别只处理短问题，可能漏判或误判，只影响默认展开。标签校验会省略形似凭据、路径、标记或过长的值。用户自行起的普通名称仍可能包含个人信息，请使用适合对话的工作区名。
+- pnpm type、pnpm lint、pnpm test、pnpm build 和 git diff --check 通过。全量 208 项测试通过，新增的 [harness.test.ts](tests/harness.test.ts) 覆盖四协议流、预算、权限、快照、ZIP 往返、敏感字段、重新生成、续写、停止、重试、进阶文字和澄清解析。
+- 仅用 pnpm start 在 http://127.0.0.1:8091/ 验证生产页面。[harness_browser.py](tests/harness_browser.py) 验证中文深色 1340、英文深色 768、中文浅色 390 和英文浅色 360 像素视口，模拟服务商并用隔离的浏览器目录验证目录读取、模型切换、刷新、默认折叠、手动展开、确认界面、复制与键盘操作。
+- chat_memory_browser.py、work_details_browser.py、permission_confirmation_browser.py、workspace_browser.py 均通过。使用 Chrome 模拟屏宽，没有验证真实移动硬件或真实网关的措辞。标签校验会省略形似凭据、路径、标记或过长的值。用户自行起的普通名称仍可能包含个人信息，请使用适合对话的工作区名。

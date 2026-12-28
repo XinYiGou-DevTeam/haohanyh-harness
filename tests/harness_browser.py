@@ -79,6 +79,8 @@ def check(browser, width, locale, theme):
             button('启用完全权限').click()
         title = '你是什么模型？' if cn else 'What model are you?'
         send(title, 1)
+        expect(cards.first).to_have_js_property('open', False)
+        toggles.first.click()
         expect(cards.first).to_have_js_property('open', True)
         expect(cards.first).to_contain_text('未提供' if cn else 'Not provided')
         expect(cards.first).to_contain_text(MODEL)
@@ -120,6 +122,8 @@ def check(browser, width, locale, theme):
             page.reload()
             page.locator('#chat-sider').get_by_text(title, exact=True).first.click()
             expect(toggles).to_have_count(2)
+            expect(cards.first).to_have_js_property('open', False)
+            toggles.first.click()
             expect(cards.first).to_contain_text(MODEL)
             expect(cards.first).not_to_contain_text('deepseek-pro')
             expect(cards.last).to_have_js_property('open', False)
@@ -144,14 +148,16 @@ def check(browser, width, locale, theme):
             editor.fill('你有哪些工具？帮我看看项目。')
             button('发送').last.click()
             expect(toggles).to_have_count(3)
+            expect(cards.last).to_have_js_property('open', False)
+            expect(page.get_by_text('选择范围', exact=True)).to_be_visible()
+            page.keyboard.press('Escape')
+            toggles.last.click()
             expect(cards.last).to_have_js_property('open', True)
             expect(cards.last).to_contain_text('fixture-project')
             expect(cards.last).to_contain_text('未提供')
             expect(cards.last).not_to_contain_text('listing-model')
             expect(cards.last).to_contain_text('不含设备管理权限')
-            expect(page.get_by_text('选择范围', exact=True)).to_be_visible()
             assert 'flow-mythos:clarify' not in page.locator('body').inner_text()
-            page.keyboard.press('Escape')
             cards.last.locator('summary').last.click()
             assert 'README.md' in str(requests[3]['messages'])
             for req in requests[2:]:
@@ -166,7 +172,7 @@ def check(browser, width, locale, theme):
             (OUT / 'workspace.txt').write_text(requests[-1]['messages'][0]['content'], encoding='utf8')
             cards.last.screenshot(path=OUT / 'workspace.png', animations='disabled')
         assert len(requests) == (4 if desktop else 2) and not errors, errors
-        print('PASS', mode, 'automatic and keyboard disclosure, copy, wrapping, request count')
+        print('PASS', mode, 'collapsed by default, manual disclosure, copy, wrapping, request count')
     except Exception:
         print(mode, errors, page.locator('body').inner_text()[-1100:])
         raise

@@ -4,7 +4,6 @@ import 'fake-indexeddb/auto'
 import type { ChatProtocol, Connection } from '../src/services/settings.ts'
 import type { AssistantMessage, Session } from '../src/services/chat/types.ts'
 import { resolveModel } from '../src/services/models/capabilities.ts'
-import { asksAboutRuntime } from '../src/services/harness/intent.ts'
 import { identity } from '../src/services/harness/identity.ts'
 import { readRuntime, safeLabel, workspaceLabel } from '../src/services/harness/types.ts'
 
@@ -65,45 +64,6 @@ const defaults = {
   previouslyCompacted: false,
   definitions: undefined,
 }
-
-test('only direct identity, capabilities and context questions open request details', () => {
-  for (const q of [
-    '你是什么模型？',
-    '你是谁开发的？',
-    '你是 DeepSeek 还是 Claude？',
-    '当前调用的是什么模型？',
-    '你运行在哪个 Harness 里？',
-    '你知道你目前在哪里 Harness 运行吗？',
-    '你有什么能力？',
-    '当前上下文有多长？',
-    '你不是支持百万上下文吗？为什么之前的内容记不住？',
-    'Who developed you?',
-    'Are you DeepSeek or Claude?',
-    'Which model is currently being used?',
-    'What model are you?',
-    'What Harness are you running in?',
-    'What are your capabilities?',
-    'How long is your context window?',
-    'Which tools do you have?',
-  ]) {
-    assert.ok(asksAboutRuntime(q), q)
-  }
-  for (const q of [
-    '你好',
-    '比较 Claude 和 DeepSeek',
-    '帮我看看当前项目是做什么的。',
-    '翻译：你是什么模型？',
-    'Write a GPT client',
-    'How does an agent harness work?',
-    'Compare the context windows of Qwen and Gemini',
-    'Which model should I use?',
-    'How many tokens are in this paragraph?',
-    'What can you do with Python?',
-    'Claude 的上下文有多长？',
-  ]) {
-    assert.equal(asksAboutRuntime(q), false, q)
-  }
-})
 
 test('capabilities preserve evidence, manual disabling, protocol limits, provider defaults and automatic budgets', () => {
   const c = {

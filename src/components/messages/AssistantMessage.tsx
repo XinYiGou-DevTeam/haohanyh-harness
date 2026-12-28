@@ -31,7 +31,6 @@ import styles from './AssistantMessage.module.css'
 export const AssistantMessage = memo(function AssistantMessage({
   sessionId,
   message,
-  question,
   canRetry,
   isLast,
   streaming,
@@ -41,7 +40,6 @@ export const AssistantMessage = memo(function AssistantMessage({
 }: {
   sessionId: string
   message: AssistantMessageType
-  question: string
   canRetry: boolean
   isLast: boolean
   streaming: boolean
@@ -198,9 +196,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         </div>
       ) : null}
-      {!streaming && message.mode !== 'image' && (
-        <RuntimeDetails message={message} question={question} />
-      )}
+      {!streaming && message.mode !== 'image' && <RuntimeDetails message={message} />}
       {streaming || message.mode === 'image' ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />

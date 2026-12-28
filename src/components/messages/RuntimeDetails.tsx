@@ -2,7 +2,6 @@ import { memo, useState } from 'react'
 import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import type { AssistantMessage } from '../../services/chat/types.js'
 import { host } from '../../services/harness/identity.js'
-import { asksAboutRuntime } from '../../services/harness/intent.js'
 import {
   readRuntime,
   safeLabel,
@@ -201,13 +200,11 @@ function Facts({
 
 export const RuntimeDetails = memo(function RuntimeDetails({
   message,
-  question,
 }: {
   message: AssistantMessage
-  question: string
 }) {
   const t = useTranslate()
-  const [open, setOpen] = useState(() => asksAboutRuntime(question))
+  const [open, setOpen] = useState(false)
   return (
     <details
       className={styles.details}
