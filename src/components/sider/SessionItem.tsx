@@ -10,6 +10,7 @@ import {
   IconTrashOutline16,
   IconWarningOutline16,
 } from '../base/icons.js'
+import { closePlugin } from '../plugins/PluginView.js'
 import { renameSession, selectSession } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { relativeTime } from '../../utils/format.js'
@@ -207,6 +208,7 @@ export const SessionItem = memo(function SessionItem({
           aria-current={active ? 'true' : undefined}
           aria-describedby={open ? infoId : undefined}
           onClick={() => {
+            closePlugin()
             selectSession(session.id)
             closeMobileSider()
           }}

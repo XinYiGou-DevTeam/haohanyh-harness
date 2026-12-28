@@ -99,6 +99,41 @@
   margin-right: 6px;
 }
 
+.pluginNav {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  height: 36px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--dsw-specific-sidebar-nav-item-hover);
+  }
+
+  &[aria-current] {
+    background: var(--dsw-specific-sidebar-nav-item-active-accent);
+    font-weight: 500;
+  }
+}
+
+.mobile .pluginNav {
+  height: 42px;
+  font-size: 16px;
+}
+
+.collapsedGroup [aria-current] {
+  color: var(--dsw-alias-brand-text);
+}
+
 .workspaceHeader {
   display: flex;
   align-items: center;

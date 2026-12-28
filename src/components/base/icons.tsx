@@ -1,5 +1,11 @@
 import { useId } from 'react'
 
+export const PluginIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden>
+    <path d="M5 6h4a3 3 0 1 1 5.7 0H18v4a3 3 0 1 1 0 5.7V20a1 1 0 0 1-1 1h-4a3 3 0 1 0-5.7 0H4a1 1 0 0 1-1-1v-4a3 3 0 1 0 0-5.7V8a2 2 0 0 1 2-2Z" />
+  </svg>
+)
+
 export const IconCheckOutline16 = () => (
   <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path

@@ -3,7 +3,7 @@ import type { AppMode } from '../../services/settings.js'
 import { getSessionSettings } from '../../services/chat/store.js'
 import { hasRequiredModels } from '../../services/chat/sessionModels.js'
 
-export type SettingsSection = 'general' | 'data' | 'models' | 'legal' | 'plugins'
+export type SettingsSection = 'general' | 'data' | 'models' | 'legal'
 
 /** 设置弹窗：侧边栏底部、没有 API Key 时的操作与 401 提示都可以打开；section 为打开时选中的分组 */
 export const useSettingsDialog = create(() => ({

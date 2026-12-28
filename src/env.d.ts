@@ -59,5 +59,6 @@ declare module 'prismjs/components/*' {}
 /** KaTeX 化学公式扩展通过副作用注册到 KaTeX */
 declare module 'katex/contrib/mhchem' {}
 
+declare module '*.plugin.js' { const text: string; export default text }
 declare module '*.sandbox.txt' { const text: string; export default text }
 declare const __PLUGIN_SYNC_ORIGIN__: string

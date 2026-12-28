@@ -1,4 +1,5 @@
-import { PageLinks, closePlugin } from '../plugins/PluginView.js'
+import { usePlugins } from '../../services/plugins/manager.js'
+import { PageLinks, closePlugin, openPlugin, PLUGIN_MANAGER } from '../plugins/PluginView.js'
 import { BrandMark } from '../base/Brand.js'
 import clsx from 'clsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -11,6 +12,7 @@ import {
   IconPanelLeftOutline16,
   IconSettingsOutline16,
   NewChatIcon,
+  PluginIcon,
 } from '../base/icons.js'
 import { setSiderCollapsed } from '../../services/settings.js'
 import { groupSessions, sessionImageModels } from '../../services/chat/sessionGroups.js'
@@ -68,6 +70,7 @@ export const Sider = memo(function Sider({
 
 const SiderContent = ({ mobile }: { mobile: boolean }) => {
   const t = useTranslate()
+  const pluginPage = usePlugins((s) => s.page)
   const sessions = useChatStore((state) => state.sessions)
   const tasks = useImageStore((state) => state.tasks)
   const imageModels = useMemo(() => sessionImageModels(tasks), [tasks])
@@ -180,6 +183,15 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
         </span>
         {t('newChat')}
       </button>
+      <button
+        type="button"
+        className={styles.pluginNav}
+        aria-current={pluginPage === PLUGIN_MANAGER ? 'page' : undefined}
+        onClick={(e) => openPlugin(PLUGIN_MANAGER, e.currentTarget)}
+      >
+        <PluginIcon />
+        {t('plugins')}
+      </button>
       {canPickDirectory() ? (
         <>
           <div className={styles.workspaceHeader}>
@@ -254,7 +266,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
                             session={session}
                             imageModels={imageModels.get(session.id)}
                             workspaceName={workspaceId ? group.label : undefined}
-                            active={session.id === activeId}
+                            active={!pluginPage && session.id === activeId}
                             activity={activity.get(session.id)}
                             now={now}
                             onDelete={setDeleting}

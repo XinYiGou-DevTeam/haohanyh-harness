@@ -1,6 +1,7 @@
 import { initSync } from '../services/plugins/sync.js'
 import { usePlugins } from '../services/plugins/manager.js'
-import { PluginPage, closePlugin } from '../components/plugins/PluginView.js'
+import { PluginManager } from '../components/plugins/PluginManager.js'
+import { PluginPage, bindPluginNavigation, PLUGIN_MANAGER } from '../components/plugins/PluginView.js'
 import { PluginPrompt } from '../components/messages/FileToolCard.js'
 import { startPlugins } from '../services/plugins/runtime.js'
 import { useEffect, useLayoutEffect } from 'react'
@@ -88,11 +89,15 @@ export const App = () => {
   }, [currentPage])
 
   useEffect(() => {
+    if (pluginPage === PLUGIN_MANAGER) {
+      document.title = t('plugins') + ' · ' + t('appName')
+      return
+    }
     document.title =
       activeId === null
         ? t('uiSystemPromptForNewChat')
         : t('uiTabTitleChat', { title: activeTitle || t('untitledChat') })
-  }, [activeId, activeTitle, t])
+  }, [activeId, activeTitle, pluginPage, t])
 
   // 文件数、存储空间达到上限时，附件上只显示「上传失败」，原因用 toast 说明
   useEffect(() => onUploadNotice(showToast), [])
@@ -101,8 +106,8 @@ export const App = () => {
     return ready || initError ? bindBrowserKeySession() : undefined
   }, [ready, initError])
 
+  useLayoutEffect(bindPluginNavigation, [])
   // 搜索结果面板只属于当前会话
-  useEffect(closePlugin, [activeId])
   useEffect(closeSearchPanel, [activeId, pluginPage])
   // 移动端选中会话、切换布局后收起抽屉
   useEffect(closeMobileSider, [activeId, isMobile])
@@ -179,7 +184,11 @@ export const App = () => {
               <Welcome />
             )}
           </div>
-          {pluginPage && <PluginPage collapsed={siderCollapsed} />}
+          {pluginPage === PLUGIN_MANAGER ? (
+            <PluginManager collapsed={siderCollapsed} mobile={isMobile} />
+          ) : pluginPage ? (
+            <PluginPage key={pluginPage} collapsed={siderCollapsed} mobile={isMobile} />
+          ) : null}
         </main>
         <SearchPanel />
       </div>

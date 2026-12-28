@@ -3,7 +3,7 @@ import json
 import subprocess
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-from plugins_browser import setup, button, settings, install, BASE
+from plugins_browser import setup, button, manager, install, BASE
 
 # No listener or network service. Playwright forwards only synthetic sync traffic.
 WORKER = '''
@@ -36,7 +36,7 @@ def check(browser,worker):
         res=json.loads(worker.stdout.readline());route.fulfill(**res)
     for p in (a,b):
         p.route('https://chat.567890123.xyz/_hm/plugin-sync/**',fixture)
-        settings(p)
+        manager(p)
     def click(p,label):button(p,label).last.click()
     def sync(p):click(p,'同步与列表备份')
     def fresh(p):
@@ -52,7 +52,7 @@ def check(browser,worker):
         assert set(data['plugins'][0])=={'id','version','source','enabled','sha256'}
         sync(b)
         for _ in range(2):
-            b.locator('[role=tabpanel] input[type=file]').set_input_files(backup);click(b,'合并到待确认列表');expect(b.get_by_role('dialog')).to_have_count(1)
+            b.locator('input[accept=".json"]').set_input_files(backup);click(b,'合并到待确认列表');expect(b.get_by_role('dialog')).to_have_count(0)
             pending(b);sync(b)
         assert not calls and not net
         click(a,'开启同步');expect(button(a,'立即同步')).to_be_enabled();old=code(a)
@@ -67,7 +67,7 @@ def check(browser,worker):
         offline=True;click(a,'已安装');click(a,'停用插件');sync(a);expect(a.get_by_role('alert')).to_be_visible()
         offline=False;fresh(a);fresh(b);click(b,'已安装');expect(button(b,'启用插件')).to_have_count(1)
         click(b,'启用插件');sync(b);expect(button(b,'立即同步')).to_be_enabled();fresh(a);click(a,'已安装');expect(button(a,'停用插件')).to_have_count(1)
-        click(a,'卸载');click(a,'卸载');expect(a.get_by_role('dialog')).to_have_count(1);fresh(a);fresh(b);click(b,'已安装');expect(button(b,'卸载')).to_have_count(0)
+        click(a,'配置');click(a,'卸载');click(a,'卸载');expect(a.get_by_role('dialog')).to_have_count(0);fresh(a);fresh(b);click(b,'已安装');expect(button(b,'卸载')).to_have_count(0);expect(b.get_by_role('article')).to_have_count(0)
         install(a,BASE+'plugin-demo.plugin.js');fresh(a);fresh(b);pending(b)
         # Diverge while offline, then converge by operation instead of replacing the whole list.
         offline=True
@@ -100,7 +100,7 @@ def check(browser,worker):
         click(b,'确认安装');expect(review).to_contain_text('请重新确认');click(b,'取消')
         expect(button(b,'检查插件')).to_have_count(2);expect(button(b,'插件实验室')).to_have_count(0)
         button(demo,'检查插件').click();expect(review).to_contain_text('确认后此插件处于停用状态')
-        click(b,'确认安装');expect(b.get_by_role('dialog')).to_have_count(1)
+        click(b,'确认安装');expect(b.get_by_role('dialog')).to_have_count(0)
         expect(button(demo,'启用插件')).to_be_enabled();expect(button(b,'插件实验室')).to_have_count(0)
         expect(b.locator('iframe')).to_have_count(0)
         assert not ea and not eb

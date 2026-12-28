@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { getVisibleMessages } from '../../services/chat/branches.js'
-import { PluginCard } from '../plugins/PluginView.js'
+import { PluginCard, PLUGIN_MANAGER } from '../plugins/PluginView.js'
 import { Modal } from '../base/Modal.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { usePlugins } from '../../services/plugins/manager.js'
@@ -116,6 +116,29 @@ export function ToolPreview({ pending }: { pending: Pending }) {
     </section>
   )
 }
+// Keep the active chat’s write preview reachable while managing its plugin (including disabling it).
+export function ManagerPrompts() {
+  const activeId = useChatStore((s) => s.activeId)
+  const session = useChatStore((s) => (activeId ? s.sessionCache[activeId] : undefined))
+  const visible = session ? getVisibleMessages(session) : undefined
+  const pending = useToolConfirmation((s) => s.pending)
+  return (
+    <>
+      {pending.map((p) =>
+        p.preview && !p.preview.modal && visible?.some((m) => m.id === p.messageId) ? (
+          <div
+            key={p.messageId + ':' + p.call.id}
+            className={styles.fileTool}
+            role="region"
+            aria-label={p.preview.plugin}
+          >
+            <ToolPreview pending={p} />
+          </div>
+        ) : null
+      )}
+    </>
+  )
+}
 export function PluginPrompt() {
   const activeId = useChatStore((s) => s.activeId)
   const page = usePlugins((s) => s.page)
@@ -123,7 +146,11 @@ export function PluginPrompt() {
   const visible = session ? getVisibleMessages(session) : undefined
   const pending = useToolConfirmation((s) =>
     s.pending.find(
-      (p) => p.preview && (p.preview.modal || page || !visible?.some((m) => m.id === p.messageId))
+      (p) =>
+        p.preview &&
+        (p.preview.modal ||
+          (page && page !== PLUGIN_MANAGER) ||
+          !visible?.some((m) => m.id === p.messageId))
     )
   )
   const panel = useRef<HTMLDivElement>(null)

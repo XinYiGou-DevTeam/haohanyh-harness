@@ -103,6 +103,8 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 ## 插件工具与历史隔离
 
+侧栏「插件」和 [#plugins](http://127.0.0.1:8091/#plugins) 打开宿主管理页。链接只识别管理页，不能指定脚本或启动插件。切换时保留会话组件和草稿，暂停可见卡片，当前会话的插件写入预览移至管理页。后台会话继续使用宿主确认弹窗。内置示例是只读源码，浏览列表不运行代码，手动检查后才按本机文件走摘要校验和授权流程。
+
 普通聊天和进阶文字请求沿用同一轮工具循环。`supportsTools === true` 才纳入已在本机批准、启用且依赖满足的插件工具。纯计算工具可脱离文件夹，独立页面与工具能力无关。纯生图、独立标题、自动摘要和插件自己的 `complete` 不声明插件工具。没有可用插件时省略插件提示与字段。
 
 1. [catalog.ts](src/services/plugins/catalog.ts) 固定本次调用可用的工具与批准版本，按插件 ID 和工具声明顺序尝试纳入，预留内置工具、系统规则、当前问题和必要结果。`messageTools` 只生成 Messages 定义，其他三种协议与预算共享 [toolPayload.ts](src/services/api/toolPayload.ts)。定义按协议计费一次。提示中只有工具名与权限类别，描述只在协议定义中出现。工具结果作为外部数据处理。

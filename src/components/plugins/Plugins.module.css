@@ -61,21 +61,12 @@
     color: var(--dsw-alias-state-error-primary);
   }
 }
-.tabs,
 .actions {
   display: flex;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
   margin-block: 10px;
-}
-.tabs {
-  gap: 4px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
-  button {
-    padding-inline: 12px;
-  }
 }
 .entry {
   padding: 12px 0;
@@ -173,19 +164,14 @@
 }
 @media (min-width: 768px) {
   .narrow header {
-    padding-left: 90px;
+    padding-left: 128px;
   }
 }
 @media (max-width: 520px) {
-  .tabs button {
-    flex: 1 1 45%;
-    white-space: normal;
-    height: auto;
-    min-height: 36px;
-  }
   .page {
     padding: 10px;
   }
+  .review label input:not([type='checkbox']),
   .panel label input:not([type='checkbox']) {
     flex-basis: 100%;
   }

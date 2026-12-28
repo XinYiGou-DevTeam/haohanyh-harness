@@ -10,6 +10,9 @@ import { display } from '../../services/plugins/runtime.js'
 import { usePageUsage } from '../../services/plugins/model.js'
 import { closeMobileSider } from '../sider/mobileSiderState.js'
 import { Button } from '../base/Button.js'
+import { Modal } from '../base/Modal.js'
+import { OpenSiderButton } from '../sider/OpenSiderButton.js'
+import { PluginConfig } from './PluginConfig.js'
 import styles from './Plugins.module.css'
 
 export function Permissions({ item }: { item: Installed }) {
@@ -28,24 +31,91 @@ export function Permissions({ item }: { item: Installed }) {
     </>
   )
 }
+// A colon cannot occur in an installed plugin ID.
+export const PLUGIN_MANAGER = ':plugins'
+const managerHash = '#plugins'
+// Never accept a plugin ID from a link. Only the host-owned manager is addressable.
+export function bindPluginNavigation() {
+  const sync = () => {
+    const manager = usePlugins.getState().page === PLUGIN_MANAGER
+    if (location.hash === managerHash && !manager) {
+      closeMobileSider()
+      usePlugins.setState({ page: PLUGIN_MANAGER })
+    } else if (location.hash !== managerHash && manager) {
+      usePlugins.setState({ page: undefined })
+    }
+  }
+  sync()
+  window.addEventListener('hashchange', sync)
+  const unsubscribe = useChatStore.subscribe((state, prev) => {
+    if (state.activeId !== prev.activeId) {
+      closePlugin()
+    }
+  })
+  return () => {
+    window.removeEventListener('hashchange', sync)
+    unsubscribe()
+  }
+}
+function leaveManager() {
+  if (location.hash === managerHash) {
+    history.replaceState(history.state, '', location.href.split('#')[0])
+  }
+}
 let opener: HTMLElement | undefined
+export function openPlugin(page: string, button: HTMLElement) {
+  if (page === PLUGIN_MANAGER) {
+    if (location.hash !== managerHash) {
+      if (history.state?.pluginNavigation) {
+        history.replaceState(history.state, '', managerHash)
+      } else {
+        history.pushState({ pluginNavigation: true }, '', managerHash)
+      }
+    }
+  } else {
+    leaveManager()
+  }
+  opener = button
+  closeMobileSider()
+  usePlugins.setState({ page })
+}
+export function usePluginFocus(page?: string) {
+  const header = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (!page) {
+      return
+    }
+    header.current
+      ?.querySelector<HTMLElement>('[data-initial-focus]')
+      ?.focus({ preventScroll: true })
+    return () => {
+      requestAnimationFrame(() => {
+        if (usePlugins.getState().page) {
+          return
+        }
+        const target =
+          opener?.isConnected && !opener.closest('[inert]')
+            ? opener
+            : document.querySelector<HTMLElement>('#chat-input')
+        target?.focus({ preventScroll: true })
+      })
+    }
+  }, [page])
+  return header
+}
 export function PageLinks() {
   const t = useTranslate(),
     items = usePlugins((s) => s.items),
     page = usePlugins((s) => s.page)
   const pages = items.filter((i) => active(i) && i.manifest.renderPage)
   return pages.length ? (
-    <section className={styles.pages} aria-label={t('plugins')}>
-      <span>{t('plugins')}</span>
+    <section className={styles.pages} aria-label={t('pluginPages')}>
+      <span>{t('pluginPages')}</span>
       {pages.map((item) => (
         <button
           key={item.id}
           aria-current={page === item.id}
-          onClick={(e) => {
-            opener = e.currentTarget
-            closeMobileSider()
-            usePlugins.setState({ page: item.id })
-          }}
+          onClick={(e) => openPlugin(item.id, e.currentTarget)}
         >
           {item.name}
         </button>
@@ -53,50 +123,52 @@ export function PageLinks() {
     </section>
   ) : null
 }
-export const closePlugin = () => usePlugins.setState({ page: undefined })
-export function PluginPage({ collapsed }: { collapsed: boolean }) {
+export function closePlugin() {
+  leaveManager()
+  usePlugins.setState({ page: undefined })
+}
+export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: boolean }) {
   const t = useTranslate()
   const item = usePlugins((s) => s.items.find((i) => i.id === s.page))
   const session = useChatStore((s) => (s.activeId ? s.sessionCache[s.activeId] : undefined))
   const workspace = useWorkspace((s) => s.workspaces.find((w) => w.id === session?.workspaceId))
   const usage = usePageUsage((s) => (item ? s.usage[item.id] : undefined))
-  const header = useRef<HTMLElement>(null)
-  const pageId = item?.id
-  useLayoutEffect(() => {
-    if (!pageId) {
-      return
-    }
-    header.current?.querySelector('button')?.focus()
-    return () => {
-      requestAnimationFrame(() => {
-        if (!usePlugins.getState().page) {
-          ;(opener?.offsetWidth
-            ? opener
-            : document.querySelector<HTMLElement>('#chat-input')
-          )?.focus({ preventScroll: true })
-        }
-      })
-    }
-  }, [pageId])
+  const header = usePluginFocus(item?.id)
+  const [config, showConfig] = useState(false)
+  const configButton = useRef<HTMLElement>()
   if (!item || !active(item)) {
     return null
   }
   return (
     <section
+      data-plugin-view
       className={styles.page + ' ' + (collapsed ? styles.narrow : '')}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !document.querySelector('[role=dialog]')) {
           closePlugin()
         }
       }}
     >
       <header ref={header}>
         <div className={styles.actions}>
-          <Button variant="outlined" size="s" onClick={closePlugin}>
+          {mobile && <OpenSiderButton mobile />}
+          <Button data-initial-focus variant="outlined" size="s" onClick={closePlugin}>
             ← {t('pluginBack')}
           </Button>
           <strong>{item.name}</strong>
           <small>{item.version}</small>
+          {!!item.manifest.config.length && (
+            <Button
+              size="s"
+              variant="outlined"
+              onClick={(e) => {
+                configButton.current = e.currentTarget
+                showConfig(true)
+              }}
+            >
+              {t('pluginConfig')}
+            </Button>
+          )}
         </div>
         {session ? (
           <div>
@@ -122,6 +194,19 @@ export function PluginPage({ collapsed }: { collapsed: boolean }) {
           )}
         </small>
       </header>
+      {config && (
+        <Modal
+          className={styles.review}
+          title={item.name + ' · ' + t('pluginConfig')}
+          closable
+          onClose={() => {
+            showConfig(false)
+            configButton.current?.focus()
+          }}
+        >
+          <PluginConfig item={item} />
+        </Modal>
+      )}
       <Frame
         key={JSON.stringify([item.id, session?.id, workspace?.id, !!workspace?.fs])}
         item={item}

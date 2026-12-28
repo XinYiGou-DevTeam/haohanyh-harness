@@ -44,21 +44,23 @@ def setup(browser, locale='zh-CN'):
 
 
 def button(p,name):
-    return p.get_by_role('button', name=name, exact=True)
+    role = 'switch' if name in ('停用插件', '启用插件') else 'button'
+    return p.get_by_role(role, name=name, exact=True)
 
 
-def settings(p):
-    button(p,'设置').click();p.get_by_role('tab', name='工具与插件').click()
+def manager(p):
+    button(p,'插件').click()
+    expect(p.get_by_role('heading', name='插件', exact=True)).to_be_visible()
 
 
 def install(p,source):
-    button(p,'安装插件').click()
+    button(p,'添加插件').click()
     if isinstance(source,Path):
-        p.locator('[role=tabpanel] input[type=file]').set_input_files(source)
+        p.locator('header input[accept=".js"]').set_input_files(source)
     else:
-        p.get_by_label('插件脚本直链').fill(source);button(p,'检查插件').click()
+        p.get_by_label('插件脚本直链').fill(source);button(p.get_by_role('dialog', name='添加插件'),'检查插件').click()
     button(p,'确认安装').click()
-    expect(p.get_by_role('dialog')).to_have_count(1)
+    expect(p.get_by_role('dialog')).to_have_count(0)
 
 
 def check(browser):
@@ -72,15 +74,15 @@ def check(browser):
     def esc():p.keyboard.press('Escape')
     try:
         expect(p.locator('iframe')).to_have_count(0)
-        settings(p);click('安装插件')
-        p.locator('[role=tabpanel] input[type=file]').set_input_files(ROOT/'plugin-demo.plugin.js')
-        click('取消');click('已安装');expect(p.get_by_role('tabpanel').locator('article')).to_have_count(0)
+        manager(p);click('添加插件')
+        p.locator('header input[accept=".js"]').set_input_files(ROOT/'plugin-demo.plugin.js')
+        click('取消');click('已安装');expect(p.locator('[data-plugin-view]').locator('article')).to_have_count(0)
         install(p,ROOT/'plugin-demo.plugin.js')
         install(p,BASE+'line-counter.plugin.js')
-        click('浏览插件');p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引')
+        click('发现');click('管理来源');p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引')
         expect(button(p,'检查插件')).to_have_count(3)
         assert network==[BASE+'line-counter.plugin.js',BASE+'index.json']
-        button(p,'检查插件').first.click();click('确认安装');expect(p.get_by_role('dialog')).to_have_count(1)
+        button(p,'检查插件').first.click();click('确认安装');expect(p.get_by_role('dialog')).to_have_count(0)
         esc();expect(p.locator('iframe')).to_have_count(0)
         print('link, file, cancel, index OK')
         click('插件实验室');frame=p.frame_locator('iframe[title="plugin-demo"]')
@@ -140,7 +142,7 @@ def check(browser):
         click('文件分析图表');expect(cards).to_have_count(1);cards.first.content_frame.get_by_text('统计工作区').press('Enter')
         expect(cards.first.content_frame.locator('svg')).to_be_visible();click('← 返回对话');expect(cards).to_have_count(2)
         p.emulate_media(color_scheme='dark');expect(cards.first.content_frame.locator('rect').first).to_have_attribute('fill','#7edbc6')
-        settings(p);button(p.get_by_role('article').filter(has_text='文件分析图表'),'停用插件').click()
+        manager(p);button(p.get_by_role('article').filter(has_text='文件分析图表'),'停用插件').click()
         expect(button(p,'停用插件')).to_have_count(2)
         for remaining in [1,0]:
             button(p,'停用插件').first.click();expect(button(p,'停用插件')).to_have_count(remaining)
@@ -150,7 +152,7 @@ def check(browser):
         assert {tool['function']['name'] for tool in posts[-1]['tools']}=={'list_dir','read_file','write_file','edit_file'}
         assert 'plugins' not in posts[-1]['messages'][0]['content'] and 'Plugin grants' not in posts[-1]['messages'][0]['content']
         expect(p.locator('iframe')).to_have_count(0)
-        settings(p);button(p.get_by_role('article').filter(has_text='文件分析图表'),'卸载').click();click('卸载');expect(p.get_by_role('dialog')).to_have_count(1);esc()
+        manager(p);chart=p.get_by_role('article').filter(has_text='文件分析图表');button(chart,'配置').click();button(chart,'卸载').click();click('卸载');expect(p.get_by_role('dialog')).to_have_count(0);esc()
         p.reload();button(p.locator('#chat-sider'),'calc').click();expect(p.get_by_text('仅显示历史结果',exact=False)).to_have_count(2)
         expect(p.locator('iframe')).to_have_count(0)
         assert not errors,errors
