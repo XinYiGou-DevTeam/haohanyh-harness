@@ -227,7 +227,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
         if (useSync.getState().enabled && useSync.getState().failed) {
           report(t('pluginSyncError'))
         } else if (refreshed && !usePlugins.getState().error) {
-          showToast(t('pluginRefreshed'))
+          showToast({ key: 'pluginRefreshed', type: 'success' })
         }
       }
     }, 'pluginIndexError')

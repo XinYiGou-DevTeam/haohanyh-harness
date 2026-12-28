@@ -34,6 +34,8 @@ def check(browser):
         expect(view).to_be_visible()
         button(view, '刷新').click()
         expect(button(view, '刷新')).to_be_enabled()
+        refreshed = p.get_by_role('status').filter(has_text='已刷新')
+        expect(refreshed.locator('[aria-hidden="true"] svg')).to_be_visible()
         menu = button(view, '更多添加方式')
         menu.press('ArrowDown')
         expect(p.get_by_role('menuitem', name='从链接添加')).to_be_focused()
