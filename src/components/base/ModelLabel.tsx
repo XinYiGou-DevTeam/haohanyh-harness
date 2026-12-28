@@ -47,71 +47,64 @@ import Yi from '@lobehub/icons/es/Yi/components/Color'
 import Zhipu from '@lobehub/icons/es/Zhipu/components/Color'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { identify, isNovelAI } from '../../services/models/registry.js'
-import { familyIconFor, modelIconFor } from '../../services/models/modelIcons.js'
+import { familyIconFor, imagePrimaryColor, modelIconFor } from '../../services/models/modelIcons.js'
 import { NovelAI } from './NovelAI.js'
 import s from './ModelLabel.module.css'
 
-// 只加载所需的 SVG。重复出现的渐变图标使用纯色版本，避免相同的 SVG 渐变 ID。
-const icons: Record<string, typeof OpenAI> = {
-  Baidu,
-  Baichuan,
-  Alibaba,
-  AI21: Ai21,
-  AionLabs,
-  Amazon: Aws,
-  Claude,
-  Cohere,
-  GPT: OpenAI,
-  'OpenAI o': OpenAI,
-  Router: OpenRouter,
-  'GPT Image': OpenAI,
-  DALL·E: Dalle,
-  DeepSeek,
-  Fireworks,
-  HuggingFace,
-  InternLM,
-  LiquidAI: Liquid,
-  Microsoft,
-  Meta,
-  Kimi,
-  GLM: Zhipu,
-  MiniMax: Minimax,
-  Qwen,
-  Gemini,
-  Gemma,
-  Grok,
-  Hunyuan,
-  Ideogram,
-  Kling,
-  Mistral,
-  NVIDIA: Nvidia,
-  Perplexity,
-  SambaNova,
-  TII,
-  Together,
-  Upstage,
-  Midjourney,
-  Spark,
-  Suno,
-  Tencent,
-  Udio,
-  Vidu,
-  Volcengine,
-  Yi,
-  Seed: ByteDance,
-  Seedream: ByteDance,
-  Doubao,
-  'Z-Image': Alibaba,
-  NovelAI,
-  FLUX: Flux,
-  'Stable Diffusion': Stability,
-}
-
-const colors: Record<string, string> = {
-  Qwen: '#7367ee',
-  MiniMax: '#f23f5d',
-  Gemini: '#4285f4',
-  'Stable Diffusion': '#a380ff',
+// primary 取自彩色 SVG 的主色，只用于状态提示。单色 SVG 共用 tint，未指定时跟随主题。
+const icons: Record<string, { Icon: typeof OpenAI; primary?: string; tint?: string }> = {
+  Baidu: { Icon: Baidu, primary: '#2932E1' },
+  Baichuan: { Icon: Baichuan, primary: '#FF6933' },
+  Alibaba: { Icon: Alibaba, primary: '#FF6003' },
+  AI21: { Icon: Ai21, primary: '#E91E63' },
+  AionLabs: { Icon: AionLabs, primary: '#798B98' },
+  Amazon: { Icon: Aws, primary: '#FF9900' },
+  Claude: { Icon: Claude, primary: '#D97757' },
+  Cohere: { Icon: Cohere, primary: '#39594D' },
+  GPT: { Icon: OpenAI },
+  'OpenAI o': { Icon: OpenAI },
+  Router: { Icon: OpenRouter },
+  'GPT Image': { Icon: OpenAI },
+  DALL·E: { Icon: Dalle, primary: '#3C46FF' },
+  DeepSeek: { Icon: DeepSeek, primary: '#4D6BFE' },
+  Fireworks: { Icon: Fireworks, primary: '#5019C5' },
+  HuggingFace: { Icon: HuggingFace, primary: '#FF9D0B' },
+  InternLM: { Icon: InternLM, primary: '#858599' },
+  LiquidAI: { Icon: Liquid },
+  Microsoft: { Icon: Microsoft, primary: '#00A4EF' },
+  Meta: { Icon: Meta, primary: '#0867DF' },
+  Kimi: { Icon: Kimi, primary: '#027AFF' },
+  GLM: { Icon: Zhipu, primary: '#3859FF' },
+  MiniMax: { Icon: Minimax, tint: '#f23f5d' },
+  Qwen: { Icon: Qwen, tint: '#7367ee' },
+  Gemini: { Icon: Gemini, tint: '#4285f4' },
+  Gemma: { Icon: Gemma, primary: '#2E96FF' },
+  Grok: { Icon: Grok },
+  Hunyuan: { Icon: Hunyuan, primary: '#0055E9' },
+  Ideogram: { Icon: Ideogram },
+  Kling: { Icon: Kling, primary: '#04A6F0' },
+  Mistral: { Icon: Mistral, primary: '#FA500F' },
+  NVIDIA: { Icon: Nvidia, primary: '#74B71B' },
+  Perplexity: { Icon: Perplexity, primary: '#22B8CD' },
+  SambaNova: { Icon: SambaNova, primary: '#EE7624' },
+  TII: { Icon: TII, primary: '#6400FF' },
+  Together: { Icon: Together, primary: '#0F6FFF' },
+  Upstage: { Icon: Upstage, primary: '#805DFA' },
+  Midjourney: { Icon: Midjourney },
+  Spark: { Icon: Spark, primary: '#3DC8F9' },
+  Suno: { Icon: Suno },
+  Tencent: { Icon: Tencent, primary: '#0052D9' },
+  Udio: { Icon: Udio, primary: '#E30A5D' },
+  Vidu: { Icon: Vidu },
+  Volcengine: { Icon: Volcengine, primary: '#006EFF' },
+  Yi: { Icon: Yi, primary: '#00FF25' },
+  Seed: { Icon: ByteDance, primary: '#3C8CFF' },
+  Seedream: { Icon: ByteDance, primary: '#3C8CFF' },
+  Doubao: { Icon: Doubao, primary: '#1E37FC' },
+  'Z-Image': { Icon: Alibaba, primary: '#FF6003' },
+  NovelAI: { Icon: NovelAI },
+  FLUX: { Icon: Flux },
+  'Stable Diffusion': { Icon: Stability, tint: '#a380ff' },
 }
 
 function modelBrand(id: string, name = '', provider = '') {
@@ -120,6 +113,26 @@ function modelBrand(id: string, name = '', provider = '') {
   }
   const { family } = identify(id, name, provider)
   return family === 'Images' && /qwen/i.test(id) ? 'Qwen' : family
+}
+
+// 与侧栏 Logo 共用解析顺序，避免中转服务的名称盖过具体模型。
+function resolveIcon(id: string, name?: string, provider?: string, bare = false) {
+  const brand = modelBrand(id, name, provider)
+  const icon = icons[brand]
+  // 侧栏优先用透明矢量标志，保留 Gemini 的彩色渐变。
+  const src =
+    !bare || !icon || brand === 'Gemini'
+      ? modelIconFor(id, name, provider) || familyIconFor(brand)
+      : undefined
+  return { icon, src }
+}
+
+export function modelActivityColor(id: string, name?: string, provider?: string) {
+  const { icon, src } = resolveIcon(id, name, provider, true)
+  if (src) {
+    return imagePrimaryColor(src)
+  }
+  return icon && (icon.primary ?? icon.tint ?? 'var(--dsw-alias-label-primary)')
 }
 
 const GenericModelIcon = () => (
@@ -188,7 +201,9 @@ function CompactName({ id }: { id: string }) {
     >
       {expanded ? id : preview}
     </button>
-  ) : preview
+  ) : (
+    preview
+  )
 }
 
 export type ModelLabelProps = {
@@ -205,17 +220,12 @@ export const ModelIcon = memo(function ModelIcon({
   provider,
   bare,
 }: Pick<ModelLabelProps, 'id' | 'name' | 'provider'> & { bare?: boolean }) {
-  const brand = modelBrand(id, name, provider)
-  const Icon = icons[brand]
-  // 侧栏优先用透明矢量标志，单色标志继承主题文字色。保留 Gemini 的彩色渐变。
-  if (!bare || !Icon || brand === 'Gemini') {
-    const src = modelIconFor(id, name, provider) || familyIconFor(brand)
-    if (src) {
-      return <img className={s.image} src={src} alt="" aria-hidden="true" />
-    }
+  const { icon, src } = resolveIcon(id, name, provider, bare)
+  if (src) {
+    return <img className={s.image} src={src} alt="" aria-hidden="true" />
   }
-  return Icon ? (
-    <Icon size="1.25em" color={colors[brand]} aria-hidden="true" />
+  return icon ? (
+    <icon.Icon size="1.25em" color={icon.tint} aria-hidden="true" />
   ) : (
     <GenericModelIcon />
   )

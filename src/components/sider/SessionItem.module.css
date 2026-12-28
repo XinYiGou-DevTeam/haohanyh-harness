@@ -145,10 +145,12 @@
     height: 100%;
     border-radius: 0;
   }
+}
 
-  [data-ds-dark-theme] & {
-    filter: brightness(1.2);
-  }
+[data-ds-dark-theme] .logo,
+[data-ds-dark-theme] .activity[data-icon='generating'],
+[data-ds-dark-theme] .activity[data-icon='done'] {
+  filter: brightness(1.2);
 }
 
 .more {

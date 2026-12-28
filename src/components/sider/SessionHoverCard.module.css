@@ -71,12 +71,9 @@
   background: currentColor;
 }
 
-.status[data-state='generating'] {
-  color: var(--dsw-alias-brand-primary);
-}
-
-.status[data-state='unread'],
-.status[data-state='done'] {
+.status[data-state='generating'] .statusDot,
+.status[data-state='done'] .statusDot,
+.status[data-state='unread'] {
   color: var(--dsw-alias-brand-primary);
 }
 

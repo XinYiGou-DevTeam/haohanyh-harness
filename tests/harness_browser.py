@@ -323,6 +323,78 @@ def check(browser, width, locale, theme):
         page.close()
 
 
+def check_session_colors(browser):
+    page = browser.new_page(locale='zh-CN', color_scheme='light', service_workers='block')
+    api = URL + '_hm/fixture/v1/'
+    pending = {}
+    models = ['deepseek-v4.1-flash', 'claude-sonnet-4.6', 'gpt-5']
+
+    def fixture(route):
+        url = route.request.url
+        if url == URL or url.startswith(URL + 'static/'):
+            route.continue_()
+        elif url == URL + '_hm/profiles':
+            route.fulfill(json=[{'id': 'fixture', 'name': 'Mock', 'protocol': 'openai',
+                                 'baseUrl': 'https://api.openai.com/v1'}],
+                          headers={'X-Profile-Revisions': '{"fixture":"test"}'})
+        elif url == api + 'models':
+            route.fulfill(json={'data': [{'id': model} for model in models]})
+        elif url == api + 'chat/completions':
+            pending[route.request.post_data_json['model']] = route
+        else:
+            route.abort()
+
+    def send(model):
+        picker = page.locator('button[class*=modelPicker]').first
+        if model not in picker.inner_text():
+            picker.click()
+            page.locator('button[data-pane=model]').click()
+            page.get_by_role('menuitemradio', name=model, exact=True).click()
+        editor = page.locator('#chat-input')
+        editor.fill(model)
+        with page.expect_request(api + 'chat/completions'):
+            editor.press('Enter')
+
+    def finish(model):
+        pending.pop(model).fulfill(content_type='text/event-stream',
+                                   body='data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n')
+
+    page.route('**/*', fixture)
+    page.set_default_timeout(5000)
+    page.goto(URL)
+    sidebar = page.locator('#chat-sider')
+    blue, orange = 'rgb(77, 107, 254)', 'rgb(217, 119, 87)'
+    first, second = [sidebar.get_by_role('button', name=m, exact=True) for m in models[:2]]
+    spinner, check = '[data-state=generating] path', '[data-state=done] path'
+    try:
+        send(models[0])
+        expect(first.locator(spinner)).to_have_css('stroke', blue)
+        sidebar.get_by_role('button', name='开启新对话', exact=True).click()
+        send(models[1])
+        expect(second.locator(spinner)).to_have_css('stroke', orange)
+        expect(first.locator(spinner)).to_have_css('stroke', blue)
+        badge = page.locator('[data-activity=generating]').first
+        assert badge.evaluate("e => getComputedStyle(e, '::after').borderTopColor") == blue
+        finish(models[0])
+        expect(first.locator(check)).to_have_css('stroke', blue)
+        expect(first.locator('[data-state=unread]')).to_have_css('color', 'rgb(57, 100, 254)')
+        expect(second.locator(spinner)).to_have_css('stroke', orange)
+        finish(models[1])
+        expect(second.locator(check)).to_have_css('stroke', orange)
+        expect(second.locator('[data-model] svg path').first).to_have_css('fill', orange)
+        send(models[2])
+        expect(second.locator(spinner)).to_have_css('stroke', 'rgb(15, 17, 21)')
+        page.emulate_media(color_scheme='dark')
+        expect(second.locator(spinner)).to_have_css('stroke', 'rgb(249, 250, 251)')
+        finish(models[2])
+        expect(second.locator(check)).to_have_css('stroke', 'rgb(249, 250, 251)')
+        expect(second.locator('[data-model]').first).to_be_visible()
+        expect(second.locator('[data-model]').first).to_have_attribute('data-model', models[2])
+        print('PASS per-session spinner and check colors, unread, model switch and theme changes')
+    finally:
+        page.close()
+
+
 def check_gateway_models(browser, configured):
     requested = 'anthropic/claude-sonnet-5-5-discount'
     returned = 'claude-sonnet-5-5-discount'
@@ -386,6 +458,7 @@ def check_gateway_models(browser, configured):
 if __name__ == '__main__':
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='chrome', headless=True)
+        check_session_colors(browser)
         for size, language, scheme in [(1340, 'zh-CN', 'dark'), (768, 'en-US', 'dark'),
                                         (390, 'zh-CN', 'light'), (360, 'en-US', 'light')]:
             check(browser, size, language, scheme)

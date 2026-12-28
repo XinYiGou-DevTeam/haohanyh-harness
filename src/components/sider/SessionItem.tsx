@@ -30,7 +30,7 @@ const activityLabels = {
 
 const visibleModelCount = 3
 
-const ActivityIcon = ({ activity }: { activity: SessionActivity }) => {
+const ActivityIcon = ({ activity }: { activity: SessionActivity['status'] }) => {
   if (activity === 'error') {
     return <IconWarningOutline16 />
   }
@@ -66,7 +66,7 @@ export const SessionItem = memo(function SessionItem({
   imageModels,
   workspaceName,
   active,
-  activity,
+  activity: indicator,
   now,
   onDelete,
 }: {
@@ -85,13 +85,14 @@ export const SessionItem = memo(function SessionItem({
   const { open, setOpen, schedule, cancel } = useDelayedOpen()
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
   const [editingTitle, setEditingTitle] = useState<string | null>(null)
+  const activity = indicator?.status
   const [entering, setEntering] = useState(
     active && session.createdAt === session.updatedAt && activity === 'generating'
   )
-  // 提示结束时保留图形直到淡出，读屏状态立即清除。
-  const [icon, setIcon] = useState(activity)
-  if (activity && activity !== icon) {
-    setIcon(activity)
+  // 提示结束时保留图形和本轮颜色直到淡出，读屏状态立即清除。
+  const [icon, setIcon] = useState(indicator)
+  if (indicator && indicator !== icon) {
+    setIcon(indicator)
   }
   const displayTitle = session.title || t('untitledChat')
   const label = activity && t(activityLabels[activity])
@@ -229,14 +230,15 @@ export const SessionItem = memo(function SessionItem({
             <span
               className={styles.activity}
               data-state={activity}
-              data-icon={icon}
+              data-icon={icon?.status}
+              style={{ color: icon?.color }}
               role={activity && 'status'}
               aria-hidden={!activity}
               aria-label={label}
               title={label}
               onTransitionEnd={!activity && icon ? () => setIcon(undefined) : undefined}
             >
-              {icon && <ActivityIcon activity={icon} />}
+              {icon && <ActivityIcon activity={icon.status} />}
             </span>
           </span>
           <span className={styles.title}>{displayTitle}</span>
@@ -301,7 +303,11 @@ export const SessionItem = memo(function SessionItem({
                 {t('sessionLastChat', { time: relativeLastChat() })}
               </div>
               <div className={cardStyles.status} data-state={activity ?? 'idle'}>
-                <span className={cardStyles.statusDot} aria-hidden="true" />
+                <span
+                  className={cardStyles.statusDot}
+                  style={{ color: indicator?.color }}
+                  aria-hidden="true"
+                />
                 {label ?? t('sessionStatusIdle')}
               </div>
               {models.length > 0 && (

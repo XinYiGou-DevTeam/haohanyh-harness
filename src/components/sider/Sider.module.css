@@ -339,7 +339,7 @@
     height: 8px;
     box-sizing: border-box;
     border-radius: 50%;
-    color: var(--dsw-alias-brand-primary);
+    color: var(--activity-color, var(--dsw-alias-brand-primary));
     background: currentColor;
     box-shadow: 0 0 0 2px var(--badge-border, var(--dsw-alias-bg-base));
     opacity: 0;

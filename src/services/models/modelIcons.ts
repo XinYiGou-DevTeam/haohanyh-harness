@@ -396,6 +396,31 @@ export function familyIconFor(family: string) {
   return familyIcons[family]
 }
 
+// 按图片资源取主色，使用同一张图片的别名也能命中。黑白图标沿用主题前景色。
+const imageColors: Record<string, string> = {
+  [icon1]: '#4D6BFE',
+  [icon2]: '#229CF6',
+  [icon4]: '#0589FF',
+  [icon6]: '#615CED',
+  [icon7]: '#4D99ED',
+  [icon8]: '#D97757',
+  [icon9]: '#1E37FC',
+  [icon10]: '#F9CF00',
+  [icon12]: '#3186FF',
+  [icon13]: '#2E96FF',
+  [icon16]: '#0055E9',
+  [icon17]: '#27B2F0',
+  [icon18]: '#027AFF',
+  [icon19]: '#04A6F0',
+  [icon20]: '#7EF426',
+  [icon22]: '#0081FB',
+  [icon23]: '#F23F5D',
+  [icon25]: '#3DC8F9',
+  [icon26]: '#01A9FF',
+}
+
+export const imagePrimaryColor = (src: string) => imageColors[src] ?? 'var(--dsw-alias-label-primary)'
+
 
 
 

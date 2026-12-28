@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { setSiderCollapsed } from '../../services/settings.js'
 import { IconButton } from '../base/IconButton.js'
@@ -11,14 +12,20 @@ export const OpenSiderButton = ({ mobile = false }: { mobile?: boolean }) => {
   const open = useMobileSider((state) => state.open)
   const background = useBackgroundActivity()
   const activity = mobile && open ? undefined : background
-  const description = activity && t(activity === 'unread' ? 'sessionUnread' : 'sessionGenerating')
+  const description =
+    activity && t(activity.status === 'unread' ? 'sessionUnread' : 'sessionGenerating')
 
   return (
     <IconButton
       size={mobile ? 'xl' : 'm'}
       tone="primary"
       icon={
-        <span className={styles.menuIcon} data-activity={activity} aria-hidden>
+        <span
+          className={styles.menuIcon}
+          data-activity={activity?.status}
+          style={{ '--activity-color': activity?.color } as CSSProperties}
+          aria-hidden
+        >
           {mobile ? <IconMenuOutline20 /> : <IconPanelLeftOutline16 />}
         </span>
       }
