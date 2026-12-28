@@ -77,6 +77,7 @@ export const en = {
   sessionLastChat: 'Last chat · {time}',
   sessionJustNow: 'just now',
   sessionStatusIdle: 'Idle',
+  sessionModelsUsed: 'Models used',
   sessionListLoadFailed: 'Unable to load the chat list. Please try again.',
   sessionLoadFailed: 'Unable to load this chat. Please try again.',
   sessionSaveFailed:

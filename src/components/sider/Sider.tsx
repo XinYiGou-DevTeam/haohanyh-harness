@@ -12,7 +12,8 @@ import {
   NewChatIcon,
 } from '../base/icons.js'
 import { setSiderCollapsed } from '../../services/settings.js'
-import { groupSessions } from '../../services/chat/sessionGroups.js'
+import { groupSessions, sessionImageModels } from '../../services/chat/sessionGroups.js'
+import { useImageStore } from '../../services/images/store.js'
 import {
   addChatWorkspace,
   newChat,
@@ -67,6 +68,8 @@ export const Sider = memo(function Sider({
 const SiderContent = ({ mobile }: { mobile: boolean }) => {
   const t = useTranslate()
   const sessions = useChatStore((state) => state.sessions)
+  const tasks = useImageStore((state) => state.tasks)
+  const imageModels = useMemo(() => sessionImageModels(tasks), [tasks])
   const activeId = useChatStore((state) => state.activeId)
   const workspaces = useWorkspace((state) => state.workspaces)
   const activeWorkspaceId = useWorkspace((state) => state.activeId)
@@ -246,6 +249,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
                           <SessionItem
                             key={session.id}
                             session={session}
+                            imageModels={imageModels.get(session.id)}
                             workspaceName={workspaceId ? group.label : undefined}
                             active={session.id === activeId}
                             activity={activity.get(session.id)}

@@ -14,6 +14,7 @@ import Flux from '@lobehub/icons/es/Flux/components/Mono'
 import Fireworks from '@lobehub/icons/es/Fireworks/components/Color'
 import Gemini from '@lobehub/icons/es/Gemini/components/Mono'
 import Gemma from '@lobehub/icons/es/Gemma/components/Color'
+import Grok from '@lobehub/icons/es/Grok/components/Mono'
 import Hunyuan from '@lobehub/icons/es/Hunyuan/components/Color'
 import HuggingFace from '@lobehub/icons/es/HuggingFace/components/Color'
 import Ideogram from '@lobehub/icons/es/Ideogram/components/Mono'
@@ -40,6 +41,7 @@ import Spark from '@lobehub/icons/es/Spark/components/Color'
 import Suno from '@lobehub/icons/es/Suno/components/Mono'
 import Tencent from '@lobehub/icons/es/Tencent/components/Color'
 import Udio from '@lobehub/icons/es/Udio/components/Color'
+import Vidu from '@lobehub/icons/es/Vidu/components/Mono'
 import Volcengine from '@lobehub/icons/es/Volcengine/components/Color'
 import Yi from '@lobehub/icons/es/Yi/components/Color'
 import Zhipu from '@lobehub/icons/es/Zhipu/components/Color'
@@ -77,6 +79,7 @@ const icons: Record<string, typeof OpenAI> = {
   Qwen,
   Gemini,
   Gemma,
+  Grok,
   Hunyuan,
   Ideogram,
   Kling,
@@ -92,6 +95,7 @@ const icons: Record<string, typeof OpenAI> = {
   Suno,
   Tencent,
   Udio,
+  Vidu,
   Volcengine,
   Yi,
   Seed: ByteDance,
@@ -195,6 +199,28 @@ export type ModelLabelProps = {
   compact?: boolean
 }
 
+export const ModelIcon = memo(function ModelIcon({
+  id,
+  name,
+  provider,
+  bare,
+}: Pick<ModelLabelProps, 'id' | 'name' | 'provider'> & { bare?: boolean }) {
+  const brand = modelBrand(id, name, provider)
+  const Icon = icons[brand]
+  // 侧栏优先用透明矢量标志，单色标志继承主题文字色。保留 Gemini 的彩色渐变。
+  if (!bare || !Icon || brand === 'Gemini') {
+    const src = modelIconFor(id, name, provider) || familyIconFor(brand)
+    if (src) {
+      return <img className={s.image} src={src} alt="" aria-hidden="true" />
+    }
+  }
+  return Icon ? (
+    <Icon size="1.25em" color={colors[brand]} aria-hidden="true" />
+  ) : (
+    <GenericModelIcon />
+  )
+})
+
 export const ModelLabel = memo(function ModelLabel({
   id,
   title,
@@ -202,30 +228,12 @@ export const ModelLabel = memo(function ModelLabel({
   provider,
   compact,
 }: ModelLabelProps) {
-  const brand = modelBrand(id, name, provider)
-  const Icon = icons[brand]
-  const exactIcon = modelIconFor(id, name ?? '', provider ?? '')
-  const familyIcon = familyIconFor(brand)
   const hint =
-    brand === 'NovelAI' && !/novel[ _-]?ai/i.test(title ?? id)
-      ? (title ?? id) + ' · NovelAI'
-      : title
+    isNovelAI(id) && !/novel[ _-]?ai/i.test(title ?? id) ? (title ?? id) + ' · NovelAI' : title
   return (
     <span className={compact ? s.compact : s.label} title={hint}>
-      {exactIcon || familyIcon ? (
-        <img
-          className={s.image}
-          src={exactIcon || familyIcon}
-          alt=""
-          aria-hidden="true"
-        />
-      ) : Icon ? (
-        <Icon size="1.25em" color={colors[brand]} aria-hidden="true" />
-      ) : (
-        <GenericModelIcon />
-      )}
+      <ModelIcon id={id} name={name} provider={provider} />
       {compact ? <CompactName key={id} id={id} /> : <span className={s.name}>{id}</span>}
     </span>
   )
 })
-

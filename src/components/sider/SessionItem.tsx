@@ -15,6 +15,7 @@ import type { SessionSummary } from '../../services/chat/types.js'
 import { relativeTime } from '../../utils/format.js'
 import { IconButton } from '../base/IconButton.js'
 import { Menu } from '../base/Menu.js'
+import { ModelIcon } from '../base/ModelLabel.js'
 import { closeMobileSider } from './mobileSiderState.js'
 import type { SessionActivity } from './SessionActivity.js'
 import styles from './SessionItem.module.css'
@@ -26,6 +27,8 @@ const activityLabels = {
   unread: 'sessionUnread',
   error: 'sessionFailed',
 } as const
+
+const visibleModelCount = 3
 
 const ActivityIcon = ({ activity }: { activity: SessionActivity }) => {
   if (activity === 'error') {
@@ -60,6 +63,7 @@ const ActivityIcon = ({ activity }: { activity: SessionActivity }) => {
 
 export const SessionItem = memo(function SessionItem({
   session,
+  imageModels,
   workspaceName,
   active,
   activity,
@@ -67,6 +71,7 @@ export const SessionItem = memo(function SessionItem({
   onDelete,
 }: {
   session: SessionSummary
+  imageModels?: ReadonlySet<string>
   workspaceName?: string
   active: boolean
   activity?: SessionActivity
@@ -90,6 +95,10 @@ export const SessionItem = memo(function SessionItem({
   }
   const displayTitle = session.title || t('untitledChat')
   const label = activity && t(activityLabels[activity])
+  const used = session.usedModels ?? []
+  const models = imageModels ? [...new Set([...used, ...imageModels])] : used
+  const showModels = models.length > 0 && (!activity || activity === 'unread')
+  const more = models.length - visibleModelCount
   const infoId = 'session-info-' + session.id
   const updatePosition = useCallback(() => {
     const anchor = anchorRef.current?.getBoundingClientRect()
@@ -134,8 +143,8 @@ export const SessionItem = memo(function SessionItem({
     }
   }, [open, updatePosition])
 
-  const relativeLastChat = () =>
-    relativeTime(session.updatedAt, now, locale, t('sessionJustNow')) ?? ''
+  const relativeLastChat = (compact = false) =>
+    relativeTime(session.updatedAt, now, locale, t('sessionJustNow'), compact) ?? ''
 
   if (editingTitle !== null) {
     const finish = (title: string) => {
@@ -193,7 +202,7 @@ export const SessionItem = memo(function SessionItem({
           className={styles.select}
           type="button"
           aria-label={displayTitle}
-          aria-description={label}
+          aria-description={label ?? (models.length ? models.join(' · ') : undefined)}
           aria-current={active ? 'true' : undefined}
           aria-describedby={open ? infoId : undefined}
           onClick={() => {
@@ -202,19 +211,36 @@ export const SessionItem = memo(function SessionItem({
           }}
         >
           <span
-            className={styles.activity}
-            data-state={activity}
-            data-icon={icon}
-            role={activity && 'status'}
-            aria-hidden={!activity}
-            aria-label={label}
-            title={label}
-            onTransitionEnd={!activity && icon ? () => setIcon(undefined) : undefined}
+            className={styles.leading}
+            data-extra={more > 0 ? String(more).length : undefined}
+            data-count={showModels ? Math.min(models.length, visibleModelCount + 1) : undefined}
+            data-active={activity ? '' : undefined}
           >
-            {icon && <ActivityIcon activity={icon} />}
+            {models.length > 0 && (
+              <span className={styles.modelStack} aria-hidden="true">
+                {models.slice(0, visibleModelCount).map((id) => (
+                  <span key={id} className={styles.logo} data-model={id}>
+                    <ModelIcon id={id} bare />
+                  </span>
+                ))}
+                {more > 0 && <span className={styles.more}>+{more}</span>}
+              </span>
+            )}
+            <span
+              className={styles.activity}
+              data-state={activity}
+              data-icon={icon}
+              role={activity && 'status'}
+              aria-hidden={!activity}
+              aria-label={label}
+              title={label}
+              onTransitionEnd={!activity && icon ? () => setIcon(undefined) : undefined}
+            >
+              {icon && <ActivityIcon activity={icon} />}
+            </span>
           </span>
           <span className={styles.title}>{displayTitle}</span>
-          <span className={styles.time}>{relativeLastChat()}</span>
+          <span className={styles.time}>{relativeLastChat(models.length > 0)}</span>
         </button>
         <div className={styles.action}>
           <Menu
@@ -278,6 +304,18 @@ export const SessionItem = memo(function SessionItem({
                 <span className={cardStyles.statusDot} aria-hidden="true" />
                 {label ?? t('sessionStatusIdle')}
               </div>
+              {models.length > 0 && (
+                <ul className={cardStyles.models} aria-label={t('sessionModelsUsed')}>
+                  {models.map((id) => (
+                    <li key={id}>
+                      <span className={styles.logo} aria-hidden="true">
+                        <ModelIcon id={id} bare />
+                      </span>
+                      <bdi>{id}</bdi>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>,
             document.body
           )

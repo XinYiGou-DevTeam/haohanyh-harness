@@ -62,6 +62,12 @@ def check():
             const chat = {id, title, createdAt:now-3600000, updatedAt:now-minutes*60000}
             if (id === 'assigned') chat.workspaceName = a.name
             const session = {...chat, messages:[], rootMessageId:null}
+            if (id === 'other') {
+              session.models = {chat:{model:'gpt-5', connectionId:'fixture'}}
+              session.messages = ['gpt-5','kimi-k3','claude-sonnet-4.6','deepseek-v4','kimi-k3']
+                .map((model, i) => ({id:String(i), role:'assistant', model, status:'done',
+                  blocks:[], prefix:false, createdAt:now-60000+i}))
+            }
             if (id === 'detail') session.workspaceName = b.name
             tx.objectStore('sessions').put(session)
             tx.objectStore('sessionSummaries').put({...chat, fileIds:[]})
@@ -115,7 +121,22 @@ def check():
         expect(group_a).to_contain_text('确认用户具体需求')
         expect(groups.nth(2)).to_contain_text('未分组')
         expect(ungrouped).to_contain_text('项目开发进度评估')
-        expect(sidebar.get_by_role('button', name='其他聊天', exact=True)).to_be_visible()
+        other_chat = sidebar.get_by_role('button', name='其他聊天', exact=True)
+        expect(other_chat).to_be_visible()
+        logos = other_chat.locator('[data-model]')
+        expect(logos).to_have_count(3)
+        expect(other_chat).to_contain_text('+1')
+        assert logos.evaluate_all('els => els.map(e => e.dataset.model)') == [
+            'gpt-5', 'kimi-k3', 'deepseek-v4']
+        assert logos.evaluate_all('''els => els.every((el, i) => {
+          const css = getComputedStyle(el)
+          return css.backgroundImage === 'none' && css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+            css.borderRadius === '0px' && css.boxShadow === 'none' &&
+            (!i || el.getBoundingClientRect().left < els[i-1].getBoundingClientRect().right)
+        })''')
+        other_chat.hover()
+        expect(page.locator('#session-info-other li bdi')).to_have_text([
+            'gpt-5', 'kimi-k3', 'deepseek-v4', 'claude-sonnet-4.6'])
         expect(sidebar.locator('[class*="workspaceHeader"]')).to_contain_text('工作区')
 
         entry.hover()
@@ -170,7 +191,9 @@ def check():
         sidebar.get_by_role('button', name='其他聊天', exact=True).hover()
         other = page.locator('#session-info-other')
         expect(other).to_be_visible()
-        expect(other.locator('bdi')).to_have_count(0)
+        expect(other.locator(':scope > bdi')).to_have_count(0)
+        expect(other.locator('li bdi')).to_have_text([
+            'gpt-5', 'kimi-k3', 'deepseek-v4', 'claude-sonnet-4.6'])
 
         entry.click()
         expect(editor).to_be_focused()

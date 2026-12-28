@@ -1,7 +1,23 @@
 import { translateCurrentMessage } from '../../i18n/messages.js'
+import type { ImageTask } from '../images/store.js'
 import type { SessionSummary } from './types.js'
 
 type Workspace = { id: string; name: string }
+
+/** 进阶对话的绘图模型在图片任务中，独立重试或导入图片后也能补进列表。 */
+export function sessionImageModels(tasks: Record<string, ImageTask>) {
+  const bySession = new Map<string, Set<string>>()
+  for (const task of Object.values(tasks).reverse()) {
+    if (task.status !== 'done' || !task.config.model) {
+      continue
+    }
+    const { sessionId } = task.association
+    const models = bySession.get(sessionId) ?? new Set<string>()
+    models.add(task.config.model)
+    bySession.set(sessionId, models)
+  }
+  return bySession
+}
 
 /** 有 ID 的会话不能借用另一个同名目录。旧记录仅在名称唯一时才可还原。 */
 export function sessionWorkspaceLookup(workspaces: readonly Workspace[]) {

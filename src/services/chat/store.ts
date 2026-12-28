@@ -240,13 +240,14 @@ const updateSession = (id: string, update: (session: Session) => Session) =>
     }
     return {
       sessionCache: { ...state.sessionCache, [id]: session },
-      sessions: sameSummary(previous, session)
-        ? state.sessions
-        : sortSessions(
-            state.sessions.map((summary) =>
-              summary.id === id ? toSessionSummary(session) : summary
-            )
-          ),
+      sessions:
+        sameSummary(previous, session) && previous.models === session.models
+          ? state.sessions
+          : sortSessions(
+              state.sessions.map((summary) =>
+                summary.id === id ? toSessionSummary(session) : summary
+              )
+            ),
     }
   })
 
@@ -386,6 +387,22 @@ const settleInterrupted = (session: Session): Session => {
   }
 }
 
+const restoreSidebarModels = async (sessions: SessionSummary[], epoch: number) => {
+  const missing = sessions.filter((session) => !session.usedModels).map((session) => session.id)
+  for (let i = 0; i < missing.length && epoch === historyEpoch && isPageCurrent(); i += 20) {
+    const models = await db.backfillSessionModels(missing.slice(i, i + 20))
+    if (epoch !== historyEpoch) {
+      return
+    }
+    set((state) => ({
+      sessions: state.sessions.map((session) => {
+        const usedModels = models.get(session.id)
+        return !session.usedModels && usedModels ? { ...session, usedModels } : session
+      }),
+    }))
+  }
+}
+
 export const initChat = (): Promise<void> => {
   if (get().ready) {
     return Promise.resolve()
@@ -399,7 +416,9 @@ export const initChat = (): Promise<void> => {
     try {
       const summaries = await db.loadSessionSummaries()
       if (epoch === historyEpoch) {
-        set({ ready: true, sessions: sortSessions(summaries) })
+        const sessions = sortSessions(summaries)
+        set({ ready: true, sessions })
+        void restoreSidebarModels(sessions, epoch).catch(db.reportStorageError('read session models'))
       }
     } catch (error) {
       if (epoch === historyEpoch) {
@@ -446,8 +465,9 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
         useImageStore.getState().tasks
       )
       // 列表可能在读取期间重命名。旧摘要缺少目录时，不能用空值覆盖详情的归属。
+      const { usedModels, ...fields } = summary
       const metadata = {
-        ...summary,
+        ...fields,
         workspaceId: summary.workspaceId ?? settled.workspaceId,
         workspaceName: summary.workspaceName ?? settled.workspaceName,
       }
@@ -460,9 +480,10 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
       touchSession(id)
       set((state) => ({
         sessionCache: { ...state.sessionCache, [id]: session },
-        sessions: repaired
-          ? state.sessions.map((item) => (item.id === id ? toSessionSummary(session) : item))
-          : state.sessions,
+        sessions:
+          repaired || !usedModels
+            ? state.sessions.map((item) => (item.id === id ? toSessionSummary(session) : item))
+            : state.sessions,
       }))
       if (session !== stored || repaired) {
         persist(id)
@@ -2200,7 +2221,11 @@ const streamReply = async (
           : current
       )
     }
+    // 回复结束时才刷新列表，流式增量不触发模型历史扫描。
     set((state) => ({
+      sessions: state.sessions.map((item) =>
+        item.id === sessionId ? toSessionSummary(state.sessionCache[sessionId]) : item
+      ),
       streaming: Object.fromEntries(
         Object.entries(state.streaming).filter(([id]) => id !== sessionId)
       ),

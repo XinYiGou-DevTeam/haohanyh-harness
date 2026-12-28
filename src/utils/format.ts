@@ -42,7 +42,8 @@ export const relativeTime = (
   value: string | number | Date,
   now: number,
   locale: string,
-  justNow: string
+  justNow: string,
+  compact = false
 ): string | null => {
   const date = toDate(value)
   if (!date) {
@@ -52,7 +53,10 @@ export const relativeTime = (
   if (minutes < 1) {
     return justNow
   }
-  const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const relative = new Intl.RelativeTimeFormat(locale, {
+    numeric: 'auto',
+    style: compact && locale.startsWith('en') ? 'narrow' : 'long',
+  })
   if (minutes < 60) {
     return relative.format(-minutes, 'minute')
   }
@@ -64,5 +68,8 @@ export const relativeTime = (
   if (days < 30) {
     return relative.format(-days, 'day')
   }
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return new Intl.DateTimeFormat(
+    locale,
+    compact ? { month: 'numeric', day: 'numeric' } : { dateStyle: 'medium', timeStyle: 'short' }
+  ).format(date)
 }

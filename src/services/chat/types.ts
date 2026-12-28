@@ -175,10 +175,32 @@ export type Session = {
 export type SessionSummary = Pick<
   Session,
   'id' | 'title' | 'titlePending' | 'workspaceId' | 'workspaceName' | 'createdAt' | 'updatedAt'
->
+> & {
+  /** 已使用的模型 ID。旧摘要缺少此字段，空数组表示已检查过但没有模型记录。 */
+  usedModels?: string[]
+}
+
+/** 包含所有分支，按最近使用去重。切回用过的模型时置顶，未发送的新选择不计入。 */
+export function sessionModelIds(session: Session): string[] {
+  const used = new Set<string>()
+  for (let i = session.messages.length - 1; i >= 0; i--) {
+    const reply = session.messages[i]
+    if (reply.role !== 'assistant' || reply.status !== 'done') {
+      continue
+    }
+    const { runtime } = reply
+    const model =
+      reply.model || runtime?.profile.request || runtime?.profile.configured || runtime?.provider
+    if (model?.trim()) {
+      used.add(model.trim())
+    }
+  }
+  const current = session.models?.chat?.model ?? session.models?.image?.model
+  return current && used.delete(current) ? [current, ...used] : [...used]
+}
 
 /** 显式提取字段，避免将完整会话的消息带进列表。 */
-export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
+export const toSessionSummary = (session: Session | SessionSummary): SessionSummary => ({
   id: session.id,
   title: session.title,
   titlePending: session.titlePending,
@@ -186,4 +208,5 @@ export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
   workspaceName: session.workspaceName,
   createdAt: session.createdAt,
   updatedAt: session.updatedAt,
+  usedModels: 'messages' in session ? sessionModelIds(session) : session.usedModels,
 })
