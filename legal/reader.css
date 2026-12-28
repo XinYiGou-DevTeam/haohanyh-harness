@@ -67,6 +67,30 @@ footer {
   border-bottom: 1px solid var(--line);
 }
 
+/* Keep the protocol links readable as the marketplace adds more documents. */
+header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 18px 28px;
+}
+
+header > nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px 22px;
+  min-width: 0;
+}
+
+header > nav > a {
+  min-width: 0;
+}
+
+header > a {
+  white-space: nowrap;
+}
+
 footer {
   border-top: 1px solid var(--line);
   border-bottom: none;
@@ -172,8 +196,21 @@ pre {
     gap: 12px;
   }
 
+  header {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  header > nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+  }
+
+  header > a {
+    justify-self: start;
+  }
+
   nav {
-    flex: 1;
     min-width: 0;
   }
 
@@ -185,6 +222,10 @@ pre {
 @media (max-width: 450px) {
   html:lang(en) nav {
     flex-basis: 100%;
+  }
+
+  header > nav {
+    grid-template-columns: 1fr;
   }
 }
 
