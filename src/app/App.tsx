@@ -1,6 +1,7 @@
 import { initSync } from '../services/plugins/sync.js'
 import { usePlugins } from '../services/plugins/manager.js'
 import { PluginManager } from '../components/plugins/PluginManager.js'
+import { PluginUpdates } from '../components/plugins/PluginUpdates.js'
 import { PluginPage, bindPluginNavigation, PLUGIN_MANAGER } from '../components/plugins/PluginView.js'
 import { PluginPrompt } from '../components/messages/FileToolCard.js'
 import { startPlugins } from '../services/plugins/runtime.js'
@@ -203,6 +204,7 @@ export const App = () => {
       <SettingsDialog />
       <BrowserKeyDialog />
       <PluginPrompt />
+      {currentPage && (ready || initError) && <PluginUpdates />}
       <Toast />
       {!currentPage ? (
         <Modal

@@ -14,7 +14,7 @@ import {
   type IndexEntry,
 } from '../../services/plugins/indexList.js'
 import {
-  approve,
+  needsUpdate,
   checkUpdate,
   active,
   reloadPlugins,
@@ -32,45 +32,13 @@ import { OpenSiderButton } from '../sider/OpenSiderButton.js'
 import { useMobileSider, closeMobileSider } from '../sider/mobileSiderState.js'
 import { ManagerPrompts } from '../messages/FileToolCard.js'
 import { PluginConfig } from './PluginConfig.js'
+import { Details, PluginReview } from './PluginReview.js'
 import { AddButton, PluginLogo } from './PluginControls.js'
 import { exampleFile, examples } from './examples.js'
-import {
-  Permissions,
-  closePlugin,
-  PLUGIN_MANAGER,
-  usePluginFocus,
-  openPlugin,
-} from './PluginView.js'
+import { closePlugin, PLUGIN_MANAGER, usePluginFocus, openPlugin } from './PluginView.js'
 import css from './PluginManager.module.css'
 import styles from './Plugins.module.css'
 
-function Details({ item }: { item: Installed }) {
-  const t = useTranslate(),
-    m = item.manifest
-  return (
-    <section className={styles.entry}>
-      <h4>
-        {item.name} · {item.version}
-      </h4>
-      <p>{m.description}</p>
-      {m.pageTitle && <p>{t('pluginPage')} · {m.permissions.enhance ? t('enhanceTitle') : m.pageTitle}</p>}
-      <p>
-        {t('pluginSource')} · {item.source === 'file' ? t('pluginFilename') : item.source}
-      </p>
-      <code>SHA-256 · {item.sha256}</code>
-      <p>
-        {t('pluginToolList')} · {m.tools.map((tool) => tool.name).join(', ') || '—'}{' '}
-        {m.renderCard && ' · ' + t('pluginCard')} {m.renderPage && ' · ' + t('pluginPage')}
-      </p>
-      <div>
-        {t('pluginPermissions')} · <Permissions item={item} />
-      </div>
-      {m.permissions.files && (m.permissions.network?.length || m.permissions.model) ? (
-        <p role="alert">{t('pluginRisk')}</p>
-      ) : null}
-    </section>
-  )
-}
 const sections = ['pluginInstalled', 'pluginBrowse'] as const
 type Section = (typeof sections)[number] | 'pluginSync'
 type Source = 'market' | 'custom' | 'offline'
@@ -101,6 +69,9 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
   }
   function restoreFocus() {
     requestAnimationFrame(() => {
+      if (document.querySelector('[role=dialog]')) {
+        return
+      }
       const target = trigger.current?.isConnected
         ? trigger.current
         : header.current?.querySelector<HTMLElement>('[data-initial-focus]')
@@ -458,9 +429,16 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                           {!shareable(item.source) && ' · ' + t('pluginLocal')}
                         </small>
                         {item.blocked && <p role="alert">{t(item.blocked)}</p>}
-                        {item.offline && <p>{t('pluginOffline')}</p>}
+                        {item.offline && (
+                          <p>{t(item.blocked ? 'pluginDownload' : 'pluginOffline')}</p>
+                        )}
                       </div>
                       <div className={css.buttons}>
+                        {needsUpdate(item) && (
+                          <Button size="s" disabled={busy} onClick={() => update(item)}>
+                            {t('pluginUpdateNow')}
+                          </Button>
+                        )}
                         <button
                           className={css.configure}
                           aria-expanded={details}
@@ -494,14 +472,16 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                               {t('pluginOpen')}
                             </Button>
                           )}
-                          <Button
-                            size="s"
-                            variant="outlined"
-                            disabled={busy}
-                            onClick={() => update(item)}
-                          >
-                            {t('pluginUpdate')}
-                          </Button>
+                          {!needsUpdate(item) && (
+                            <Button
+                              size="s"
+                              variant="outlined"
+                              disabled={busy}
+                              onClick={() => update(item)}
+                            >
+                              {t('pluginUpdate')}
+                            </Button>
+                          )}
                           <Button
                             size="s"
                             variant="dangerOutlined"
@@ -614,42 +594,14 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
         </Modal>
       )}
       {candidate && (
-        <Modal
-          className={styles.review}
-          title={t('pluginReview')}
+        <PluginReview
+          candidate={candidate}
           onClose={close}
-          footer={
-            <>
-              <Button size="m" variant="outlined" autoFocus onClick={close}>
-                {t('cancel')}
-              </Button>
-              <Button
-                size="m"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await approve(candidate)
-                    close()
-                    select('pluginInstalled')
-                  })
-                }
-              >
-                {t(candidate.previous ? 'pluginReplace' : 'pluginApprove')}
-              </Button>
-            </>
-          }
-        >
-          <div className={styles.notice}>{t('pluginWarning')}</div>
-          {candidate.previous && (
-            <>
-              <h4>{t('pluginOld')}</h4>
-              <Details item={candidate.previous} />
-            </>
-          )}
-          <Details item={candidate.item} />
-          <p>{t(candidate.item.enabled ? 'pluginAfterEnabled' : 'pluginAfterDisabled')}</p>
-          {notice && <p role="alert">{notice}</p>}
-        </Modal>
+          onApproved={() => {
+            close()
+            select('pluginInstalled')
+          }}
+        />
       )}
       {removing && (
         <Modal

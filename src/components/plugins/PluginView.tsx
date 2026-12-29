@@ -101,7 +101,7 @@ export function usePluginFocus(page?: string) {
       ?.focus({ preventScroll: true })
     return () => {
       requestAnimationFrame(() => {
-        if (usePlugins.getState().page) {
+        if (usePlugins.getState().page || document.querySelector('[role=dialog]')) {
           return
         }
         const target =

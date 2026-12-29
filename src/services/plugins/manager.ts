@@ -27,10 +27,11 @@ export type Candidate = {
 export const usePlugins = create<{
   items: Installed[]
   pending: Pending[]
+  updates: Installed[]
   page?: string
   error?: boolean
   ready: boolean
-}>(() => ({ items: [], pending: [], ready: false }))
+}>(() => ({ items: [], pending: [], updates: [], ready: false }))
 const checked = new Set<string>()
 const checking = new Map<string, Promise<void>>()
 const epochs = new Map<string, number>()
@@ -47,6 +48,24 @@ export function invalidate(id: string) {
 export const installed = (id: string) => usePlugins.getState().items.find((i) => i.id === id)
 export function active(item: Installed) {
   return item.enabled && !item.blocked && item.approval === approval(item)
+}
+export function needsUpdate(item: Installed) {
+  return item.blocked === 'pluginChanged' && item.source !== 'file'
+}
+function notifyUpdate(item: Installed) {
+  const live = installed(item.id)
+  const { updates } = usePlugins.getState()
+  if (
+    live?.enabled &&
+    needsUpdate(live) &&
+    live.generation === item.generation &&
+    !updates.some((u) => u.id === item.id)
+  ) {
+    usePlugins.setState({ updates: [...updates, live] })
+  }
+}
+export function dismissUpdate(item: Installed) {
+  usePlugins.setState((s) => ({ updates: s.updates.filter((u) => u !== item) }))
 }
 export function lease(item: Installed) {
   const token = epoch(item.id)
@@ -119,17 +138,33 @@ export async function reloadPlugins() {
         invalidate(old.id)
       }
     }
-    usePlugins.setState({ items: valid, pending, ready: true, error })
+    const { updates: queued } = usePlugins.getState()
+    const updates = queued.filter((u) =>
+      valid.some(
+        (i) => i.id === u.id && i.generation === u.generation && i.enabled && needsUpdate(i)
+      )
+    )
+    usePlugins.setState({ items: valid, pending, updates, ready: true, error })
   } catch {
     for (const item of usePlugins.getState().items) {
       invalidate(item.id)
     }
-    usePlugins.setState({ error: true, ready: true, items: [], pending: [] })
+    usePlugins.setState({ error: true, ready: true, items: [], pending: [], updates: [] })
   }
 }
-export function initPlugins() {
-  window.addEventListener('online', () => checked.clear())
-  return reloadPlugins()
+export async function initPlugins() {
+  window.addEventListener('online', () => {
+    checked.clear()
+    void checkSources()
+  })
+  await reloadPlugins()
+  // A previously blocked plugin cannot trigger another first-use check.
+  for (const item of usePlugins.getState().items) {
+    if (needsUpdate(item)) {
+      notifyUpdate(item)
+    }
+  }
+  void checkSources()
 }
 export async function probe(
   source: string,
@@ -297,15 +332,21 @@ export async function configure(item: Installed, key: string, value: Config[stri
   })
   await reloadPlugins()
 }
-async function mark(item: Installed, patch: Partial<Installed>) {
-  if (patch.blocked) {
-    invalidate(item.id)
-  }
-  await transaction(async (tx) => {
+async function mark(item: Installed, patch: Partial<Installed>, background = false) {
+  const notify = await transaction(async (tx) => {
     const live = await same(tx, item)
+    // A slow background response must never revoke a newly approved installation.
+    if (patch.blocked) {
+      invalidate(item.id)
+    }
     await tx.objectStore('installed').put({ ...live, ...patch }, live.id)
+    // A concurrent manual review may have already handled this change.
+    return background && !live.blocked && patch.blocked === 'pluginChanged'
   })
   await reloadPlugins()
+  if (notify) {
+    notifyUpdate(item)
+  }
 }
 async function remote(item: Installed, manual: boolean, signal?: AbortSignal) {
   let bytes: Uint8Array<ArrayBuffer>
@@ -316,7 +357,7 @@ async function remote(item: Installed, manual: boolean, signal?: AbortSignal) {
       throw e
     }
     if (e instanceof PluginError && !(e instanceof SourceUnavailable)) {
-      await mark(item, { blocked: 'pluginChanged' })
+      await mark(item, { blocked: 'pluginChanged' }, !manual)
       throw e
     }
     await mark(item, { offline: true })
@@ -324,11 +365,15 @@ async function remote(item: Installed, manual: boolean, signal?: AbortSignal) {
     return
   }
   const changed = (await digest(bytes)) !== item.sha256
-  await mark(item, {
-    checked: Date.now(),
-    offline: false,
-    ...(changed ? { blocked: 'pluginChanged' as const } : {}),
-  })
+  await mark(
+    item,
+    {
+      checked: Date.now(),
+      offline: false,
+      ...(changed ? { blocked: 'pluginChanged' as const } : {}),
+    },
+    !manual
+  )
   if (manual && (changed || item.blocked)) {
     return probe(item.source, bytes, { id: item.id }, undefined, signal)
   }
@@ -336,6 +381,17 @@ async function remote(item: Installed, manual: boolean, signal?: AbortSignal) {
 }
 export function checkUpdate(item: Installed, signal?: AbortSignal) {
   return remote(item, true, signal)
+}
+// Check only the digest in the background. Probing runs the new registration
+// script in a sandbox and still requires an explicit review action.
+async function checkSources() {
+  for (const item of usePlugins.getState().items) {
+    const current = lease(item)
+    if (item.source !== 'file' && current()) {
+      // A failed check for one source must not prevent checks for the rest.
+      await checkSource(item, current).catch(() => {})
+    }
+  }
 }
 export async function verifiedSource(
   item: Installed,
@@ -348,6 +404,11 @@ export async function verifiedSource(
     await mark(item, { blocked: 'pluginHash' })
     check(false, 'pluginHash')
   }
+  await checkSource(item, current, signal)
+  check(current() && !signal.aborted, 'pluginStale')
+  return script(bytes)
+}
+async function checkSource(item: Installed, current: () => boolean, signal?: AbortSignal) {
   if (item.source !== 'file' && !checked.has(item.id)) {
     const key = item.id + ':' + item.generation + ':' + epoch(item.id)
     if (!checking.has(key)) {
@@ -367,16 +428,14 @@ export async function verifiedSource(
     } catch (error) {
       // The first visible card may have left the viewport during a shared check.
       if (
-        !signal.aborted &&
+        !signal?.aborted &&
         current() &&
         error instanceof DOMException &&
         error.name === 'AbortError'
       ) {
-        return verifiedSource(item, current, signal)
+        return checkSource(item, current, signal)
       }
       throw error
     }
   }
-  check(current() && !signal.aborted, 'pluginStale')
-  return script(bytes)
 }

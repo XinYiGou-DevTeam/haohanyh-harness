@@ -122,7 +122,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，在「插件页面 → Harness增强」使用四个标签页。两个来源间切换需先卸载原来源。
 
-清单的可选 `pageTitle` 仅用于独立页面及侧栏，缺省沿用 `name`。增强发行文件只申请 `enhance`。宿主校验发行 ID、版本、来源和 [预置摘要](src/services/enhance/release.ts)，并核验缓存字节、安装授权、安装代次与当前页面所有权。市场更新时先用 `npm run index` 和 `npm test` 生成并检查索引，核对实际文件后同步更新宿主支持的版本、摘要和测试。检测到远端字节变化即暂停旧授权，需再次审核。离线时沿用已验证的本地副本。
+清单的可选 `pageTitle` 仅用于独立页面及侧栏，缺省沿用 `name`。增强发行文件只申请 `enhance`。宿主校验发行 ID、版本、来源和 [预置摘要](src/services/enhance/release.ts)，并核验缓存字节、安装授权、安装代次与当前页面所有权。市场更新时先用 `npm run index` 和 `npm test` 生成并检查索引，核对实际文件后同步更新宿主支持的版本、摘要和测试。检测到远端字节变化即暂停旧授权并弹出更新提示。点击「查看更新」后才在沙箱中检查新脚本，核对权限后点击「确认更新」即可保留增强数据并恢复使用。离线时仅沿用已验证且未暂停的本地副本。
 
 宿主只为已批准的增强版本挂载 [原生页面](src/components/enhance/Enhance.tsx) 和 [运行服务](src/services/enhance/start.ts)。沙箱没有新增 RPC。页面关闭后能力继续生效，停用、撤权或失去页面所有权会中止连接并清空内存状态。插件 IndexedDB 升至版本 2，新增 `enhance` 和以时间索引的 `requests`。请勿用同一浏览器来源降级访问旧插件数据库版本。卸载时可选清理这两个存储，原聊天记录始终独立保留。
 

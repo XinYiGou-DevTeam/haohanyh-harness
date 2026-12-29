@@ -92,6 +92,13 @@
   max-height: calc(100dvh - 32px);
   overflow: auto;
 }
+.reviewBody {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  strong {
+    color: var(--dsw-alias-label-primary);
+  }
+}
 .notice {
   border-left: 3px solid var(--dsw-alias-brand-primary);
   padding: 6px 12px;
