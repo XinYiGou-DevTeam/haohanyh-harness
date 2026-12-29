@@ -34,6 +34,17 @@
     white-space: pre-wrap;
   }
 }
+.content.sessions {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: min(100%, 1160px);
+  margin-bottom: 8px;
+  min-height: min(340px, 65dvh);
+  .tabs {
+    flex: none;
+  }
+}
 .bar,
 .filters,
 .picker {

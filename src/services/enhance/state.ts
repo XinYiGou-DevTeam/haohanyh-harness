@@ -22,6 +22,8 @@ export type Range =
   | 'custom'
   | 'all'
 export type Preferences = {
+  groupBy?: 'time' | 'project'
+  expandedProjects?: string[]
   search: string
   model: string
   mode: string

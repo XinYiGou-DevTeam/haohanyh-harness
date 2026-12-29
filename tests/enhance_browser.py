@@ -772,18 +772,30 @@ def combined(browser):
                 v.get_by_label("截止时间").fill(today + "T23:59")
             expect(metrics.nth(1)).to_have_text("0" if period == "yesterday" else "2")
         click("会话管理")
+        v.get_by_role("article").first.hover()
         click("重命名")
         dialog.locator("input").fill("苏州旅行计划")
         click("保存")
         expect(button(sidebar, "苏州旅行计划")).to_be_visible()
         shot(p, "sessions")
-        v.get_by_label("苏州旅行计划").check()
+        click("批量管理")
+        v.get_by_role("checkbox", name="苏州旅行计划").check()
         with ZipFile(download("导出选中")) as z:
             assert len(z.namelist()) > 0
         click("批量删除")
         expect(dialog).to_contain_text("苏州旅行计划")
         click("取消")
+        click("完成")
         button(v, "苏州旅行计划").click()
+        expect(v).to_contain_text("300 Tokens")
+        expect(v).to_contain_text("平江路")
+        click("展开执行过程")
+        expect(v.locator("details").first).to_have_attribute("open", "")
+        click("对话")
+        expect(v.locator("details:visible")).to_have_count(0)
+        click("改动")
+        expect(v).to_contain_text("当前分支没有成功的文件改动")
+        click("继续对话")
         expect(p.locator(".ds-assistant-message-main-content")).to_contain_text(
             "平江路"
         )
@@ -839,6 +851,7 @@ def combined(browser):
         expect(metrics.nth(1)).to_have_text(str(count))
         click("会话管理")
         search = v.get_by_role("searchbox")
+        click("筛选")
         v.get_by_label("全部模型", exact=True).select_option(index=1)
         v.get_by_label("全部模式").select_option("image")
         expect(button(v, "苏州旅行计划")).to_have_count(0)
@@ -851,6 +864,7 @@ def combined(browser):
         p.reload()
         click("Harness增强")
         click("会话管理")
+        click("筛选")
         expect(v.get_by_label("时间依据")).to_have_value("createdAt")
         expect(button(v, "↑ 升序")).to_be_visible()
         expect(search).to_have_value("批量")
@@ -861,8 +875,9 @@ def combined(browser):
         p.get_by_role("menuitem", name="删除").click()
         button(dialog, "删除").click()
         expect(button(v, "反向删除")).to_have_count(0)
+        click("批量管理")
         for title in ("批量一", "批量二"):
-            v.get_by_label(title).check()
+            v.get_by_role("checkbox", name=title).check()
         click("批量删除")
         expect(dialog).to_contain_text("批量二")
         button(dialog, "删除").click()
@@ -921,11 +936,166 @@ def combined(browser):
         p.context.close()
 
 
+def session_browser(browser):
+    p, posts, rpc, errors = setup(browser, True)
+    try:
+        manager(p)
+        install(p, SCRIPT)
+        p.evaluate(r"""async () => {
+          const db = await new Promise((resolve,reject)=>{
+            const req=indexedDB.open('chat-demo'); req.onsuccess=()=>resolve(req.result); req.onerror=()=>reject(req.error)
+          })
+          const tx=db.transaction(['sessions','sessionSummaries'],'readwrite')
+          const projects=['harness','community-market','design-docs','bridge','workspace','web-demo','mobile','notes']
+          const titles=['为会话列表增加项目分组与搜索','检查市场发布前的版本和摘要','整理项目文档与组件使用示例','排查请求超时并补充重试逻辑','调整窄屏侧栏的布局和间距','写一个可复用的日期选择器','优化移动端输入框交互','整理本周开发计划']
+          const models=['gpt-5','deepseek-flash','claude-sonnet-4','glm-4.5','gemini-2.5-pro']
+          const now=Date.now()
+          for(let i=0;i<26;i++){
+            const model=models[i%models.length], workspaceName=projects[i%projects.length]
+            const updatedAt=now-60000*(i+1)*(i<8?12:150), createdAt=updatedAt-480000
+            const id='fixture-session-'+i
+            const meta={id,title:titles[i%8]+(i>=8?' · '+i:''),workspaceName,workspaceId:'folder-'+(i%8),createdAt,updatedAt}
+            const messages=[]
+            for(let j=0;j<(i===0?6:1);j++){
+              const content=j===0?'能否帮我看一下这个项目的结构，并梳理一下接下来的工作？':j===1?'请修改导航栏的间距，把相关的样式放在一起。':'继续检查第 '+(j+1)+' 轮的结果。'
+              const blocks=[{type:'thinking',thinking:'先确认文件结构，再检查布局。'},
+                {type:'tool_use',id:'r',name:'read_file',input:{path:'src/index.ts'}},
+                {type:'tool_result',tool_use_id:'r',content:'export const title = "Overview"',status:'done'}]
+              if(j===1)blocks.push({type:'tool_use',id:'e',name:'edit_file',input:{path:'src/navigation.css',oldText:'padding: 8px;',newText:'padding: 12px;'}},
+                {type:'tool_result',tool_use_id:'e',content:'编辑成功',status:'done'},
+                {type:'tool_use',id:'w',name:'write_file',input:{path:'notes.md',content:'项目记录'}},
+                {type:'tool_result',tool_use_id:'w',content:'已拒绝',status:'rejected'})
+              blocks.push({type:'text',text:j===0?'已经检查了 **'+workspaceName+'** 工作区，主要内容整理如下。\n\n| 模块 | 说明 |\n| --- | --- |\n| src | 页面与组件 |\n| tests | 自动化测试 |':j===1?'已调整导航栏间距，保留原有配色。':'检查通过，已完成第 '+(j+1)+' 轮验证。'})
+              messages.push({role:'user',id:id+'u'+j,files:[],content,createdAt:createdAt+j*60000},
+                 {role:'assistant',id:id+'a'+j,blocks,status:'done',mode:i%3?'chat':'advanced',model,prefix:false,createdAt:createdAt+j*60000+30000})
+            }
+            tx.objectStore('sessions').put({...meta,messages})
+            tx.objectStore('sessionSummaries').put({...meta,fileIds:[],sessionMode:i%3?'chat':'advanced',usedModels:[model]})
+          }
+          await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=reject});db.close()
+        }""")
+        p.reload()
+        button(p, "Harness增强").click()
+        v = p.locator("[data-plugin-view]")
+
+        def click(name):
+            button(v, name).click()
+
+        click("会话管理")
+        rows = v.get_by_role("article")
+        expect(rows).to_have_count(26)
+        expect(rows.first).to_contain_text("第 6 轮验证")
+        shot(p, "session-list")
+        search = v.get_by_role("searchbox")
+        search.fill("项目的结构")
+        expect(rows).to_have_count(26)
+        search.fill("第 6 轮验证")
+        expect(rows).to_have_count(1)
+        search.fill("fixture-session-14")
+        expect(rows).to_have_count(1)
+        search.fill("community-market")
+        expect(rows).to_have_count(4)
+        search.fill("")
+        click("按项目")
+        project = v.locator("button[aria-expanded]").filter(has_text="harness").first
+        expect(project).to_have_attribute("aria-expanded", "false")
+        project.click()
+        expect(rows).to_have_count(4)
+        shot(p, "session-project")
+        p.reload()
+        button(p, "Harness增强").click()
+        click("会话管理")
+        expect(project).to_have_attribute("aria-expanded", "true")
+        expect(rows).to_have_count(4)
+        click("按时间")
+        click("为会话列表增加项目分组与搜索")
+        transcript = v.get_by_role("region", name="会话内容")
+        toc = v.get_by_role("complementary", name="对话目录")
+        expect(transcript.get_by_role("article")).to_have_count(6)
+        expect(toc.get_by_role("button")).to_have_count(6)
+        shot(p, "session-reader")
+        click("最新")
+        expect(button(v, "最新")).to_have_count(0)
+        toc.get_by_role("button").first.click()
+        expect(button(v, "最新")).to_be_visible()
+        click("展开执行过程")
+        shot(p, "session-expanded")
+        click("对话")
+        expect(transcript.locator("details")).to_have_count(0)
+        toc.get_by_role("button").last.click()
+        expect(toc.get_by_role("button").last).to_have_attribute("aria-current", "true")
+        assert transcript.evaluate("e=>e.scrollTop>0")
+        click("改动")
+        expect(transcript.get_by_role("article")).to_have_count(1)
+        expect(transcript).not_to_contain_text("notes.md")
+        transcript.locator("summary").first.click()
+        expect(transcript).to_contain_text("padding: 12px;")
+        shot(p, "session-change")
+        click("全部")
+        click("搜索会话内容")
+        v.get_by_role("searchbox").fill("navigation.css")
+        expect(transcript.get_by_role("article")).to_have_count(1)
+        expect(transcript.locator("mark").first).to_have_text("navigation.css")
+        click("关闭搜索")
+        with p.expect_download() as download:
+            click("导出对话 Markdown")
+        md = download.value.path().read_text("utf8")
+        assert "导航栏间距" in md and "padding: 12px" not in md
+        click("下一个会话")
+        expect(v.get_by_role("heading").first).to_have_text(
+            "检查市场发布前的版本和摘要"
+        )
+        click("上一个会话")
+        p.emulate_media(color_scheme="dark")
+        expect(transcript.get_by_role("article")).to_have_count(6)
+        shot(p, "session-dark")
+        for w in [820, 390, 320]:
+            p.set_viewport_size({"width": w, "height": 820})
+            expect(transcript).to_have_css("scrollbar-width", "none")
+            assert v.evaluate("e=>e.scrollWidth<=e.clientWidth+1"), w
+            assert transcript.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+            shot(p, "session-" + str(w))
+            click("对话目录")
+            expect(toc).to_be_visible()
+            toc.get_by_role("button").first.click()
+            expect(toc).not_to_be_visible()
+        click("返回会话列表")
+        shot(p, "session-small-list")
+        assert v.get_by_role("region", name="会话列表").evaluate(
+            "e=>e.scrollWidth<=e.clientWidth+1"
+        )
+        click("筛选")
+        assert v.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        p.set_viewport_size({"width": 1360, "height": 1020})
+        p.evaluate("localStorage.setItem('haohanyh-harness:locale','en-US')")
+        p.reload()
+        button(p, "Harness Enhancements").click()
+        click("Sessions")
+        p.set_viewport_size({"width": 320, "height": 820})
+        expect(button(v, "By time")).to_have_attribute("aria-pressed", "true")
+        click("为会话列表增加项目分组与搜索")
+        expect(v.get_by_role("region", name="Transcript")).to_be_visible()
+        assert v.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        p.keyboard.press("Escape")
+        expect(button(v, "By time")).to_be_visible()
+        print(
+            "Session list, projects, previews, transcript, outline, diff, search, export and mobile OK"
+        )
+        assert not posts and not errors and not rpc, errors
+    except Exception:
+        shot(p, "session-failure")
+        print(p.locator("body").inner_text()[-500:], errors)
+        raise
+    finally:
+        p.context.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw, weather_service(pw) as browser:
         local(browser)
         history(browser)
         usage_dashboard(browser)
+        session_browser(browser)
         combined(browser)
         assert "POST" in PREFLIGHT
         print("HTTPS loopback CORS preflight, Streamable HTTP, session headers, SSE OK")

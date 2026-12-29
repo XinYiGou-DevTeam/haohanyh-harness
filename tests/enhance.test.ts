@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import 'fake-indexeddb/auto'
 import type { Installed } from '../src/services/plugins/db.ts'
-import type { AssistantMessage } from '../src/services/chat/types.ts'
+import type { AssistantMessage, Session } from '../src/services/chat/types.ts'
 import type { UsageRow } from '../src/services/enhance/usage.ts'
 
 Object.assign(globalThis, {
@@ -32,7 +32,7 @@ const { streamMessage } = await import('../src/services/api/client.ts')
 const manifest = {
   id: enhanceId,
   name: 'Haohanyh Harness增强',
-  version: '1.0.2.1',
+  version: '1.0.3',
   description: 'test',
   renderPage: true,
   renderCard: false,
@@ -45,7 +45,7 @@ const item = {
     pageTitle: 'Harness增强',
     permissions: { enhance: true },
   }),
-  sha256: 'aa3d4d714f4a9f25dcd4ec36e03e2c9480d565d07779e230052533cda9f72ae3',
+  sha256: 'b0d9f2e6e9a08c5d320162b8f52f3435451fb136023064e0d4471b5e4f57b12c',
 } as Installed
 const grant = () => activate({ item, current: () => true, controller: new AbortController() })
 
@@ -76,6 +76,11 @@ test('page title is optional, page-only and independently validated. Name and id
     ...item,
     version: '1.0.2',
     sha256: 'ed162d626015bc6238c7db20f6a7cdb24af95da1d506ed8067fdcbe4bafbb52c',
+  })
+  checkRelease({
+    ...item,
+    version: '1.0.2.1',
+    sha256: 'aa3d4d714f4a9f25dcd4ec36e03e2c9480d565d07779e230052533cda9f72ae3',
   })
   checkRelease({
     ...item,
@@ -613,4 +618,144 @@ test('legacy snapshots require one attempt, a provider count and no tools', asyn
     )
   }
   assert.equal(historicalRequest(message, 50), undefined)
+})
+
+const {
+  sessionTurns,
+  preview,
+  conversationMarkdown,
+  matchesTurn,
+  editLines,
+  filterSessions,
+  sessionSections,
+} = await import('../src/components/enhance/sessionView.ts')
+
+test('session previews and Markdown follow the selected branch and exclude tool data', () => {
+  const reply: AssistantMessage = {
+    id: 'answer',
+    role: 'assistant',
+    model: 'test',
+    createdAt: 200,
+    prefix: false,
+    status: 'done',
+    blocks: [
+      { type: 'thinking', thinking: 'intermediate thought' },
+      {
+        type: 'tool_use',
+        name: 'edit_file',
+        id: 'a',
+        input: { path: 'ui.css', oldText: 'a', newText: 'b' },
+      },
+      { type: 'tool_result', tool_use_id: 'a', status: 'done', content: 'saved' },
+      {
+        type: 'tool_use',
+        name: 'write_file',
+        id: 'b',
+        input: { path: 'rejected.md', content: 'no' },
+      },
+      { type: 'tool_result', tool_use_id: 'b', status: 'rejected', content: 'denied' },
+      {
+        type: 'tool_use',
+        name: 'write_file',
+        id: 'c',
+        input: { path: 'saved.md', content: 'yes' },
+      },
+      { type: 'tool_result', tool_use_id: 'c', status: 'done', content: 'written' },
+      { type: 'text', text: 'Final answer' },
+    ],
+  }
+  const session: Session = {
+    id: 'one',
+    title: 'First',
+    createdAt: 100,
+    updatedAt: 200,
+    rootMessageId: 'q',
+    messages: [
+      {
+        id: 'q',
+        role: 'user',
+        createdAt: 100,
+        selectedChildId: 'answer',
+        content: 'A question',
+        files: [],
+      },
+      reply,
+      { ...reply, id: 'alternative', blocks: [{ type: 'text', text: 'Hidden branch' }] },
+    ],
+  }
+  const english = (_: string, en: string) => en
+  assert.deepEqual(preview(session), { first: 'A question', last: 'Final answer' })
+  const turns = sessionTurns(session, english)
+  assert.equal(turns.length, 1)
+  const answer = turns[0].answers[0]
+  assert.equal(answer.tools, 3)
+  assert.deepEqual(
+    answer.steps.flatMap((step) => (step.change ? [step.change.path] : [])),
+    ['ui.css', 'saved.md']
+  )
+  assert.ok(matchesTurn(turns[0], 'all', 'rejected.md'))
+  assert.ok(!matchesTurn(turns[0], 'changes', 'rejected.md'))
+  assert.ok(matchesTurn(turns[0], 'changes', 'ui.css'))
+  assert.ok(!matchesTurn(turns[0], 'chat', 'ui.css'))
+  const md = conversationMarkdown('First', turns, english)
+  assert.match(md, /A question[\s\S]+Final answer/)
+  assert.doesNotMatch(md, /Hidden branch|ui.css|intermediate thought|denied/)
+  const refused: Session = {
+    ...session,
+    messages: [
+      session.messages[0],
+      {
+        ...reply,
+        stopReason: 'refusal',
+        blocks: [...reply.blocks, { type: 'text', isTemplate: true, text: 'Unavailable' }],
+      },
+    ],
+  }
+  assert.equal(preview(refused).last, 'Unavailable')
+  const [turn] = sessionTurns(refused, english)
+  assert.deepEqual(turn.answers[0].steps, [])
+  assert.equal(turn.answers[0].text, 'Unavailable')
+})
+
+test('recorded edits preserve unchanged lines and writes have no inferred diff', () => {
+  const diff = editLines({
+    path: 'a',
+    before: 'one\r\ntwo\r\nkeep\r\nthree',
+    after: 'one\nfour\nkeep\nfive',
+  })!
+  assert.equal(diff.added, 2)
+  assert.equal(diff.removed, 2)
+  assert.deepEqual(
+    diff.groups.filter((g) => g.side === 'same').flatMap((g) => g.lines),
+    ['one', 'keep']
+  )
+  assert.equal(editLines({ path: 'b', after: 'new' }), undefined)
+  assert.equal(
+    editLines({ path: 'c', before: 'a\n'.repeat(600), after: 'b\n'.repeat(600) })?.exact,
+    false
+  )
+})
+
+test('project grouping uses workspace identity and search covers previews, models, IDs and projects', () => {
+  const updatedAt = new Date(2026, 11, 14, 14).getTime()
+  const row = {
+    id: 'id-9',
+    title: 'Title',
+    project: 'Notes',
+    projectKey: 'id:one',
+    modelIds: ['demo'],
+    createdAt: updatedAt,
+    updatedAt,
+  }
+  const other = { ...row, id: 'id-10', projectKey: 'id:two', updatedAt: updatedAt + 1000 }
+  const filter = { ...state().filter, groupBy: 'project' as const }
+  const snippets = new Map([[row.id, { first: 'First', last: 'Latest' }]])
+  for (const search of ['notes', 'DEMO', 'id-9', 'first', 'LATEST']) {
+    assert.equal(filterSessions([row], { ...filter, search }, snippets).length, 1)
+  }
+  const rows = filterSessions([row, other], filter, snippets)
+  assert.equal(rows[0].id, 'id-10')
+  assert.equal(sessionSections(rows, filter).length, 2)
+  assert.equal(sessionSections(rows, { ...filter, groupBy: 'time' }).length, 1)
+  assert.equal(filterSessions(rows, { ...filter, from: '2026-12-15' }, snippets).length, 0)
 })

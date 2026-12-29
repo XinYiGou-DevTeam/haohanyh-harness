@@ -4,13 +4,14 @@ import { marketIndex } from '../plugins/indexList.js'
 
 export const enhanceId = 'haohanyh-harness-enhance'
 // Pin reviewed bytes independently of mutable indexes and downloaded metadata.
-export const enhanceVersion = '1.0.2.1'
+export const enhanceVersion = '1.0.3'
 // Keep previously reviewed releases visible so users can update without losing data.
 const releases = new Map([
   ['1.0.0', 'a399cd4d4ca66970fb6a5934a4fb12225ec553061001ed2f0c15c445e5c103df'],
   ['1.0.1', '7b0f9fc4e748b9e2b8d8f0fbabedc05247ddff4683fe229bedcbeaff5ced5eea'],
   ['1.0.2', 'ed162d626015bc6238c7db20f6a7cdb24af95da1d506ed8067fdcbe4bafbb52c'],
-  [enhanceVersion, 'aa3d4d714f4a9f25dcd4ec36e03e2c9480d565d07779e230052533cda9f72ae3'],
+  ['1.0.2.1', 'aa3d4d714f4a9f25dcd4ec36e03e2c9480d565d07779e230052533cda9f72ae3'],
+  [enhanceVersion, 'b0d9f2e6e9a08c5d320162b8f52f3435451fb136023064e0d4471b5e4f57b12c'],
 ])
 export function checkRelease(item: Installed) {
   if (!item.manifest.permissions.enhance) {

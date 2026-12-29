@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import { useState } from 'react'
 import { useEnhance } from '../../services/enhance/state.js'
 import { useTranslate } from '../../i18n/index.js'
@@ -17,7 +18,7 @@ export function Enhance({ close }: { close: () => void }) {
     error = useEnhance((s) => s.error)
   const labels = ['MCP', 'Skills', l('会话管理', 'Sessions'), l('用量统计', 'Usage')]
   return (
-    <div className={css.content}>
+    <div className={clsx(css.content, tab === 2 && css.sessions)}>
       <nav className={manager.tabs + ' ' + css.tabs} aria-label={t('enhanceTitle')}>
         {labels.map((label, i) => (
           <button key={i} aria-pressed={tab === i} onClick={() => set(i)}>
