@@ -118,7 +118,9 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 ### 安装和升级
 
-在市场和安装确认窗口中查找 **Haohanyh Harness增强**（1.0.2）。安装后，中文侧栏和页面标题显示 **Harness增强**。宿主仍能识别原版 1.0.0 和 1.0.1 的审核摘要，升级时可以保留增强数据。
+在市场和安装确认窗口中查找 **Haohanyh Harness增强**（1.0.2.1）。安装后，中文侧栏和页面标题显示 **Harness增强**。宿主仍能识别原版 1.0.0、1.0.1 和 1.0.2 的审核摘要，升级时可以保留增强数据。
+
+四个标签页都隐藏页面右侧的滚动条，仍可用滚轮或触控板滚动。切换标签页或筛选会话时，内容保持水平居中。
 
 先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，在「插件页面 → Harness增强」使用四个标签页。两个来源间切换需先卸载原来源。
 
@@ -126,7 +128,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 宿主只为已批准的增强版本挂载 [原生页面](src/components/enhance/Enhance.tsx) 和 [运行服务](src/services/enhance/start.ts)。沙箱没有新增 RPC。页面关闭后能力继续生效，停用、撤权或失去页面所有权会中止连接并清空内存状态。插件 IndexedDB 升至版本 2，新增 `enhance` 和以时间索引的 `requests`。请勿用同一浏览器来源降级访问旧插件数据库版本。卸载时可选清理这两个存储，原聊天记录始终独立保留。
 
-### 用量统计 1.0.2
+### 用量统计 1.0.2.1
 
 默认显示全部时间，沿用已保存的筛选范围。日期和日志时间自动使用浏览器时区。热力图以周一为每周起点，每段 53 周，可向前翻页。色块按各模型上报 Token 占比分配 Logo 主色，同色合并，深浅反映用量。当日没有正数 Token 时按请求次数着色。点击有数据的日期可筛选概览和下方列表，再点一次取消。
 

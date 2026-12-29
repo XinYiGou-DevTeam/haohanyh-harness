@@ -154,6 +154,13 @@
     min-height: 240px;
   }
 }
+.enhancePage {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
 .frame {
   max-width: 100%;
   min-width: 0;

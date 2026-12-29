@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import { dimensions } from '../../services/plugins/contract.js'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
@@ -159,7 +160,11 @@ export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: 
   return (
     <section
       data-plugin-view
-      className={styles.page + ' ' + (collapsed ? styles.narrow : '')}
+      className={clsx(
+        styles.page,
+        collapsed && styles.narrow,
+        item.manifest.permissions.enhance && styles.enhancePage
+      )}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !document.querySelector('[role=dialog]')) {
           closePlugin()

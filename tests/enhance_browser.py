@@ -391,11 +391,12 @@ def local(browser):
         manager(p)
         install(p, SCRIPT)
         button(p, "Harness增强").click()
+        v = p.locator("[data-plugin-view]")
         for tab in ("MCP", "Skills", "会话管理", "用量统计"):
             button(p, tab).click()
             expect(p.locator("main h2")).to_be_visible()
+            expect(v).to_have_css("scrollbar-width", "none")
         assert not errors and not posts and not rpc, errors
-        v = p.locator("[data-plugin-view]")
         dialog = p.get_by_role("dialog")
 
         def click(title):
