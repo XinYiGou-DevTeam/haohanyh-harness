@@ -114,9 +114,11 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 3. [registry.ts](src/services/tools/registry.ts) 将来源、版本、摘要、会话、消息和调用 ID 绑定到结果。文件访问和目录隔离存储会标记本次观察所属目录。历史、续写和压缩按调用成对筛选，再将精简文本投影给模型。旧目录的观察、含观察的缓存摘要和相关推理在改绑或失去授权时不再复用。原来已显示的问答正文仍保留。已提交副作用的调用在同一问题重新生成或续写时按工具名和参数防重，需主动发起独立问题才能再次请求同样操作。
 4. 卡片数据和配置不参与历史投影。卡片需本机的来源、版本、摘要和批准状态匹配。工作区观察卡片还会复核原会话、原目录和目录权限，改绑、关闭或撤权会释放实例并保留静态历史。纯计算卡片无需目录。会话 ZIP 的 `local_runtime` 省略插件字段，导入无法授予权限或加载插件。目录句柄、密钥和同步码始终留在对应的宿主模块。详见[插件接口与限额](examples/plugins/README.md)。
 
-## Haohanyh Harness增强 1.0.0
+## Harness增强
 
 ### 安装和升级
+
+在市场和安装确认窗口中查找 **Haohanyh Harness增强**（1.0.0）。安装后，中文侧栏和页面标题显示 **Harness增强**。
 
 先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，在「插件页面 → Harness增强」使用四个标签页。两个来源间切换需先卸载原来源。
 
