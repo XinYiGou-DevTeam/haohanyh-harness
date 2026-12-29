@@ -614,6 +614,26 @@ def usage_dashboard(browser):
         p.context.close()
 
 
+def check_tab_widths(p):
+    view = p.locator("[data-plugin-view]")
+    original = p.viewport_size
+    for width, expected in [(2560, 1160), (390, 370)]:
+        p.set_viewport_size({"width": width, "height": 900})
+        edges = set()
+        for tab in ("会话管理", "用量统计", "Skills", "MCP"):
+            button(view, tab).click()
+            left, right = view.locator("h2").first.evaluate(
+                """h => {
+                    const {left, right} = h.parentElement.getBoundingClientRect()
+                    return [left, right]
+                }"""
+            )
+            assert right - left == expected, (width, tab, left, right)
+            edges.add((left, right))
+        assert len(edges) == 1, (width, edges)
+    p.set_viewport_size(original)
+
+
 def combined(browser):
     p, posts, rpc, errors = setup(browser)
     v = p.locator("[data-plugin-view]")
@@ -664,6 +684,7 @@ def combined(browser):
         click("Harness增强")
         expect(v.locator("header")).to_contain_text("Harness增强")
         assert p.title().startswith("Harness增强")
+        check_tab_widths(p)
         click("添加服务器")
         dialog.get_by_label("名称").fill("城市天气")
         dialog.get_by_label("地址").fill(MCP)

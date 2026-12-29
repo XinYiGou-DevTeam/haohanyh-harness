@@ -118,9 +118,9 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 ### 安装和升级
 
-在市场和安装确认窗口中查找 **Haohanyh Harness增强**（1.0.3）。安装后，中文侧栏和页面标题显示 **Harness增强**。宿主仍能识别原版 1.0.0、1.0.1、1.0.2 和 1.0.2.1 的审核摘要，升级时可以保留增强数据。
+在市场和安装确认窗口中查找 **Haohanyh Harness增强**（1.0.3.1）。安装后，中文侧栏和页面标题显示 **Harness增强**。宿主仍能识别原版 1.0.0、1.0.1、1.0.2、1.0.2.1 和 1.0.3 的审核摘要，升级时可以保留增强数据。
 
-四个标签页都隐藏页面右侧的滚动条，仍可用滚轮或触控板滚动。切换标签页或筛选会话时，内容保持水平居中。
+桌面端四个标签页的内容区共用 1160 像素的宽度上限，切换时左右边缘对齐。移动端沿用原有自适应布局。页面右侧的滚动条保持隐藏，仍可用滚轮或触控板滚动。
 
 先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，在「插件页面 → Harness增强」使用四个标签页。两个来源间切换需先卸载原来源。
 

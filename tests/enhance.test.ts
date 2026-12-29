@@ -32,7 +32,7 @@ const { streamMessage } = await import('../src/services/api/client.ts')
 const manifest = {
   id: enhanceId,
   name: 'Haohanyh Harness增强',
-  version: '1.0.3',
+  version: '1.0.3.1',
   description: 'test',
   renderPage: true,
   renderCard: false,
@@ -45,7 +45,7 @@ const item = {
     pageTitle: 'Harness增强',
     permissions: { enhance: true },
   }),
-  sha256: 'b0d9f2e6e9a08c5d320162b8f52f3435451fb136023064e0d4471b5e4f57b12c',
+  sha256: 'cb5379a769b205bf522171a641bc73dd86f63aca9815b9fd8b7921fa60c4892b',
 } as Installed
 const grant = () => activate({ item, current: () => true, controller: new AbortController() })
 
@@ -81,6 +81,11 @@ test('page title is optional, page-only and independently validated. Name and id
     ...item,
     version: '1.0.2.1',
     sha256: 'aa3d4d714f4a9f25dcd4ec36e03e2c9480d565d07779e230052533cda9f72ae3',
+  })
+  checkRelease({
+    ...item,
+    version: '1.0.3',
+    sha256: 'b0d9f2e6e9a08c5d320162b8f52f3435451fb136023064e0d4471b5e4f57b12c',
   })
   checkRelease({
     ...item,

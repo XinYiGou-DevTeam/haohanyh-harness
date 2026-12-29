@@ -3,7 +3,7 @@
   --hover: var(--dsw-alias-interactive-bg-hover);
   --border: var(--dsw-alias-border-l2);
   --accent: var(--dsw-alias-brand-primary);
-  width: min(100%, 960px);
+  width: min(100%, 1160px);
   margin: 24px auto 60px;
   container-type: inline-size;
   h2,
@@ -38,7 +38,6 @@
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
-  width: min(100%, 1160px);
   margin-bottom: 8px;
   min-height: min(340px, 65dvh);
   .tabs {
