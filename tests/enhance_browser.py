@@ -1,0 +1,726 @@
+"""Run with pnpm start on 8091 and the local market checkout in the sibling folder."""
+
+import base64
+import hashlib
+import json
+import os
+import ssl
+import tempfile
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from zipfile import ZipFile
+
+from playwright.sync_api import expect, sync_playwright
+from plugins_browser import MARKET, URL, button, install, manager
+
+REPO = Path(__file__).resolve().parents[2] / "haohanyh-community-market"
+OUT = Path(
+    os.environ.get(
+        "ENHANCE_SHOTS", Path(__file__).resolve().parents[1] / ".git" / "screens"
+    )
+)
+OUT.mkdir(parents=True, exist_ok=True)
+NAME = "Haohanyh Harness增强"
+SCRIPT = REPO / "plugins/haohanyh-harness-enhance.plugin.js"
+RPC = []
+PREFLIGHT = []
+MCP = ""
+
+
+@contextmanager
+def weather_service(pw):
+    """A loopback-only Streamable HTTP server. The temporary CA is never installed."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives import serialization as ser
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    global MCP
+    host = "mcp.example.test"
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(hours=1))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False
+        )
+        .sign(key, hashes.SHA256())
+    )
+    spki = key.public_key().public_bytes(
+        ser.Encoding.DER, ser.PublicFormat.SubjectPublicKeyInfo
+    )
+    pin = base64.b64encode(hashlib.sha256(spki).digest()).decode()
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    with tempfile.TemporaryDirectory() as tmp:
+        pem = Path(tmp) / "fixture.pem"
+        pem.write_bytes(
+            cert.public_bytes(ser.Encoding.PEM)
+            + key.private_bytes(
+                ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption()
+            )
+        )
+        tls.load_cert_chain(pem)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def respond(self, code=200, body="", mime="application/json", session=False):
+            self.send_response(code)
+            self.send_header("Access-Control-Allow-Origin", URL.rstrip("/"))
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                "content-type,authorization,mcp-protocol-version,mcp-session-id",
+            )
+            self.send_header("Access-Control-Allow-Methods", "POST,DELETE")
+            self.send_header("Access-Control-Expose-Headers", "Mcp-Session-Id")
+            if session:
+                self.send_header("Mcp-Session-Id", "session-1")
+            self.send_header("Content-Type", mime)
+            self.end_headers()
+            if body:
+                self.wfile.write(body.encode())
+
+        def do_OPTIONS(self):
+            PREFLIGHT.append(self.headers.get("Access-Control-Request-Method"))
+            self.respond(204)
+
+        def do_DELETE(self):
+            assert self.headers.get("Mcp-Session-Id") == "session-1"
+            self.respond(204)
+
+        def do_POST(self):
+            assert self.path == "/mcp" and self.headers.get("Origin") == URL.rstrip("/")
+            assert self.headers.get("Authorization") == "Bearer fixture-token"
+            assert "text/event-stream" in self.headers["Accept"]
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            RPC.append(data)
+            m = data["method"]
+            if m == "initialize":
+                assert data["params"]["protocolVersion"] == "2025-11-25"
+                result = {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "Weather", "version": "1"},
+                }
+            else:
+                assert (
+                    self.headers.get("mcp-session-id") == "session-1"
+                    and self.headers.get("mcp-protocol-version") == "2025-06-18"
+                )
+                if m == "notifications/initialized":
+                    self.respond(202)
+                    return
+                if m == "tools/list":
+                    result = {
+                        "tools": [
+                            {
+                                "name": "weather",
+                                "description": "查询指定城市的天气",
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {"city": {"type": "string"}},
+                                    "required": ["city"],
+                                },
+                            }
+                        ]
+                    }
+                elif m == "tools/call":
+                    assert data["params"] == {
+                        "name": "weather",
+                        "arguments": {"city": "苏州"},
+                    }
+                    result = {"content": [{"type": "text", "text": "苏州，晴，22°C"}]}
+                else:
+                    raise AssertionError(m)
+            packet = json.dumps({"jsonrpc": "2.0", "id": data["id"], "result": result})
+            if m == "tools/call":
+                self.respond(body="data: " + packet + "\n\n", mime="text/event-stream")
+            else:
+                self.respond(body=packet, session=m == "initialize")
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+        MCP = "https://" + host + ":" + str(server.server_port) + "/mcp"
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with pw.chromium.launch(
+                channel="chrome",
+                headless=True,
+                args=[
+                    "--host-resolver-rules=MAP " + host + " 127.0.0.1",
+                    "--ignore-certificate-errors-spki-list=" + pin,
+                    "--no-proxy-server",
+                ],
+            ) as browser:
+                yield browser
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+SKILL = """---
+name: travel-guide
+description: 规划城市短途旅行，先确认目的地的天气情况。
+---
+
+## 行程建议
+
+请结合实时天气给出户外活动建议。使用标识 TRAVEL_SKILL_42。
+"""
+
+
+def setup(browser, empty=False):
+    ctx = browser.new_context(
+        locale="zh-CN",
+        viewport={"width": 1360, "height": 1020},
+        service_workers="block",
+    )
+    p = ctx.new_page()
+    p.set_default_timeout(5000)
+    RPC.clear()
+    errors, posts, rpc = [], [], RPC
+    p.on("pageerror", lambda e: errors.append(str(e)))
+
+    def mock(route):
+        req = route.request
+        url = req.url
+        if url == URL or url.startswith(URL + "static/"):
+            route.continue_()
+        elif url == URL + "_hm/profiles":
+            route.fulfill(
+                json=[]
+                if empty
+                else [
+                    {
+                        "id": "fixture",
+                        "name": "Fixture",
+                        "protocol": "openai",
+                        "baseUrl": "https://api.deepseek.com/v1",
+                    }
+                ],
+                headers={"X-Profile-Revisions": '{"fixture":"test"}'},
+            )
+        elif url == URL + "_hm/fixture/v1/models":
+            route.fulfill(json={"data": [{"id": "deepseek-flash"}]})
+        elif url.startswith(MARKET):
+            path = (REPO / url[len(MARKET) :]).resolve()
+            assert path.is_relative_to(REPO)
+            route.fulfill(
+                body=path.read_bytes(), headers={"Access-Control-Allow-Origin": "*"}
+            )
+        elif url == MCP:
+            route.continue_()
+        elif url == URL + "_hm/fixture/v1/chat/completions":
+            post = req.post_data_json
+            posts.append(post)
+            tail = post["messages"][-1]
+            tools = [
+                t["function"]["name"]
+                for t in post.get("tools", [])
+                if t["function"]["name"].startswith("mcp_")
+            ]
+            first = (
+                tail["role"] == "user"
+                and tools
+                and str(tail["content"]).endswith(("苏州一日游", "拒绝测试"))
+            )
+            if first:
+                call = {
+                    "index": 0,
+                    "id": "call" + str(len(posts)),
+                    "type": "function",
+                    "function": {
+                        "name": tools[0],
+                        "arguments": json.dumps({"city": "苏州"}),
+                    },
+                }
+                choice = {
+                    "delta": {"tool_calls": [call]},
+                    "finish_reason": "tool_calls",
+                }
+            else:
+                choice = {
+                    "delta": {
+                        "content": "苏州今天晴，22°C，适合沿平江路步行。"
+                        if tail["role"] == "tool" and "22°C" in str(tail)
+                        else "测试回复"
+                    },
+                    "finish_reason": "stop",
+                }
+            usage = {
+                "prompt_tokens": 100 if first else 150,
+                "completion_tokens": 20 if first else 30,
+                "total_tokens": 120 if first else 180,
+            }
+            events = [{"choices": [choice], "usage": usage}] + (
+                [] if first else [{"choices": [], "usage": usage}]
+            )
+            route.fulfill(
+                content_type="text/event-stream",
+                body="".join("data: " + json.dumps(e) + "\n\n" for e in events)
+                + "data: [DONE]\n\n",
+            )
+        else:
+            errors.append(url.split("?")[0])
+            route.abort()
+
+    p.route("**/*", mock)
+    p.goto(URL)
+    expect(p.locator("#chat-input")).to_be_visible()
+    return p, posts, rpc, errors
+
+
+def shot(p, name):
+    p.mouse.move(2, 2)
+    p.screenshot(path=OUT / (name + ".png"), animations="disabled")
+
+
+def local(browser):
+    p, posts, rpc, errors = setup(browser, True)
+    try:
+        manager(p)
+        install(p, SCRIPT)
+        button(p, "Harness增强").click()
+        for tab in ("MCP", "Skills", "会话管理", "用量统计"):
+            button(p, tab).click()
+            expect(p.locator("main h2")).to_be_visible()
+        assert not errors and not posts and not rpc, errors
+        v = p.locator("[data-plugin-view]")
+        dialog = p.get_by_role("dialog")
+
+        def click(title):
+            button(p, title).last.click()
+
+        click("MCP")
+        config = {
+            "mcpServers": {
+                "导入天气": {
+                    "url": MCP,
+                    "headers": {"Authorization": "Bearer fixture-token"},
+                }
+            }
+        }
+        v.locator('input[accept=".json"]').set_input_files(
+            {
+                "name": "mcp.json",
+                "mimeType": "application/json",
+                "buffer": json.dumps(config).encode(),
+            }
+        )
+        expect(v.get_by_label("导入天气")).not_to_be_checked()
+        assert not rpc
+        # Chromium can skip preflights while network interception is active.
+        # This isolated context has no model profiles and a local-file install.
+        p.unroute_all()
+        click("测试连接")
+        expect(v).to_contain_text("测试成功")
+        click("编辑")
+        dialog.get_by_label("名称").fill("新天气")
+        click("保存")
+        v.get_by_label("新天气").check()
+        expect(v).to_contain_text("已连接")
+        click("重新连接")
+        expect(v).to_contain_text("已连接")
+        click("删除")
+        button(dialog, "删除").click()
+        expect(v).to_contain_text("尚未连接服务器")
+        click("Skills")
+
+        def add_skill():
+            v.locator('input[accept=".md"]').set_input_files(
+                {
+                    "name": "SKILL.md",
+                    "mimeType": "text/markdown",
+                    "buffer": SKILL.encode(),
+                }
+            )
+            button(dialog, "保存").click()
+
+        add_skill()
+        expect(v).to_contain_text("travel-guide")
+        add_skill()
+        expect(dialog).to_contain_text("已有同名技能")
+        p.keyboard.press("Escape")
+        click("编辑")
+        dialog.locator("textarea").fill(SKILL.replace("travel-guide", "local-guide"))
+        click("保存")
+        expect(v).to_contain_text("local-guide")
+        search = v.get_by_role("searchbox")
+        search.fill("missing")
+        expect(v).not_to_contain_text("local-guide")
+        search.fill("")
+        click("删除")
+        button(dialog, "删除").click()
+        expect(v).not_to_contain_text("local-guide")
+        manager(p)
+        click("详情")
+        click("卸载")
+        dialog.get_by_role("checkbox").check()
+        button(dialog, "卸载").click()
+        expect(button(p, "Harness增强")).to_have_count(0)
+        click("添加插件")
+        p.locator('header input[accept=".js"]').set_input_files(
+            {
+                "name": SCRIPT.name,
+                "mimeType": "text/javascript",
+                "buffer": SCRIPT.read_bytes() + b" ",
+            }
+        )
+        expect(p.locator("body")).to_contain_text("增强插件版本、来源或摘要不受支持")
+        assert not errors and not posts, errors
+        print(
+            "File install, no profile/session/workspace, imports, edits, deletes, uninstall and modified file refusal OK"
+        )
+    except Exception:
+        print(p.locator("body").inner_text()[-800:], errors)
+        shot(p, "failure")
+        raise
+    finally:
+        p.context.close()
+
+
+def history(browser):
+    p, posts, rpc, errors = setup(browser)
+    try:
+        p.locator("#chat-input").fill("历史记录")
+        button(p, "发送").click()
+        expect(p.get_by_text("测试回复", exact=True).last).to_be_visible()
+        manager(p)
+        install(p, SCRIPT)
+        button(p, "Harness增强").click()
+        button(p, "用量统计").click()
+        v = p.locator("[data-plugin-view]")
+        metrics = v.locator("section small + strong")
+        expect(metrics.first).to_have_text("0")
+        v.get_by_text("补录历史用量", exact=True).click()
+        for added in [1, 0]:
+            button(p, "扫描本机会话").click()
+            expect(v).to_contain_text("已补录请求 · " + str(added))
+            expect(metrics).to_have_text(["1", "150", "30", "180", "0", "0", "0", "1"])
+        assert len(posts) == 1 and not rpc and not errors, errors
+        print("Pre-install single request backfill and deduplication OK")
+    except Exception:
+        print(p.locator("body").inner_text()[-900:], errors)
+        shot(p, "failure")
+        raise
+    finally:
+        p.context.close()
+
+
+def combined(browser):
+    p, posts, rpc, errors = setup(browser)
+    v = p.locator("[data-plugin-view]")
+    sidebar = p.locator("#chat-sider")
+    dialog = p.get_by_role("dialog")
+
+    def click(title):
+        button(p, title).last.click()
+
+    def send(prompt):
+        p.locator("#chat-input").fill(prompt)
+        click("发送")
+
+    def download(title):
+        with p.expect_download() as event:
+            click(title)
+        return event.value.path()
+
+    def switch(on):
+        manager(p)
+        row = v.get_by_role("article").filter(has_text=NAME)
+        button(row, "启用插件" if on else "停用插件").click()
+        expect(button(row, "停用插件" if on else "启用插件")).to_be_visible()
+        p.keyboard.press("Escape")
+
+    try:
+        manager(p)
+        click("发现")
+        expect(v.get_by_role("article")).to_have_count(5)
+        shot(p, "market")
+        for name in ("文字统计", NAME):
+            click("发现")
+            button(v.get_by_role("article").filter(has_text=name), "检查插件").click()
+            expect(dialog).to_contain_text(name)
+            if name == NAME:
+                expect(dialog).to_contain_text("宿主增强权限")
+                expect(dialog).to_contain_text("Harness增强")
+                shot(p, "install")
+            click("确认安装")
+            expect(dialog).to_have_count(0)
+        click("已安装")
+        expect(v).to_contain_text(NAME)
+        click("文字统计")
+        frame = p.frame_locator('iframe[title="text-stats"]')
+        expect(frame.locator("output")).to_have_text("9 个字符 · 2 行")
+        frame.get_by_label("输入或粘贴文字").fill("A B")
+        expect(frame.locator("output")).to_have_text("3 个字符 · 1 行")
+        click("Harness增强")
+        expect(v.locator("header")).to_contain_text("Harness增强")
+        assert p.title().startswith("Harness增强")
+        click("添加服务器")
+        dialog.get_by_label("名称").fill("城市天气")
+        dialog.get_by_label("地址").fill(MCP)
+        dialog.get_by_label("Bearer Token").fill("fixture-token")
+        click("保存")
+        expect(v).to_contain_text("已连接")
+        click("刷新工具")
+        expect(v).to_contain_text("已连接")
+        assert [d["method"] for d in rpc][:4] == [
+            "initialize",
+            "notifications/initialized",
+            "tools/list",
+            "tools/list",
+        ]
+        assert "fixture-token" not in download("导出配置").read_text("utf8")
+        v.locator("summary").first.click()
+        expect(v).to_contain_text("weather")
+        v.locator("summary").last.click()
+        shot(p, "mcp")
+        v.get_by_label("weather").uncheck()
+        expect(v).to_contain_text("0 / 1")
+        v.locator("summary").first.click()
+        v.get_by_label("weather").check()
+        expect(v).to_contain_text("1 / 1")
+        click("Skills")
+        click("新建技能")
+        dialog.locator("textarea").fill("bad yaml")
+        click("保存")
+        expect(dialog.get_by_role("alert")).to_be_visible()
+        dialog.locator("textarea").fill(SKILL)
+        click("预览")
+        expect(dialog).to_contain_text("行程建议")
+        click("保存")
+        expect(v).to_contain_text("travel-guide")
+        assert download("导出").read_text("utf8") == SKILL
+        shot(p, "skills")
+        p.reload()
+        click("Harness增强")
+        expect(v).to_contain_text("已连接")
+        click("Skills")
+        expect(v).to_contain_text("travel-guide")
+        click("← 返回对话")
+        picker = p.get_by_label("选择技能")
+        picker.select_option(index=1)
+        expect(button(p, "移除技能 travel-guide")).to_be_visible()
+        send("苏州一日游")
+        expect(dialog).to_contain_text("苏州")
+        shot(p, "confirm")
+        click("确认允许")
+        expect(p.locator(".ds-assistant-message-main-content")).to_contain_text(
+            "平江路"
+        )
+        assert len(posts) == 2
+        for post in posts:
+            assert [
+                m["role"] for m in post["messages"] if "TRAVEL_SKILL_42" in str(m)
+            ] == ["user"]
+            assert post["stream_options"]["include_usage"] is True
+        assert (
+            "22°C" in str(posts[-1]["messages"][-1])
+            and posts[-1]["messages"][-1]["role"] == "tool"
+        )
+        assert sum(
+            d["method"] == "tools/call" for d in rpc
+        ) == 1 and "fixture-token" not in str(posts)
+        result = (
+            p.locator("details")
+            .filter(has=p.locator("summary").filter(has_text="weather"))
+            .last
+        )
+        result.locator("summary").click()
+        expect(result.locator("pre")).to_contain_text("22°C")
+        shot(p, "chat")
+        click("Harness增强")
+        click("用量统计")
+        metrics = v.locator("section small + strong")
+        expect(metrics).to_have_text(["2", "250", "50", "300", "1", "1", "0", "1"])
+        shot(p, "usage")
+        report = json.loads(download("导出 JSON").read_text("utf8"))
+        assert (
+            len(report["requests"]) == 2
+            and "苏州" not in str(report)
+            and "fixture-token" not in str(report)
+        )
+        assert len(download("导出 CSV").read_text("utf8").splitlines()) == 3
+        print("Joint test:", report["summary"])
+        v.locator("article").last.scroll_into_view_if_needed()
+        shot(p, "report")
+        for field in ("全部模型", "全部提供商", "全部会话"):
+            v.get_by_label(field, exact=True).select_option(index=1)
+        kind = v.get_by_label("全部类型", exact=True)
+        kind.select_option("summary")
+        expect(metrics.first).to_have_text("0")
+        kind.select_option("chat")
+        expect(metrics.first).to_have_text("2")
+        for period in ("yesterday", "current", "month", "today", "custom", "week"):
+            v.get_by_label("默认时间范围").select_option(period)
+            if period == "custom":
+                today = p.evaluate("new Date().toLocaleDateString('sv-SE')")
+                for label in ("起始日期", "截止日期"):
+                    v.get_by_label(label).fill(today)
+            expect(metrics.first).to_have_text("0" if period == "yesterday" else "2")
+        click("会话管理")
+        click("重命名")
+        dialog.locator("input").fill("苏州旅行计划")
+        click("保存")
+        expect(button(sidebar, "苏州旅行计划")).to_be_visible()
+        shot(p, "sessions")
+        v.get_by_label("苏州旅行计划").check()
+        with ZipFile(download("导出选中")) as z:
+            assert len(z.namelist()) > 0
+        click("批量删除")
+        expect(dialog).to_contain_text("苏州旅行计划")
+        click("取消")
+        button(v, "苏州旅行计划").click()
+        expect(p.locator(".ds-assistant-message-main-content")).to_contain_text(
+            "平江路"
+        )
+        p.reload()
+        button(sidebar, "苏州旅行计划").click()
+        expect(button(p, "移除技能 travel-guide")).to_be_visible()
+        expect(p.locator(".ds-assistant-message-main-content")).to_contain_text(
+            "平江路"
+        )
+        click("Harness增强")
+        click("用量统计")
+        expect(metrics).to_have_text(["2", "250", "50", "300", "1", "1", "0", "1"])
+        p.emulate_media(color_scheme="dark")
+        shot(p, "dark")
+        for w in [820, 390, 320]:
+            p.set_viewport_size({"width": w, "height": 850})
+            for tab in ["MCP", "Skills", "会话管理", "用量统计"]:
+                click(tab)
+                assert v.evaluate("e=>e.scrollWidth<=e.clientWidth+1"), (tab, w)
+            if w == 390:
+                shot(p, "mobile")
+        p.set_viewport_size({"width": 1360, "height": 1020})
+        p.emulate_media(color_scheme="light")
+        click("Skills")
+        v.get_by_label("travel-guide").uncheck()
+        click("← 返回对话")
+        expect(picker).to_have_count(0)
+        send("拒绝测试")
+        click("拒绝")
+        expect(p.get_by_text("测试回复", exact=True).last).to_be_visible()
+        assert sum(
+            d["method"] == "tools/call" for d in rpc
+        ) == 1 and "TRAVEL_SKILL_42" not in str(posts[2])
+        switch(False)
+        expect(button(sidebar, "Harness增强")).to_have_count(0)
+        count = len(posts)
+        send("停用测试")
+        expect(p.locator(".ds-assistant-message-main-content")).to_have_count(3)
+        assert len(posts) == count + 1 and "mcp_" not in str(posts[-1].get("tools", []))
+        switch(True)
+        click("Harness增强")
+        expect(v).to_contain_text("已连接")
+        click("用量统计")
+        expect(metrics.first).to_have_text(str(count))
+        v.get_by_label("记录用量").uncheck()
+        click("← 返回对话")
+        for title in ["反向删除", "批量一", "批量二"]:
+            click("开启新对话")
+            send(title)
+            expect(p.get_by_text("测试回复", exact=True).last).to_be_visible()
+        click("Harness增强")
+        click("用量统计")
+        expect(metrics.first).to_have_text(str(count))
+        click("会话管理")
+        search = v.get_by_role("searchbox")
+        v.get_by_label("全部模型", exact=True).select_option(index=1)
+        v.get_by_label("全部模式").select_option("image")
+        expect(button(v, "苏州旅行计划")).to_have_count(0)
+        v.get_by_label("全部模式").select_option("chat")
+        expect(button(v, "苏州旅行计划")).to_be_visible()
+        v.get_by_label("时间依据").select_option("createdAt")
+        click("↓ 降序")
+        search.fill("批量")
+        expect(button(v, "苏州旅行计划")).to_have_count(0)
+        p.reload()
+        click("Harness增强")
+        click("会话管理")
+        expect(v.get_by_label("时间依据")).to_have_value("createdAt")
+        expect(button(v, "↑ 升序")).to_be_visible()
+        expect(search).to_have_value("批量")
+        search.fill("")
+        row = button(sidebar, "反向删除")
+        row.hover()
+        button(row.locator(".."), "更多").click()
+        p.get_by_role("menuitem", name="删除").click()
+        button(dialog, "删除").click()
+        expect(button(v, "反向删除")).to_have_count(0)
+        for title in ("批量一", "批量二"):
+            v.get_by_label(title).check()
+        click("批量删除")
+        expect(dialog).to_contain_text("批量二")
+        button(dialog, "删除").click()
+        for title in ("批量一", "批量二"):
+            expect(button(sidebar, title)).to_have_count(0)
+        expect(button(v, "苏州旅行计划")).to_be_visible()
+        p.evaluate("localStorage.setItem('haohanyh-harness:locale','en-US')")
+        p.reload()
+        click("Harness Enhancements")
+        expect(v).to_contain_text("Connected")
+        click("Usage")
+        expect(v).to_contain_text("Input tokens")
+        shot(p, "english")
+        p.route(
+            MARKET + "plugins/" + SCRIPT.name,
+            lambda r: r.fulfill(
+                body=SCRIPT.read_bytes() + b" ",
+                headers={"Access-Control-Allow-Origin": "*"},
+            ),
+        )
+        p.evaluate("localStorage.setItem('haohanyh-harness:locale','zh-CN')")
+        p.reload()
+        manager(p)
+        row = v.get_by_role("article").filter(has_text=NAME)
+        expect(row).to_contain_text("来源内容已变更")
+        expect(button(sidebar, "Harness增强")).to_have_count(0)
+        button(row, "详情").click()
+        button(row, "卸载").click()
+        dialog.get_by_role("checkbox").check()
+        button(dialog, "卸载").click()
+        expect(row).to_have_count(0)
+        p.reload()
+        button(sidebar, "苏州旅行计划").click()
+        expect(p.locator(".ds-assistant-message-main-content").first).to_contain_text(
+            "平江路"
+        )
+        assert not errors, errors
+        print(
+            "Market, text-stats, persistence, permissions, lifecycle, desktop, tablet, mobile, themes and locale OK"
+        )
+    except Exception:
+        print(
+            p.locator("body").inner_text()[-1200:],
+            errors,
+            len(posts),
+            [x["method"] for x in rpc],
+        )
+        shot(p, "failure")
+        raise
+    finally:
+        p.context.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw, weather_service(pw) as browser:
+        local(browser)
+        history(browser)
+        combined(browser)
+        assert "POST" in PREFLIGHT
+        print("HTTPS loopback CORS preflight, Streamable HTTP, session headers, SSE OK")

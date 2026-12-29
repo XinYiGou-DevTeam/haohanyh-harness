@@ -1,3 +1,4 @@
+import { usageMeter } from './enhance/usage.js'
 import { streamChat, listModels, probeImage } from './api/openai.js'
 import { translateCurrentMessage } from '../i18n/messages.js'
 import { ApiError, streamMessage } from './api/client.js'
@@ -204,11 +205,12 @@ async function checkProtocol(
     return result('unavailable')
   }
   const messages = [{ role: 'user' as const, content: 'Reply only OK.' }]
+  const meter = usageMeter({ kind: 'test', provider: c.name }, id, protocol, c.key)
   const max = Math.min(128, parameters.maxOutputTokens)
   try {
     signal.throwIfAborted()
     if (protocol === 'images') {
-      const valid = await probeImage(c.baseUrl, c.key, id, signal, c.revision)
+      const valid = await probeImage(c.baseUrl, c.key, id, signal, c.revision, meter)
       return result(valid ? 'ok' : 'unavailable')
     }
     let text = false,
@@ -219,7 +221,9 @@ async function checkProtocol(
         { model: id, system: 'Be concise.', messages, max_tokens: max },
         signal,
         c.baseUrl,
-        c.revision
+        c.revision,
+        undefined,
+        meter
       )) {
         text ||=
           e.type === 'content_block_delta' && e.delta.type === 'text_delta' && !!e.delta.text.trim()
@@ -228,6 +232,7 @@ async function checkProtocol(
     } else {
       for await (const e of streamChat(c.baseUrl, c.key, {
         model: id,
+        meter,
         protocol,
         revision: c.revision,
         messages,

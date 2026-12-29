@@ -7,6 +7,9 @@ import {
 } from '../connections.js'
 import { checkedThinking } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
+import { adoptSkills, clearSelections, loadSkills, state as enhanceState, allowed, waitForActivation } from '../enhance/state.js'
+import { usageMeter } from '../enhance/usage.js'
+import { discovery } from '../enhance/mcp.js'
 import { requestProfile } from '../harness/capabilities.js'
 import { planPrompt } from '../harness/prompt.js'
 import {
@@ -393,7 +396,7 @@ const settleInterrupted = (session: Session): Session => {
 }
 
 const restoreSidebarModels = async (sessions: SessionSummary[], epoch: number) => {
-  const missing = sessions.filter((session) => !session.usedModels).map((session) => session.id)
+  const missing = sessions.filter((session) => !session.usedModels || !session.sessionMode).map((session) => session.id)
   for (let i = 0; i < missing.length && epoch === historyEpoch && isPageCurrent(); i += 20) {
     const models = await db.backfillSessionModels(missing.slice(i, i + 20))
     if (epoch !== historyEpoch) {
@@ -401,8 +404,14 @@ const restoreSidebarModels = async (sessions: SessionSummary[], epoch: number) =
     }
     set((state) => ({
       sessions: state.sessions.map((session) => {
-        const usedModels = models.get(session.id)
-        return !session.usedModels && usedModels ? { ...session, usedModels } : session
+        const info = models.get(session.id)
+        return info && (!session.usedModels || !session.sessionMode)
+          ? {
+              ...session,
+              usedModels: session.usedModels ?? info.usedModels,
+              sessionMode: session.sessionMode ?? info.sessionMode,
+            }
+          : session
       }),
     }))
   }
@@ -470,7 +479,7 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
         useImageStore.getState().tasks
       )
       // 列表可能在读取期间重命名。旧摘要缺少目录时，不能用空值覆盖详情的归属。
-      const { usedModels, ...fields } = summary
+      const { usedModels, sessionMode, ...fields } = summary
       const metadata = {
         ...fields,
         workspaceId: summary.workspaceId ?? settled.workspaceId,
@@ -486,7 +495,7 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
       set((state) => ({
         sessionCache: { ...state.sessionCache, [id]: session },
         sessions:
-          repaired || !usedModels
+          repaired || !usedModels || !sessionMode
             ? state.sessions.map((item) => (item.id === id ? toSessionSummary(session) : item))
             : state.sessions,
       }))
@@ -559,6 +568,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     unsavedSessions.clear()
     pendingFiles.clear()
     clearAllDrafts()
+    clearSelections()
     set({
       ready: true,
       initError: false,
@@ -717,6 +727,7 @@ const removeSessionData = async (id: string): Promise<boolean> => {
     unsavedSessions.delete(id)
     pendingFiles.delete(id)
     clearDraft(id)
+    clearSelections(id)
     set((state) => ({
       sessions: state.sessions.filter((session) => session.id !== id),
       sessionCache: Object.fromEntries(
@@ -826,6 +837,9 @@ export const sendMessage = (
       models,
       permissionMode: draftPermission ?? settings.defaultPermissionMode,
     })
+    if (mode !== 'image') {
+      adoptSkills(sessionId)
+    }
     touchSession(sessionId)
     set((state) => ({
       sessions: [toSessionSummary(session), ...state.sessions],
@@ -1653,6 +1667,7 @@ const streamReply = async (
       let receivedContent = false
       let retryLimit: number | undefined
       try {
+        await waitForActivation(controller.signal)
         if (selected && !material) {
           preparing = false
           throw new ApiError('protocol', translateCurrentMessage('uiErrorImageNotInBranch'))
@@ -1723,6 +1738,12 @@ const streamReply = async (
         }
         const enabled = capability.supportsTools === true
         const authorizedId = workspace ? workspaceId : undefined
+        if (enabled) {
+          await discovery(controller.signal)
+        }
+        const { access, skills: skillList, selected: skillSelection } = enhanceState()
+        const skills = await loadSkills(sessionId)
+        throwIfAborted(controller.signal)
         const available = candidates(enabled, !!workspace)
         const includeTools = (previous: AssistantMessage) =>
           enabled && previous.blocks.some(
@@ -1756,7 +1777,11 @@ const streamReply = async (
                 chatConnection?.revision
               )
             : history,
-          prepared.question,
+          // Keep skill text at user priority and only in this request. The active turn is
+          // budgeted before compaction and never copied into earlier rounds or summaries.
+          skills
+            ? { ...prepared.question, content: skills + '\n\n' + prepared.question.content }
+            : prepared.question,
           prefix,
           (!prefix || safeThinking(prefix)) &&
             ((!!initial.thinking && (protocol === 'anthropic' || preserveReasoning)) ||
@@ -1864,6 +1889,7 @@ const streamReply = async (
         if (chat) {
           const context = await prepareChatContext(turns, {
             limit: inputLimit,
+            query: skills ? prepared.question.content : undefined,
             signal: controller.signal,
             outputBudget,
             previous: reply.contextMemory,
@@ -1876,6 +1902,8 @@ const streamReply = async (
               try {
                 return await summarizeHistory(
                   {
+                    sessionId,
+                    provider: chatConnection?.name,
                     apiKey: requestApiKey,
                     baseUrl,
                     model,
@@ -1962,7 +1990,12 @@ const streamReply = async (
           controller.abort()
         }
         throwIfAborted(controller.signal)
-        if (bindings.some((binding) => !binding.current())) {
+        if (
+          bindings.some((binding) => !binding.current()) ||
+          (skills && !allowed(access)) ||
+          enhanceState().skills !== skillList ||
+          enhanceState().selected[sessionId] !== skillSelection[sessionId]
+        ) {
           continue
         }
         const final = prompt.finish(
@@ -1988,10 +2021,15 @@ const streamReply = async (
         }
         flush()
         persist(sessionId)
+        const meter = usageMeter(
+          { kind: 'chat', sessionId, provider: chatConnection?.name, estimatedInput: final.runtime.estimatedInput },
+          model, protocol, requestApiKey
+        )
         const events =
           protocol !== 'anthropic'
             ? openAiEvents(requestApiKey, baseUrl, {
                 onMetadata,
+                meter,
                 model,
                 revision: chatConnection?.revision,
                 protocol,
@@ -2039,7 +2077,8 @@ const streamReply = async (
                 controller.signal,
                 baseUrl,
                 chatConnection?.revision,
-                onMetadata
+                onMetadata,
+                meter
               )
         const roundStart = reply.blocks.length
         const blockIndexes = new Map<number, MessageBlockState>()
@@ -2049,6 +2088,9 @@ const streamReply = async (
             receivedContent ||= event.type === 'content_block_start'
             if (requestTitle && event.type === 'message_delta') {
               generatedTitle = cleanTitle(event.delta.title)
+            }
+            if (event.type === 'content_block_start' && event.content_block.type === 'server_tool_use') {
+              meter?.hosted(event.content_block.id, event.content_block.name)
             }
             reply = applyEvent(reply, event, Date.now(), blockIndexes)
           } else if (event.position) {
@@ -2081,6 +2123,9 @@ const streamReply = async (
               reply = { ...reply, stopReason: event.stopReason ?? 'end_turn' }
             }
           }
+          if (!('type' in event) && event.activity) {
+            meter?.hosted(event.activity.id, event.activity.name)
+          }
           if (document.visibilityState === 'hidden') {
             flush()
           } else {
@@ -2097,6 +2142,7 @@ const streamReply = async (
             {
               fs: workspace,
               declared: tools,
+              recordTool: meter?.recordTool,
               bindings,
               verify,
               repeated,

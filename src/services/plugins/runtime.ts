@@ -1,3 +1,6 @@
+import { trackActivation } from '../enhance/state.js'
+import { startEnhance } from '../enhance/start.js'
+import { remoteBindings } from '../enhance/mcp.js'
 import { useSettings } from '../settings.js'
 import { useChatStore } from '../chat/store.js'
 import type { ToolResultPart } from '../chat/types.js'
@@ -415,6 +418,10 @@ function bindings(item: Installed): Binding[] {
   }))
 }
 export function startPlugins() {
-  bindCatalog(() => usePlugins.getState().items.filter(active).flatMap(bindings))
-  initPlugins()
+  startEnhance()
+  bindCatalog(() => {
+    const list = usePlugins.getState().items.filter(active).flatMap(bindings)
+    return list.concat(remoteBindings(new Set(list.map((b) => b.definition.name))))
+  })
+  trackActivation(initPlugins())
 }

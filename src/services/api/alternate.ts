@@ -123,7 +123,7 @@ export async function* alternateStream(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(alternateBody(r)),
-  })
+  }, r.meter)
   if (!response.ok || !response.body) {
     const body = await response.json().catch(() => null)
     const issue = response.status === 402 ? billingIssue(body) : undefined
@@ -153,7 +153,11 @@ export async function* alternateStream(
       throw new ApiError('stream', translateCurrentMessage('uiErrorModelResponseFailed'))
     }
     if (gemini) {
-      r.onMetadata?.(responseMetadata(e.modelVersion, e.usageMetadata?.promptTokenCount, e.usageMetadata?.candidatesTokenCount))
+      const usage = e.usageMetadata
+      const output = typeof usage?.candidatesTokenCount === 'number'
+        ? usage.candidatesTokenCount + (usage.thoughtsTokenCount ?? 0)
+        : undefined
+      r.onMetadata?.(responseMetadata(e.modelVersion, usage?.promptTokenCount, output, usage?.totalTokenCount))
       const c = e.candidates?.[0]
       if (c?.groundingMetadata?.webSearchQueries?.length) {
         yield { activity: { type: 'provider_activity', name: 'web_search', id: 'gemini-grounding', status: 'done' } }
@@ -188,7 +192,8 @@ export async function* alternateStream(
       }
     } else {
       if (e.response) {
-        r.onMetadata?.(responseMetadata(e.response.model, e.response.usage?.input_tokens, e.response.usage?.output_tokens))
+        const { model, usage } = e.response
+        r.onMetadata?.(responseMetadata(model, usage?.input_tokens, usage?.output_tokens, usage?.total_tokens))
       }
       for (const chunk of content.push(e)) {
         if (!showThinking && (chunk.reasoning || chunk.reasoningUsed)) {continue}

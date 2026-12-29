@@ -29,18 +29,39 @@ interface Plugins extends DBSchema {
   config: { key: string; value: Config }
   data: { key: string; value: Record<string, Record<string, unknown>> }
   pending: { key: string; value: Pending }
+  enhance: { key: string; value: unknown }
+  requests: {
+    key: string
+    value: import('../enhance/usage.js').UsageRow
+    indexes: { time: number }
+  }
   sync: { key: string; value: unknown }
 }
-const tables = ['installed', 'code', 'config', 'data', 'pending', 'sync'] as const
+const tables = [
+  'installed',
+  'code',
+  'config',
+  'data',
+  'pending',
+  'sync',
+  'enhance',
+  'requests',
+] as const
 export type Transaction = IDBPTransaction<Plugins, typeof tables, 'readwrite'>
 let database: Promise<IDBPDatabase<Plugins>> | undefined
 export function pluginDB() {
   return (database ??= new Promise<IDBPDatabase<Plugins>>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('blocked')), 4000)
-    openDB<Plugins>(storageKey('plugins'), 1, {
+    openDB<Plugins>(storageKey('plugins'), 2, {
       upgrade(db) {
         for (const name of tables) {
-          db.createObjectStore(name)
+          if (!db.objectStoreNames.contains(name)) {
+            if (name === 'requests') {
+              db.createObjectStore(name).createIndex('time', 'time')
+            } else {
+              db.createObjectStore(name)
+            }
+          }
         }
       },
       blocked() {

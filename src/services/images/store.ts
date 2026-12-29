@@ -3,6 +3,7 @@ import { ApiError } from '../api/client.js'
 import { getDraft, setDraftMaterial } from '../chat/drafts.js'
 import { create } from 'zustand'
 import { openDB, type DBSchema } from 'idb'
+import { usageMeter } from '../enhance/usage.js'
 import { generateImage, resolveImageData } from '../api/openai.js'
 import { normalizeBaseUrl, useSettings, type ImageQuality } from '../settings.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
@@ -416,6 +417,12 @@ export const generateAndStoreImages = async (
       return []
     }
     const results = await generateImage(selected.baseUrl, selected.apiKey, {
+      meter: usageMeter(
+        { kind: 'image', provider: connection?.name, sessionId: association?.sessionId },
+        selected.model,
+        'images',
+        selected.apiKey
+      ),
       prompt,
       revision: selected.revision,
       model: selected.model,

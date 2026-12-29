@@ -13,6 +13,7 @@ export type ToolContext = {
   bindings?: Binding[]
   declared?: ToolDefinition[]
   submitted?: () => void
+  recordTool?: (name: string, mcp?: boolean) => void
   repeated?: (call: ToolUseBlock) => boolean
   verify?: () => Promise<boolean>
   signal: AbortSignal
@@ -333,6 +334,9 @@ export async function executeTool(
       if (!validInput(plugin.definition.inputSchema, call.input)) {
         return result('failed', t('workspaceBadCall'))
       }
+      if (!plugin.mcp) {
+        context.recordTool?.(call.name)
+      }
       const value = await plugin.run(call, { ...context, submitted: submit }, () => {
         touched = true
       })
@@ -371,6 +375,7 @@ export async function executeTool(
     if (!asks && permissionFor(context.permission, tool) === 'ask') {
       return result('rejected', t('workspaceDenied'))
     }
+    context.recordTool?.(call.name)
     const content = await tool.execute(input, { ...context, fs, submitted: submit })
     return result('done', content)
   } catch (error) {

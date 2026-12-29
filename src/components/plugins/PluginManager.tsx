@@ -53,6 +53,7 @@ function Details({ item }: { item: Installed }) {
         {item.name} · {item.version}
       </h4>
       <p>{m.description}</p>
+      {m.pageTitle && <p>{t('pluginPage')} · {m.permissions.enhance ? t('enhanceTitle') : m.pageTitle}</p>}
       <p>
         {t('pluginSource')} · {item.source === 'file' ? t('pluginFilename') : item.source}
       </p>

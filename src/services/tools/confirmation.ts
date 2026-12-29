@@ -8,7 +8,7 @@ export type Preview = {
   folder?: string
   parentId?: string
   modal?: boolean
-  kind?: 'draft' | 'append' | 'model'
+  kind?: 'draft' | 'append' | 'model' | 'mcp'
 }
 export type Pending = {
   preview?: Preview

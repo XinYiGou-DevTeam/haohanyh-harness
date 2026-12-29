@@ -1,3 +1,4 @@
+import { metered, type Meter } from '../enhance/usage.js'
 import { functionTools } from './toolPayload.js'
 import {
   IMAGE_QUALITIES,
@@ -22,6 +23,7 @@ import type { ChatProtocol } from '../settings.js'
 export type { ModelInfo }
 export { mapThinking } from '../models/reasoning.js'
 export type ImageRequest = {
+  meter?: Meter
   revision?: string
   prompt: string
   model: string
@@ -99,6 +101,7 @@ export async function listModels(
 }
 
 export type ChatRequest = {
+  meter?: Meter
   onMetadata?: ReportMetadata
   revision?: string
   protocol?: ChatProtocol
@@ -142,6 +145,7 @@ export const buildChatCompletionBody = (request: ChatRequest): Record<string, un
     model: request.model,
     messages: request.messages,
     stream: true,
+    ...(request.meter ? { stream_options: { include_usage: true } } : {}),
     ...checkedThinking(request),
     ...(request.tools?.length ? { tools: functionTools('openai', request.tools) } : {}),
   }
@@ -162,6 +166,27 @@ export async function* streamChat(
   apiKey: string,
   request: ChatRequest
 ): AsyncGenerator<ChatDelta> {
+  const { meter, onMetadata } = request
+  const events = chatEvents(
+    baseUrl,
+    apiKey,
+    meter
+      ? {
+          ...request,
+          onMetadata(m) {
+            meter.metadata(m)
+            onMetadata?.(m)
+          },
+        }
+      : request
+  )
+  yield* metered(events, meter, request.signal)
+}
+async function* chatEvents(
+  baseUrl: string,
+  apiKey: string,
+  request: ChatRequest
+): AsyncGenerator<ChatDelta> {
   if (request.protocol === 'responses' || request.protocol === 'gemini') {
     yield* alternateStream(apiBase(baseUrl), apiKey, request)
     return
@@ -176,7 +201,7 @@ export async function* streamChat(
     },
     body: JSON.stringify(body),
     signal: request.signal,
-  })
+  }, request.meter)
   if (!response.ok) {
     await json(response, apiKey)
     return
@@ -235,7 +260,7 @@ export async function* streamChat(
           const choices = Array.isArray(event.choices) ? event.choices : []
           if (request.onMetadata && (event.model || event.usage)) {
             const usage = event.usage as Record<string, unknown> | undefined
-            request.onMetadata(responseMetadata(event.model, usage?.prompt_tokens, usage?.completion_tokens))
+            request.onMetadata(responseMetadata(event.model, usage?.prompt_tokens, usage?.completion_tokens, usage?.total_tokens))
           }
           const delta = (choices[0]?.delta ?? {}) as Record<string, unknown>
           // [DONE] 也会跟在截断和拒绝之后，这些回复不能触发后续绘图。
@@ -334,6 +359,10 @@ export async function* streamChat(
   }
 }
 
+function imageMetadata(body: Record<string, unknown>) {
+  const usage = body.usage as Record<string, unknown> | undefined
+  return responseMetadata(undefined, usage?.input_tokens, usage?.output_tokens, usage?.total_tokens)
+}
 function isImageResult(item: unknown) {
   if (!item || typeof item !== 'object') {
     return false
@@ -373,16 +402,31 @@ export async function probeImage(
   key: string,
   model: string,
   signal: AbortSignal,
-  revision?: string
+  revision?: string,
+  meter?: Meter
 ) {
-  const response = await fetchProvider(apiBase(base), '/images/generations', {
-    method: 'POST',
-    headers: { ...headers(key, true, revision), 'Idempotency-Key': crypto.randomUUID() },
-    body: JSON.stringify({ model, prompt: 'A blue circle on white.', n: 1 }),
-    signal,
-  })
-  const body = await json(response, key)
-  return Array.isArray(body.data) && body.data.some(isImageResult)
+  try {
+    const response = await fetchProvider(
+      apiBase(base),
+      '/images/generations',
+      {
+        method: 'POST',
+        headers: { ...headers(key, true, revision), 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ model, prompt: 'A blue circle on white.', n: 1 }),
+        signal,
+      },
+      meter
+    )
+    const body = await json(response, key)
+    const count = Array.isArray(body.data) ? body.data.filter(isImageResult).length : 0
+    meter?.images(count)
+    meter?.metadata(imageMetadata(body))
+    meter?.finish('done')
+    return count > 0
+  } catch (error) {
+    meter?.finish(signal.aborted ? 'stopped' : 'failed')
+    throw error
+  }
 }
 
 const dataUrl = (value: string, mimeType: string) =>
@@ -393,6 +437,16 @@ export async function generateImage(
   apiKey: string,
   request: ImageRequest
 ): Promise<ImageResult[]> {
+  try {
+    const results = await imageResults(baseUrl, apiKey, request)
+    request.meter?.finish('done')
+    return results
+  } catch (error) {
+    request.meter?.finish(request.signal?.aborted ? 'stopped' : 'failed')
+    throw error
+  }
+}
+async function imageResults(baseUrl: string, apiKey: string, request: ImageRequest) {
   validateImageRequest(request)
   const images = request.images ?? (request.image ? [request.image] : [])
   if (request.mask && images.length === 0) {
@@ -437,7 +491,7 @@ export async function generateImage(
       },
       body: form,
       signal: request.signal,
-    })
+    }, request.meter)
   } else {
     response = await fetchProvider(apiBase(baseUrl), '/images/generations', {
       method: 'POST',
@@ -455,10 +509,12 @@ export async function generateImage(
         response_format: 'b64_json',
       }),
       signal: request.signal,
-    })
+    }, request.meter)
   }
   const body = await json(response, apiKey)
   const items = Array.isArray(body.data) ? body.data : []
+  request.meter?.images(items.filter(isImageResult).length)
+  request.meter?.metadata(imageMetadata(body))
   return items.flatMap((item): ImageResult[] => {
     if (!item || typeof item !== 'object') {
       return []

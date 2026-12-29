@@ -37,6 +37,7 @@ export type Scope = {
   publishUsage: () => void
 }
 export type Binding = {
+  mcp?: true
   ref: PluginRef
   definition: ToolDefinition
   facts: NonNullable<RuntimeSnapshot['plugins']>[number]

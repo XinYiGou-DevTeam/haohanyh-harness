@@ -80,6 +80,8 @@ export function estimateTokens(value: unknown): number {
 type Rounds = RequestTurns['rounds']
 export type SummaryRequest = { transcript: string; maxOutputTokens: number }
 type Options = {
+  // Excerpt search uses the original question without optional skill instructions.
+  query?: string
   limit: number
   outputBudget: number
   signal: AbortSignal
@@ -376,7 +378,7 @@ export async function prepareChatContext(
     }
     const quotes = excerpts(
       transcript(turns.rounds.slice(0, memory.rounds), false),
-      currentQuery(current),
+      options.query ?? currentQuery(current),
       budget,
       true
     )
@@ -461,7 +463,7 @@ export async function prepareChatContext(
     if (partial) {
       const selected = excerpts(
         transcript(turns.rounds.slice(0, count), false),
-        currentQuery(current),
+        options.query ?? currentQuery(current),
         Math.floor(inputBudget * 0.85)
       )
       input = selected ? JSON.stringify({ excerpts: selected }) : ''
@@ -502,7 +504,7 @@ export async function prepareChatContext(
   // summarize an excerpt of an excerpt or treat it as a complete durable checkpoint.
   memory.text = excerpts(
     transcript(turns.rounds.slice(0, count), false),
-    currentQuery(current),
+    options.query ?? currentQuery(current),
     space
   )
   if (memory.text) {

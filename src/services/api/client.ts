@@ -1,3 +1,4 @@
+import { metered, type Meter } from '../enhance/usage.js'
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { normalizeBaseUrl, useSettings, type BillingIssue } from '../settings.js'
 import { chatProtocolFor } from '../models/detection.js'
@@ -134,10 +135,10 @@ const readErrorResponse = async (
   return new ApiError(kind, message, response.status, issue)
 }
 
-const request = async (base: string, path: string, init: RequestInit): Promise<Response> => {
+const request = async (base: string, path: string, init: RequestInit, meter?: Meter): Promise<Response> => {
   let response: Response
   try {
-    response = await fetchProvider(base, path, init)
+    response = await fetchProvider(base, path, init, meter)
   } catch (error) {
     if (init.signal?.aborted) {
       throw error
@@ -248,7 +249,31 @@ export async function* streamMessage(
   signal: AbortSignal,
   baseUrl?: string,
   revision?: string,
-  onMetadata?: ReportMetadata
+  onMetadata?: ReportMetadata,
+  meter?: Meter
+): AsyncGenerator<MessageStreamEvent> {
+  const events = messageEvents(
+    apiKey,
+    body,
+    signal,
+    baseUrl,
+    revision,
+    (m) => {
+      meter?.metadata(m)
+      onMetadata?.(m)
+    },
+    meter
+  )
+  yield* metered(events, meter, signal)
+}
+async function* messageEvents(
+  apiKey: string,
+  body: CreateMessageRequest,
+  signal: AbortSignal,
+  baseUrl?: string,
+  revision?: string,
+  onMetadata?: ReportMetadata,
+  meter?: Meter
 ): AsyncGenerator<MessageStreamEvent> {
   const response = await request(
     baseUrl ? anthropicApiBase(baseUrl) : anthropicBaseUrl(),
@@ -264,7 +289,8 @@ export async function* streamMessage(
       },
       body: JSON.stringify({ ...body, stream: true }),
       signal,
-    }
+    },
+    meter
   )
   const contentType = response.headers.get('Content-Type') ?? ''
   if (!response.body || !contentType.includes('text/event-stream')) {
@@ -290,6 +316,12 @@ export async function* streamMessage(
     if (eventName === 'error') {
       throw new ApiError('stream', data.replaceAll(apiKey, '***'))
     }
+    if (
+      payload && typeof payload === 'object' && 'usage' in payload &&
+      (!('type' in payload) || payload.type === 'message_delta')
+    ) {
+      onMetadata?.(messagesMetadata(payload))
+    }
     const event = readMessageEvent(
       payload && typeof payload === 'object' && !('type' in payload)
         ? { ...payload, type: eventName }
@@ -301,8 +333,6 @@ export async function* streamMessage(
     if (event.type === 'message_start') {
       // Some compatible providers omit the cache counters required by the legacy usage parser.
       onMetadata?.(messagesMetadata((payload as { message: unknown }).message))
-    } else if (event.type === 'message_delta') {
-      onMetadata?.(messagesMetadata(payload))
     }
     yield event
     if (event.type === 'message_stop') {

@@ -1,17 +1,19 @@
 // Explicit metadata projection only. No fallback to the requested model or inference from text.
-export type ResponseMetadata = { model?: string; input?: number; output?: number }
+export type ResponseMetadata = { model?: string; input?: number; output?: number; total?: number }
 export type ReportMetadata = (metadata: ResponseMetadata) => void
 const count = (value: unknown) =>
   Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : undefined
 export function responseMetadata(
   model: unknown,
   input: unknown,
-  output: unknown
+  output: unknown,
+  total?: unknown
 ): ResponseMetadata {
   return {
     model: typeof model === 'string' && model.trim() ? model : undefined,
     input: count(input),
     output: count(output),
+    ...(count(total) === undefined ? {} : { total: count(total) }),
   }
 }
 export function messagesMetadata(raw: unknown) {

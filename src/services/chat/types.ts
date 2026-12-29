@@ -1,3 +1,4 @@
+import { getSessionMode } from './branches.js'
 import type { TranslationMessage } from '../../i18n/index.js'
 import type { ApiErrorKind } from '../api/client.js'
 import type {
@@ -187,6 +188,7 @@ export type SessionSummary = Pick<
 > & {
   /** 已使用的模型 ID。旧摘要缺少此字段，空数组表示已检查过但没有模型记录。 */
   usedModels?: string[]
+  sessionMode?: import('../settings.js').AppMode
 }
 
 /** 旧消息可能只在请求快照里记录了模型。 */
@@ -220,5 +222,8 @@ export const toSessionSummary = (session: Session | SessionSummary): SessionSumm
   workspaceName: session.workspaceName,
   createdAt: session.createdAt,
   updatedAt: session.updatedAt,
+  ...('messages' in session
+    ? session.messages.length ? { sessionMode: getSessionMode(session) } : {}
+    : session.sessionMode ? { sessionMode: session.sessionMode } : {}),
   usedModels: 'messages' in session ? sessionModelIds(session) : session.usedModels,
 })

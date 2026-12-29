@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import { sessionModelIds, toSessionSummary, type Session, type SessionSummary } from './types.js'
+import { toSessionSummary, type Session, type SessionSummary } from './types.js'
 
 /** IndexedDB 存储结构版本；新增或调整存储、索引时递增。 */
 const DB_VERSION = 13
@@ -125,22 +125,22 @@ export const loadSessionSummaries = async (): Promise<SessionSummary[]> =>
 export const backfillSessionModels = async (ids: string[]) => {
   const tx = (await getDB()).transaction(['sessions', 'sessionSummaries'], 'readwrite')
   const summaries = tx.objectStore('sessionSummaries')
-  const models = new Map<string, string[]>()
+  const models = new Map<string, SessionSummary>()
   const backfill = async () => {
     for (const id of ids) {
       const summary = await summaries.get(id)
       if (!summary) {
         continue
       }
-      if (summary.usedModels) {
-        models.set(id, summary.usedModels)
+      if (summary.usedModels && summary.sessionMode) {
+        models.set(id, toSessionSummary(summary))
         continue
       }
       const session = await tx.objectStore('sessions').get(id)
       if (session) {
-        const usedModels = sessionModelIds(session)
-        models.set(id, usedModels)
-        await summaries.put({ ...summary, usedModels })
+        const { usedModels, sessionMode } = toSessionSummary(session)
+        models.set(id, { ...toSessionSummary(summary), usedModels, sessionMode })
+        await summaries.put({ ...summary, usedModels, sessionMode })
       }
     }
   }

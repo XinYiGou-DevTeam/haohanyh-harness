@@ -8,9 +8,12 @@ import { isDeploymentProxyBase, providerBaseUrl } from './providerUrl.js'
 export async function fetchProvider(
   base: string,
   path: string,
-  init: RequestInit
+  init: RequestInit,
+  meter?: import('../enhance/usage.js').Meter
 ): Promise<Response> {
-  if (!base) {throw new Error(translateCurrentMessage('uiErrorProviderAddressRequired'))}
+  if (!base) {
+    throw new Error(translateCurrentMessage('uiErrorProviderAddressRequired'))
+  }
   const managed = base.startsWith('/_hm/')
   const { customProxy, deploymentProxy, locale, saveKeysInBrowser } = useSettings.getState()
   // Queued requests may outlive the unlock, even before a background timer runs.
@@ -19,6 +22,8 @@ export async function fetchProvider(
   }
   const deploymentRoute = deploymentProxy && isDeploymentProxyBase(base)
   if (!managed && !customProxy && !deploymentRoute) {
+    init.signal?.throwIfAborted()
+    meter?.start()
     return fetch(base + path, { ...init, redirect: 'error' })
   }
   const headers = new Headers(init.headers)
@@ -27,6 +32,8 @@ export async function fetchProvider(
     headers.set('X-Haohanyh-Base', providerBaseUrl(base).href)
   }
   try {
+    init.signal?.throwIfAborted()
+    meter?.start()
     return await fetch((managed ? base : '/_hm/custom') + path, {
       ...init,
       headers,

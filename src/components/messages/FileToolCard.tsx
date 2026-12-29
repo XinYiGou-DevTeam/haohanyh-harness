@@ -78,12 +78,12 @@ export function ToolPreview({ pending }: { pending: Pending }) {
       {preview && (
         <div>
           <strong>{preview.plugin}</strong> · {preview.session} · {preview.folder} ·{' '}
-          {String(input?.path ?? '')}
+          {kind === 'mcp' ? call.name : String(input?.path ?? '')}
         </div>
       )}
       <strong>
         {t(
-          kind === 'append'
+          kind === 'mcp' ? 'enhanceMcp' : kind === 'append'
             ? 'pluginAppend'
             : kind === 'draft'
               ? 'pluginDraft'
@@ -102,7 +102,7 @@ export function ToolPreview({ pending }: { pending: Pending }) {
       ) : (
         <>
           {!kind && <div>{t('workspaceOverwrite')}</div>}
-          <pre>{String(input?.content ?? '')}</pre>
+          <pre>{kind === 'mcp' ? JSON.stringify(input, null, 2) : String(input?.content ?? '')}</pre>
         </>
       )}
       <footer>

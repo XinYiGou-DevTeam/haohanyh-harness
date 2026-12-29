@@ -1,5 +1,5 @@
 import { dimensions } from '../../services/plugins/contract.js'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { useChatStore } from '../../services/chat/store.js'
 import type { ToolResultPart } from '../../services/chat/types.js'
@@ -15,6 +15,9 @@ import { OpenSiderButton } from '../sider/OpenSiderButton.js'
 import { PluginConfig } from './PluginConfig.js'
 import styles from './Plugins.module.css'
 
+const Enhance = lazy(() =>
+  import('../enhance/Enhance.js').then(({ Enhance }) => ({ default: Enhance }))
+)
 export function Permissions({ item }: { item: Installed }) {
   const t = useTranslate(),
     p = item.manifest.permissions
@@ -24,6 +27,7 @@ export function Permissions({ item }: { item: Installed }) {
         p.files && t(p.files === 'read' ? 'pluginFilesRead' : 'pluginFilesWrite'),
         !!p.network?.length && t('pluginNetwork') + ' ' + p.network.join(', '),
         p.model && t('pluginComplete'),
+        p.enhance && t('enhanceGrant'),
         p.sendMessage && t('pluginSend'),
       ]
         .filter(Boolean)
@@ -49,6 +53,13 @@ export function bindPluginNavigation() {
   window.addEventListener('hashchange', sync)
   const unsubscribe = useChatStore.subscribe((state, prev) => {
     if (state.activeId !== prev.activeId) {
+      const { items, page } = usePlugins.getState()
+      if (
+        !state.activeId &&
+        items.some((item) => item.id === page && item.manifest.permissions.enhance)
+      ) {
+        return
+      }
       closePlugin()
     }
   })
@@ -107,7 +118,11 @@ export function PageLinks() {
   const t = useTranslate(),
     items = usePlugins((s) => s.items),
     page = usePlugins((s) => s.page)
-  const pages = items.filter((i) => active(i) && i.manifest.renderPage)
+  const pages = items
+    .filter((i) => active(i) && i.manifest.renderPage)
+    .sort(
+      (a, b) => Number(!!a.manifest.permissions.enhance) - Number(!!b.manifest.permissions.enhance)
+    )
   return pages.length ? (
     <section className={styles.pages} aria-label={t('pluginPages')}>
       <span>{t('pluginPages')}</span>
@@ -117,7 +132,9 @@ export function PageLinks() {
           aria-current={page === item.id}
           onClick={(e) => openPlugin(item.id, e.currentTarget)}
         >
-          {item.name}
+          {item.manifest.permissions.enhance
+            ? t('enhanceTitle')
+            : (item.manifest.pageTitle ?? item.name)}
         </button>
       ))}
     </section>
@@ -155,7 +172,11 @@ export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: 
           <Button data-initial-focus variant="outlined" size="s" onClick={closePlugin}>
             ← {t('pluginBack')}
           </Button>
-          <strong>{item.name}</strong>
+          <strong>
+            {item.manifest.permissions.enhance
+              ? t('enhanceTitle')
+              : (item.manifest.pageTitle ?? item.name)}
+          </strong>
           <small>{item.version}</small>
           {!!item.manifest.config.length && (
             <Button
@@ -170,29 +191,33 @@ export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: 
             </Button>
           )}
         </div>
-        {session ? (
-          <div>
-            {t('pluginScope')} · {session.title || t('untitledChat')} ·{' '}
-            {workspace?.fs ? workspace.name : t('runtimeDisconnected')} ·{' '}
-            {t(
-              session.permissionMode === 'full'
-                ? 'workspacePermissionFull'
-                : 'workspacePermissionAsk'
+        {!item.manifest.permissions.enhance && (
+          <>
+            {session ? (
+              <div>
+                {t('pluginScope')} · {session.title || t('untitledChat')} ·{' '}
+                {workspace?.fs ? workspace.name : t('runtimeDisconnected')} ·{' '}
+                {t(
+                  session.permissionMode === 'full'
+                    ? 'workspacePermissionFull'
+                    : 'workspacePermissionAsk'
+                )}
+              </div>
+            ) : (
+              <div>{t('pluginNoSession')}</div>
             )}
-          </div>
-        ) : (
-          <div>{t('pluginNoSession')}</div>
+            <small>
+              <Permissions item={item} />{' '}
+              {usage && (
+                <>
+                  {' '}
+                  · {t('pluginUsage')} {usage.calls} · {usage.input ?? '?'} / {usage.output ?? '?'}{' '}
+                  Token
+                </>
+              )}
+            </small>
+          </>
         )}
-        <small>
-          <Permissions item={item} />{' '}
-          {usage && (
-            <>
-              {' '}
-              · {t('pluginUsage')} {usage.calls} · {usage.input ?? '?'} / {usage.output ?? '?'}{' '}
-              Token
-            </>
-          )}
-        </small>
       </header>
       {config && (
         <Modal
@@ -207,11 +232,17 @@ export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: 
           <PluginConfig item={item} />
         </Modal>
       )}
-      <Frame
-        key={JSON.stringify([item.id, session?.id, workspace?.id, !!workspace?.fs])}
-        item={item}
-        sessionId={session?.id}
-      />
+      {item.manifest.permissions.enhance ? (
+        <Suspense fallback={<p role="status">…</p>}>
+          <Enhance close={closePlugin} />
+        </Suspense>
+      ) : (
+        <Frame
+          key={JSON.stringify([item.id, session?.id, workspace?.id, !!workspace?.fs])}
+          item={item}
+          sessionId={session?.id}
+        />
+      )}
     </section>
   )
 }

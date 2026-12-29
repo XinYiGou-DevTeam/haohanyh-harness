@@ -1,3 +1,4 @@
+import { usageMeter } from '../enhance/usage.js'
 import { streamMessage } from '../api/client.js'
 import type { ChatRequest } from '../api/openai.js'
 import { throwIfAborted } from '../../utils/abort.js'
@@ -8,6 +9,8 @@ import type { AssistantMessage } from './types.js'
 
 type Route = Pick<ChatRequest, 'model' | 'protocol' | 'revision' | 'capability'> & {
   baseUrl: string
+  sessionId?: string
+  provider?: string
   apiKey: string
   signal: AbortSignal
 }
@@ -32,6 +35,16 @@ export async function standaloneText(
 ) {
   const { baseUrl, apiKey, model, protocol, revision, capability, signal } = route
   throwIfAborted(signal)
+  const meter = usageMeter(
+    {
+      kind: instruction ? 'summary' : 'plugin',
+      sessionId: route.sessionId,
+      provider: route.provider,
+    },
+    model,
+    protocol ?? 'openai',
+    apiKey
+  )
   let reply: AssistantMessage = {
     id: '',
     role: 'assistant',
@@ -61,7 +74,8 @@ export async function standaloneText(
       signal,
       baseUrl,
       revision,
-      onMetadata
+      onMetadata,
+      meter
     )
     for await (const event of events) {
       reply = applyEvent(reply, event, Date.now(), indexes)
@@ -77,6 +91,7 @@ export async function standaloneText(
       maxOutputTokens,
       messages: instruction ? [{ role: 'system', content: instruction }, ...messages] : messages,
       onMetadata,
+      meter,
       thinkingLevel:
         capability?.thinkingProtocol?.startsWith('deepseek-') && protocol === 'openai'
           ? 'none'

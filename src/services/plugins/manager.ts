@@ -1,3 +1,5 @@
+import { checkRelease } from '../enhance/release.js'
+import { revokeEnhance } from '../enhance/state.js'
 import { create } from 'zustand'
 import { isPageCurrent } from '../pageOwnership.js'
 import {
@@ -37,6 +39,7 @@ export function invalidate(id: string) {
   epochs.set(id, epoch(id) + 1)
   checked.delete(id)
   revokeInstances(id)
+  revokeEnhance(id)
   if (usePlugins.getState().page === id) {
     usePlugins.setState({ page: undefined })
   }
@@ -92,6 +95,7 @@ export async function reloadPlugins() {
     for (const item of items) {
       try {
         const manifest = validateManifest(item.manifest)
+        checkRelease(item)
         check(
           item.id === manifest.id &&
             item.name === manifest.name &&
@@ -125,12 +129,12 @@ export async function reloadPlugins() {
 }
 export function initPlugins() {
   window.addEventListener('online', () => checked.clear())
-  void reloadPlugins()
+  return reloadPlugins()
 }
 export async function probe(
   source: string,
   bytes: Uint8Array<ArrayBuffer>,
-  expected?: Partial<Shared>,
+  expected?: Partial<Shared & { name: string }>,
   pending?: Pending,
   signal?: AbortSignal
 ): Promise<Candidate> {
@@ -151,6 +155,7 @@ export async function probe(
     check(
       (!known || known.id === id) &&
         (!expected?.id || expected.id === id) &&
+        (!expected?.name || expected.name === name) &&
         (!expected?.version || expected.version === version),
       'pluginInvalid'
     )
@@ -168,6 +173,7 @@ export async function probe(
       config: {},
       checked: Date.now(),
     }
+    checkRelease(item)
     noConflict(item)
     item.approval = approval(item)
     return { item, bytes, previous, pending }
@@ -177,7 +183,7 @@ export async function probe(
 }
 export async function prepareInstall(
   input: File | string,
-  expected?: Partial<Shared>,
+  expected?: Partial<Shared & { name: string }>,
   pending?: Pending,
   signal?: AbortSignal
 ) {
@@ -204,6 +210,7 @@ async function same(tx: Transaction, item: Installed) {
 }
 export async function approve(candidate: Candidate) {
   const { item, bytes, previous, pending } = candidate
+  checkRelease(item)
   check(item.approval === approval(item) && (await digest(bytes)) === item.sha256, 'pluginHash')
   if (previous) {
     invalidate(item.id)
@@ -268,6 +275,10 @@ export async function uninstall(item: Installed, removeData: boolean, remote = f
     await tx.objectStore('code').delete(item.id)
     if (removeData) {
       await tx.objectStore('data').delete(identity(item))
+      if (item.manifest.permissions.enhance) {
+        await tx.objectStore('enhance').clear()
+        await tx.objectStore('requests').clear()
+      }
     }
     if (!remote) {
       await onChange?.(tx, 'remove', item)

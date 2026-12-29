@@ -40,6 +40,7 @@ import styles from './App.module.css'
 export const App = () => {
   const t = useTranslate()
   const pluginPage = usePlugins((s) => s.page)
+  const plugin = usePlugins((s) => s.items.find((item) => item.id === s.page))
   const currentPage = usePageOwnership()
   const isMobile = useIsMobile()
   const locale = useSettings((state) => state.locale)
@@ -93,11 +94,18 @@ export const App = () => {
       document.title = t('plugins') + ' · ' + t('appName')
       return
     }
+    if (plugin) {
+      const title = plugin.manifest.permissions.enhance
+        ? t('enhanceTitle')
+        : (plugin.manifest.pageTitle ?? plugin.name)
+      document.title = title + ' · ' + t('appName')
+      return
+    }
     document.title =
       activeId === null
         ? t('uiSystemPromptForNewChat')
         : t('uiTabTitleChat', { title: activeTitle || t('untitledChat') })
-  }, [activeId, activeTitle, pluginPage, t])
+  }, [activeId, activeTitle, pluginPage, plugin, t])
 
   // 文件数、存储空间达到上限时，附件上只显示「上传失败」，原因用 toast 说明
   useEffect(() => onUploadNotice(showToast), [])

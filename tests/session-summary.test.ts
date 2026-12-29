@@ -89,7 +89,7 @@ test('model history backfills old sidebar entries once and keeps old attachment 
   await raw.put('sessionSummaries', legacy)
   const ids = toSessionSummary(history).usedModels
   await db.backfillSessionModels([history.id, 'removed'])
-  assert.deepEqual(await raw.get('sessionSummaries', history.id), { ...legacy, usedModels: ids })
+  assert.deepEqual(await raw.get('sessionSummaries', history.id), { ...legacy, usedModels: ids, sessionMode: 'chat' })
   assert.deepEqual(await db.loadSession(history.id), history)
   assert.deepEqual((await db.loadSessionSummaries())[0].usedModels, ids)
   raw.close()

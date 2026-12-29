@@ -1,0 +1,427 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import 'fake-indexeddb/auto'
+import type { Installed } from '../src/services/plugins/db.ts'
+import type { AssistantMessage } from '../src/services/chat/types.ts'
+
+Object.assign(globalThis, {
+  __API_ORIGIN__: 'https://example.invalid',
+  location: { protocol: 'file:', origin: 'https://chat.example.com' },
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  sessionStorage: { getItem: () => null, setItem() {} },
+})
+const { validateManifest } = await import('../src/services/plugins/contract.ts')
+const { marketIndex } = await import('../src/services/plugins/indexList.ts')
+const { pluginDB } = await import('../src/services/plugins/db.ts')
+const { activate, choose, loadSkills, change, revokeEnhance, state, adoptSkills } =
+  await import('../src/services/enhance/state.ts')
+const { parseSkill, saveSkill, removeSkill } = await import('../src/services/enhance/skills.ts')
+const { checkRelease, enhanceId } = await import('../src/services/enhance/release.ts')
+const { importServers, serverConfig, exportServers, McpClient, Expired } =
+  await import('../src/services/enhance/protocol.ts')
+const { usageMeter, summarize, reportCSV } = await import('../src/services/enhance/usage.ts')
+const { historicalRequest } = await import('../src/services/enhance/history.ts')
+const { streamChat, generateImage } = await import('../src/services/api/openai.ts')
+const { streamMessage } = await import('../src/services/api/client.ts')
+const manifest = {
+  id: enhanceId,
+  name: 'Haohanyh Harness增强',
+  version: '1.0.0',
+  description: 'test',
+  renderPage: true,
+  renderCard: false,
+}
+const item = {
+  ...manifest,
+  source: 'file',
+  manifest: validateManifest({
+    ...manifest,
+    pageTitle: 'Harness增强',
+    permissions: { enhance: true },
+  }),
+  sha256: 'a399cd4d4ca66970fb6a5934a4fb12225ec553061001ed2f0c15c445e5c103df',
+} as Installed
+const grant = () => activate({ item, current: () => true, controller: new AbortController() })
+
+test('page title is optional, page-only and independently validated. Name and id cannot confer a grant', () => {
+  assert.equal(validateManifest(manifest).pageTitle, undefined)
+  for (const value of ['', 0, ' '.repeat(5), 'a'.repeat(81)]) {
+    assert.throws(() => validateManifest({ ...manifest, pageTitle: value }))
+  }
+  assert.throws(() => validateManifest({ ...manifest, pageTitle: 'page', renderPage: false }))
+  assert.throws(() =>
+    validateManifest({
+      ...item.manifest,
+      permissions: { enhance: true, network: ['https://example.org'] },
+    })
+  )
+  checkRelease(item)
+  checkRelease({
+    ...item,
+    source: new URL('plugins/' + enhanceId + '.plugin.js', marketIndex).href,
+  })
+  for (const patch of [
+    { sha256: '0'.repeat(64) },
+    { source: 'https://example.org/plugin.js' },
+    { version: '1.1' },
+    { id: 'another' },
+  ]) {
+    assert.throws(() => checkRelease({ ...item, ...patch }))
+  }
+})
+const skill =
+  '---\nname: code-review\ndescription: >\n  Check code\n  quality\nallowed-tools: Read\n---\n\nReview_only_selected_text.'
+test('Agent Skills YAML, duplicates, body isolation, draft adoption, disable and revoke', async () => {
+  assert.equal(parseSkill(skill.replaceAll('\n', '\r\n')).description, 'Check code quality')
+  for (const bad of ['Bad', '--', 'a--b', 'x_1', '-start', 'end-', 'a'.repeat(65)]) {
+    assert.throws(() => parseSkill(skill.replace('code-review', bad)))
+  }
+  for (const bad of [
+    skill.replace('code-review', '[x'),
+    skill.replace('description:', 'name: b\ndescription:'),
+    skill.replace('Review_only_selected_text.', ' '),
+    skill.replace('Read', '[Read]'),
+  ]) {
+    assert.throws(() => parseSkill(bad))
+  }
+  await grant()
+  await saveSkill(skill, 'SKILL.md')
+  assert.throws(() => saveSkill(skill, ''), /duplicate/)
+  const [s] = state().skills
+  assert.ok(!JSON.stringify(state().skills).includes('Review_only_selected_text'))
+  await choose(null, [s.id])
+  adoptSkills('one')
+  assert.match((await loadSkills('one')) ?? '', /Review_only_selected_text/)
+  assert.equal(await loadSkills('two'), undefined)
+  await change({ skills: [{ ...s, enabled: false }] })
+  assert.equal(await loadSkills('one'), undefined)
+  await removeSkill(s.id)
+  assert.equal(await (await pluginDB()).get('enhance', s.id), undefined)
+  revokeEnhance(enhanceId)
+  assert.equal(await change({ logging: false }), false)
+})
+test('an aborted activation cannot reacquire a grant', async () => {
+  const controller = new AbortController()
+  const promise = activate({ item, current: () => true, controller })
+  controller.abort()
+  await promise
+  assert.equal(state().access, undefined)
+})
+test('first send waits for activation, cancellation releases it, and subsequent sends resume', async () => {
+  const { trackActivation, waitForActivation } = await import('../src/services/enhance/state.ts')
+  let finish = () => {}
+  trackActivation(
+    new Promise<void>((resolve) => {
+      finish = resolve
+    })
+  )
+  const stop = new AbortController()
+  const waiting = waitForActivation(stop.signal)
+  stop.abort()
+  await assert.rejects(waiting, { name: 'AbortError' })
+  finish()
+  await waitForActivation(new AbortController().signal)
+})
+const url = 'https://tools.example.org/mcp'
+const server = serverConfig({ url, name: 'travel', token: 'private-test', enabled: true })
+test('MCP imports are inert and exports contain no bearer. Unsafe URLs and stdio rejected', () => {
+  const imported = importServers(
+    JSON.stringify({ mcpServers: { travel: { url, headers: { Authorization: 'Bearer abc' } } } }),
+    []
+  )
+  assert.equal(imported[0].enabled, false)
+  assert.equal(imported[0].token, 'abc')
+  assert.ok(!exportServers(imported).includes('abc'))
+  assert.throws(() => importServers(exportServers(imported), imported))
+  assert.throws(() => importServers('{"mcpServers":{"x":{"command":"node"}}}', []))
+  for (const address of [
+    'http://example.org',
+    'https://127.0.0.1',
+    'https://chat.example.com/mcp',
+    url + '?token=x',
+    'https://192.168.1.5',
+    'https://user@example.org',
+    'https://[::1]/',
+  ]) {
+    assert.throws(() => serverConfig({ url: address, name: 'x' }))
+  }
+})
+test('Streamable HTTP negotiation, session headers, SSE progress, paged schemas, aliases, cancellation, no replay, DELETE', async (t) => {
+  const calls: string[] = []
+  let cancelled: string | undefined
+  t.mock.method(globalThis, 'fetch', async (address, init: RequestInit) => {
+    assert.equal(address, url)
+    assert.equal(init.credentials, 'omit')
+    assert.equal(init.redirect, 'error')
+    const h = new Headers(init.headers)
+    assert.equal(h.get('Authorization'), 'Bearer private-test')
+    if (init.method === 'DELETE') {
+      calls.push('DELETE')
+      return new Response(null, { status: 204 })
+    }
+    const { method, id, params } = JSON.parse(String(init.body))
+    calls.push(method)
+    const reply = (result: unknown, headers?: HeadersInit) =>
+      Response.json({ id, jsonrpc: '2.0', result }, { headers })
+    if (method === 'initialize') {
+      assert.ok(!h.has('mcp-session-id'))
+      assert.equal(params.protocolVersion, '2025-11-25')
+      return reply(
+        { protocolVersion: '2025-03-26', capabilities: { tools: {} } },
+        { 'mcp-session-id': 'example' }
+      )
+    }
+    assert.equal(h.get('mcp-session-id'), 'example')
+    assert.equal(h.get('mcp-protocol-version'), '2025-03-26')
+    if (method.startsWith('notifications/')) {
+      assert.equal(id, undefined)
+      if (method.endsWith('cancelled')) {
+        assert.equal(params.requestId, cancelled)
+      }
+      return new Response(null, { status: 202 })
+    }
+    if (method === 'tools/list') {
+      return params.cursor
+        ? reply({ tools: [{ name: 'unsupported', inputSchema: { $ref: 'x' } }] })
+        : reply({
+            tools: [
+              {
+                name: 'travel.weather',
+                inputSchema: {
+                  type: 'object',
+                  properties: { q: { type: 'string', title: 'Query' } },
+                },
+              },
+            ],
+            nextCursor: '2',
+          })
+    }
+    if (params.arguments.timeout) {
+      cancelled = id
+      return new Promise((_, reject) =>
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+      )
+    }
+    if (params.arguments.expired) {
+      return new Response(null, { status: 404 })
+    }
+    return new Response(
+      'data: {"method":"notifications/progress"}\n\ndata: ' +
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            content: [{ type: 'text', text: 'sunny private-test' }],
+            structuredContent: { temp: 22 },
+          },
+        }) +
+        '\n\n',
+      { headers: { 'content-type': 'text/event-stream; charset=utf-8' } }
+    )
+  })
+  const client = new McpClient(server),
+    signal = new AbortController().signal
+  const tools = await client.discover(signal)
+  assert.equal(tools.length, 2)
+  assert.equal(tools[1].definition, undefined)
+  const other = new McpClient({ ...server, id: 'another' })
+  const second = await other.discover(signal)
+  assert.ok(tools[0].definition?.name.startsWith('mcp_'))
+  assert.notEqual(tools[0].definition?.name, second[0].definition?.name)
+  assert.equal(
+    (await client.call('travel.weather', { q: 'test' }, signal)).text,
+    'sunny ***\n{"temp":22}'
+  )
+  const controller = new AbortController()
+  const pending = other.call('travel.weather', { timeout: true }, controller.signal)
+  controller.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.ok(calls.includes('notifications/cancelled'))
+  await assert.rejects(client.call('travel.weather', { expired: true }, signal), Expired)
+  assert.equal(calls.filter((s) => s === 'tools/call').length, 3)
+  t.mock.method(globalThis, 'fetch', async (_address, init: RequestInit) => {
+    const { id } = JSON.parse(String(init.body))
+    return Response.json({
+      id,
+      jsonrpc: '2.0',
+      result: {
+        tools: [{ name: 'weather', description: 'private-test', inputSchema: { type: 'object' } }],
+      },
+    })
+  })
+  await assert.rejects(client.discover(signal))
+  t.mock.restoreAll()
+  t.mock.method(globalThis, 'fetch', async (_address, init: RequestInit) => {
+    assert.equal(init.method, 'DELETE')
+    assert.equal(new Headers(init.headers).get('Mcp-Session-Id'), 'example')
+    calls.push('DELETE')
+    return new Response(null, { status: 204 })
+  })
+  await other.close()
+  assert.equal(calls.at(-1), 'DELETE')
+})
+const sse = (...events: unknown[]) =>
+  new Response(
+    events.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join('') + 'data: [DONE]\n\n',
+    { headers: { 'Content-Type': 'text/event-stream' } }
+  )
+const base = 'https://fixture.example.org/v1',
+  key = 'sk-local-private',
+  model = 'test-model'
+const drain = async (events: AsyncGenerator<unknown>) => {
+  for await (const event of events) {
+    assert.ok(event)
+  }
+}
+test('actual fetch lifecycle on all four adapters, partial reports, cached input, images, failures, retry, opt-out', async (t) => {
+  await grant()
+  const db = await pluginDB()
+  await db.clear('requests')
+  const delta = {
+    choices: [{ delta: { content: 'private reply' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 100, completion_tokens: 20 },
+  }
+  const responses = [
+    sse(delta, delta),
+    sse({
+      type: 'response.completed',
+      response: { usage: { input_tokens: 150, output_tokens: 30 }, output: [] },
+    }),
+    sse({
+      usageMetadata: {
+        promptTokenCount: 14,
+        candidatesTokenCount: 4,
+        thoughtsTokenCount: 2,
+        totalTokenCount: 20,
+      },
+      candidates: [{ content: { parts: [{ text: 'hi' }] }, finishReason: 'STOP' }],
+    }),
+    sse(
+      {
+        type: 'message_start',
+        message: {
+          usage: { input_tokens: 6, cache_read_input_tokens: 2, cache_creation_input_tokens: 1 },
+        },
+      },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } },
+      { type: 'message_stop' }
+    ),
+    Response.json({
+      data: [
+        { url: 'https://images.example.org/one' },
+        { url: 'https://images.example.org/two' },
+        {},
+      ],
+      usage: { input_tokens: 7 },
+    }),
+    Response.json({ error: { message: 'busy' } }, { status: 503 }),
+    sse({ choices: delta.choices }),
+  ]
+  t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  const messages = [{ role: 'user' as const, content: 'private message' }]
+  const create = (kind: 'plugin' | 'summary' | 'chat' | 'test' | 'image', protocol: string) =>
+    usageMeter({ kind, provider: key, sessionId: 's', estimatedInput: 55 }, model, protocol, key)
+  for (const [protocol, kind] of [
+    ['openai', 'chat'],
+    ['responses', 'plugin'],
+    ['gemini', 'summary'],
+  ] as const) {
+    const meter = create(kind, protocol)
+    await drain(streamChat(base, key, { protocol, model, messages, meter }))
+    if (protocol === 'openai') {
+      meter?.recordTool('mcp_name', true)
+    }
+  }
+  await drain(
+    streamMessage(
+      key,
+      { model, messages, system: '', max_tokens: 100 },
+      new AbortController().signal,
+      base,
+      undefined,
+      undefined,
+      create('chat', 'anthropic')
+    )
+  )
+  await generateImage(base, key, {
+    model,
+    prompt: 'image prompt',
+    quality: 'medium',
+    n: 4,
+    outputFormat: 'png',
+    size: 'auto',
+    meter: create('image', 'images'),
+  })
+  await assert.rejects(
+    drain(streamChat(base, key, { model, messages, meter: create('test', 'openai') }))
+  )
+  await drain(streamChat(base, key, { model, messages, meter: create('test', 'openai') }))
+  const stopped = new AbortController()
+  stopped.abort()
+  await assert.rejects(
+    drain(
+      streamChat(base, key, {
+        model,
+        messages,
+        signal: stopped.signal,
+        meter: create('test', 'openai'),
+      })
+    )
+  )
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const rows = await db.getAll('requests')
+  assert.equal(rows.length, 7)
+  assert.equal(rows.filter((r) => r.status === 'failed').length, 1)
+  assert.deepEqual(summarize(rows), {
+    requests: 7,
+    input: 280,
+    output: 59,
+    total: 339,
+    tools: 1,
+    mcp: 1,
+    images: 2,
+    sessions: 1,
+    unknown: 3,
+    estimate: 385,
+  })
+  assert.doesNotMatch(JSON.stringify(rows) + reportCSV(rows), /private|image prompt|https:/)
+  await change({ logging: false })
+  assert.equal(create('chat', 'openai'), undefined)
+  await change({ logging: true })
+  revokeEnhance(enhanceId)
+  assert.equal(create('chat', 'openai'), undefined)
+})
+test('legacy snapshots require one attempt, a provider count and no tools', async () => {
+  const { requestProfile } = await import('../src/services/harness/capabilities.ts')
+  const { workspaceFacts, runtimeForAttempt } = await import('../src/services/harness/runtime.ts')
+  const profile = requestProfile({} as AssistantMessage, model, 'openai', {}, 4096, 512, key)
+  const runtime = {
+    ...runtimeForAttempt({
+      profile,
+      workspace: workspaceFacts(undefined, undefined, undefined, key),
+      definitions: undefined,
+      mode: 'chat',
+      memory: 'auto',
+      attempts: 1,
+      toolRounds: 0,
+      previouslyCompacted: false,
+    }),
+    reportedInput: 13,
+  }
+  const message = {
+    role: 'assistant',
+    status: 'done',
+    createdAt: 100,
+    prefix: true,
+    blocks: [],
+    runtime,
+  } as AssistantMessage
+  assert.equal(historicalRequest(message, 200)?.input, 13)
+  for (const changes of [{ attempts: 2 }, { toolRounds: 1 }, { reportedInput: undefined }]) {
+    assert.equal(
+      historicalRequest({ ...message, runtime: { ...runtime, ...changes } }, 200),
+      undefined
+    )
+  }
+  assert.equal(historicalRequest(message, 50), undefined)
+})

@@ -1,3 +1,4 @@
+import { SkillPicker } from '../enhance/Picker.js'
 import clsx from 'clsx'
 import { memo, useCallback, useMemo, useRef } from 'react'
 import {
@@ -212,6 +213,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
         </div>
       ) : null}
       <div className={styles.inputExtras}>
+        {mode !== 'image' && <SkillPicker sessionId={sessionId} />}
         {mode !== 'chat' ? <ImageParameters /> : null}
         {mode === 'advanced' && sessionId && draft.materialId ? (
           <div className={styles.modelRow}>

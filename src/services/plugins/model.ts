@@ -38,6 +38,8 @@ export function modelRoute(sessionId: string, model?: string) {
     protocol: s.chatProtocol,
     revision: c.revision,
     id: c.id,
+    sessionId,
+    provider: c.name,
     capability: getChatModelContext(s).cap,
     output: s.maxOutputTokens,
   }

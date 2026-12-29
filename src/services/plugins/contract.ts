@@ -9,6 +9,7 @@ export type Grants = {
   network?: string[]
   model?: true
   sendMessage?: true
+  enhance?: true
 }
 export type Config = Record<string, string | boolean | number>
 export type Field = {
@@ -23,6 +24,7 @@ export type Field = {
 export type Manifest = {
   id: string
   name: string
+  pageTitle?: string
   version: string
   description: string
   permissions: Grants
@@ -60,6 +62,7 @@ export function validateManifest(m: unknown): Manifest {
   record(m, [
     'id',
     'name',
+    'pageTitle',
     'version',
     'description',
     'permissions',
@@ -72,6 +75,10 @@ export function validateManifest(m: unknown): Manifest {
   bounded(m.name, 80)
   bounded(m.description, 1024)
   bounded(m.version, 48)
+  if ('pageTitle' in m) {
+    bounded(m.pageTitle, 80)
+    check(m.renderPage === true)
+  }
   check(
     pluginId.test(m.id) &&
       versionId.test(m.version) &&
@@ -79,9 +86,9 @@ export function validateManifest(m: unknown): Manifest {
       typeof m.renderCard === 'boolean'
   )
   const { permissions: p = {}, config = [], tools = [] } = m
-  record(p, ['files', 'network', 'model', 'sendMessage'])
+  record(p, ['files', 'network', 'model', 'sendMessage', 'enhance'])
   check(!('files' in p) || p.files === 'read' || p.files === 'read-write')
-  for (const k of ['model', 'sendMessage']) {
+  for (const k of ['model', 'sendMessage', 'enhance']) {
     check(!(k in p) || p[k] === true)
   }
   if ('network' in p) {
@@ -91,6 +98,9 @@ export function validateManifest(m: unknown): Manifest {
       const url = publicUrl(origin)
       check(url.origin === origin && url.origin !== globalThis.location?.origin, 'pluginURL')
     }
+  }
+  if (p.enhance) {
+    check(m.renderPage && !!m.pageTitle && Object.keys(p).length === 1)
   }
   list(config, 32)
   list(tools, 16)
