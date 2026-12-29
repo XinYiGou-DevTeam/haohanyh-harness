@@ -51,7 +51,7 @@ export function UsageTable({
     failed: l('失败', 'Failed'),
   }
   const labels = {
-    provider: l('供应商', 'Provider'),
+    provider: l('API 提供商', 'API provider'),
     model: l('模型', 'Model'),
     cost: l('成本', 'Cost'),
     newInput: l('新增输入', 'New input'),
@@ -114,7 +114,7 @@ export function UsageTable({
   )
   const tabs: [Tab, string, number][] = [
     ['logs', l('请求日志', 'Requests'), logs.length],
-    ['providers', l('供应商', 'Providers'), providers.length],
+    ['providers', l('API 提供商', 'API providers'), providers.length],
     ['models', l('模型', 'Models'), models.length],
   ]
   const groups = useMemo(

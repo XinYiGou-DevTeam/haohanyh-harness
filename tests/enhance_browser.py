@@ -527,8 +527,8 @@ def usage_dashboard(browser):
             req.onerror = () => reject(req.error)
           })
           const tx = db.transaction('requests','readwrite')
-          const add = (id, model, time, input, output, cacheRead, cacheWrite=0) => {
-            tx.objectStore('requests').put({id,model,kind:'chat',provider:'Gateway',status:'done',
+          const add = (id, model, time, input, output, cacheRead, cacheWrite=0, provider='硅基流动') => {
+            tx.objectStore('requests').put({id,model,kind:'chat',provider,status:'done',
               protocol:'openai',input,output,cacheRead,cacheWrite,images:0,mcp:0,tools:[],time,
               durationMs:4000,firstTokenMs:700,httpStatus:200,sessionId:'chat-'+id.slice(0,2)}, id)
           }
@@ -536,7 +536,7 @@ def usage_dashboard(browser):
           yesterday.setDate(yesterday.getDate()-1)
           yesterday.setHours(23,59,45,0)
           add('one','gpt-6.3-astra',+yesterday,7400,600,5000)
-          add('two','claude-sonnet-4-6',+yesterday-2000,1700,300,1000,300)
+          add('two','claude-sonnet-4-6',+yesterday-2000,1700,300,1000,300,'透明人中转站')
           const models = ['deepseek-flash','gpt-5.6-sol','claude-sonnet-4-6','gemini-2.5-flash','qwen4-max']
           for(let i=2; i<220; i++) {
             if (i%5===0 || i%11===0) continue
@@ -555,7 +555,7 @@ def usage_dashboard(browser):
         v = p.locator("[data-plugin-view]")
         expect(v).to_contain_text("America/Los_Angeles")
         expect(v.locator("tbody tr").first).to_contain_text("23:59:45")
-        expect(v.locator("tbody tr").first).to_contain_text("OpenAI")
+        expect(v.locator("tbody tr").first).to_contain_text("硅基流动")
         expect(v.locator("tbody tr").first).to_contain_text("150 tok/s")
         expect(v.locator("tbody tr").first).to_contain_text("700 ms")
         expect(v.locator("tbody tr").first.locator("img,svg")).to_have_count(1)
@@ -576,9 +576,17 @@ def usage_dashboard(browser):
         expect(metrics.nth(4)).to_have_text("2,800")
         expect(metrics.nth(6)).to_have_text("300")
         expect(metrics.nth(7)).to_have_text("6,000")
-        v.get_by_role("button", name="供应商 2").click()
-        expect(v.locator("tbody")).to_contain_text("Anthropic")
-        expect(v.locator("tbody")).not_to_contain_text("Gateway")
+        v.get_by_role("button", name="API 提供商 2").click()
+        expect(v.locator("tbody")).to_contain_text("硅基流动")
+        expect(v.locator("tbody")).to_contain_text("透明人中转站")
+        expect(v.locator("tbody")).not_to_contain_text("OpenAI")
+        expect(v.locator("tbody")).not_to_contain_text("Anthropic")
+        v.get_by_role("button", name="请求日志 2").click()
+        v.get_by_label("全部 API 提供商").select_option(label="硅基流动")
+        expect(v.locator("tbody tr")).to_have_count(1)
+        expect(v.locator("tbody")).to_contain_text("硅基流动")
+        expect(v.locator("tbody")).not_to_contain_text("透明人中转站")
+        v.get_by_label("全部 API 提供商").select_option("")
         v.get_by_role("button", name="模型 2").click()
         v.get_by_role("button", name="Tokens", exact=True).click()
         expect(v.locator("tbody tr").first).to_contain_text("gpt-6.3-astra")
@@ -734,8 +742,8 @@ def combined(browser):
         expect(metrics).to_have_text(["¥0.0004", "2", "300", "36.0%", "1", "1", "0", "1"])
         click("展开 Token 明细")
         expect(metrics).to_have_text(["¥0.0004", "2", "300", "36.0%", "160", "50", "—", "90", "1", "1", "0", "1"])
-        expect(v.locator("thead th")).to_have_text(["时间", "供应商", "模型", "新增输入", "输出", "缓存命中", "命中率", "速度", "首字"])
-        expect(v.locator("tbody tr").first).to_contain_text("DeepSeek")
+        expect(v.locator("thead th")).to_have_text(["时间", "API 提供商", "模型", "新增输入", "输出", "缓存命中", "命中率", "速度", "首字"])
+        expect(v.locator("tbody tr").first).to_contain_text("Fixture")
         shot(p, "usage")
         report = json.loads(download("导出 JSON").read_text("utf8"))
         assert (
@@ -748,7 +756,7 @@ def combined(browser):
         v.locator("tbody button").first.click()
         expect(v.locator("tbody")).to_contain_text("Fixture")
         shot(p, "report")
-        for field in ("全部模型", "全部供应商", "全部会话"):
+        for field in ("全部模型", "全部 API 提供商", "全部会话"):
             v.get_by_label(field, exact=True).select_option(index=1)
         kind = v.get_by_label("全部类型", exact=True)
         kind.select_option("summary")

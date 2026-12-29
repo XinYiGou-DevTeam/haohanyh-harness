@@ -1,45 +1,10 @@
-import { identify } from '../models/registry.js'
 import type { Range } from './state.js'
 import { dayKey, reportedTokens, summarize, type UsageRow } from './usage.js'
 
-const companies: Record<string, string> = {
-  GPT: 'OpenAI',
-  'OpenAI o': 'OpenAI',
-  'GPT Image': 'OpenAI',
-  DALL·E: 'OpenAI',
-  Claude: 'Anthropic',
-  Gemini: 'Google',
-  Gemma: 'Google',
-  Qwen: 'Alibaba',
-  Kimi: 'Moonshot AI',
-  GLM: 'Zhipu AI',
-  Grok: 'xAI',
-  Llama: 'Meta',
-  MiMo: 'Xiaomi',
-  Seed: 'ByteDance',
-  Doubao: 'ByteDance',
-  Seedream: 'ByteDance',
-  Hunyuan: 'Tencent',
-  ERNIE: 'Baidu',
-  'Stable Diffusion': 'Stability AI',
-  FLUX: 'Black Forest Labs',
-}
-// Resolve once per distinct model, independent of the user's gateway/connection name.
-export function modelSuppliers(rows: UsageRow[]) {
-  const names = new Map<string, string | undefined>()
-  for (const { model } of rows) {
-    if (names.has(model)) {
-      continue
-    }
-    const { family } = identify(model.split('/').at(-1) || model, model)
-    names.set(
-      model,
-      ['Compatible', 'Router', 'Images'].includes(family)
-        ? undefined
-        : (companies[family] ?? family)
-    )
-  }
-  return (r: UsageRow) => names.get(r.model) ?? r.provider ?? '?'
+// The supplier dimension is the API connection configured by the user. Model
+// brands belong to the model column and must not replace a connection name.
+export function apiSuppliers() {
+  return (r: UsageRow) => r.provider || '?'
 }
 
 export function usageBounds(range: Range, from: string, to: string, now: Date) {

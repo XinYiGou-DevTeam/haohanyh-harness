@@ -22,7 +22,7 @@ const { importServers, serverConfig, exportServers, McpClient, Expired } =
   await import('../src/services/enhance/protocol.ts')
 const { usageMeter, summarize, reportCSV, breakdown, dayKey, snapshot } =
   await import('../src/services/enhance/usage.ts')
-const { usageBounds, calendarDays, usageDays, dayGradient, groupUsage, modelSuppliers } =
+const { usageBounds, calendarDays, usageDays, dayGradient, groupUsage, apiSuppliers } =
   await import('../src/services/enhance/usageStats.ts')
 const { openAIUsage, messagesMetadata } = await import('../src/services/api/responseMetadata.ts')
 const { estimateCny, usdCny } = await import('../src/services/enhance/pricing.ts')
@@ -32,7 +32,7 @@ const { streamMessage } = await import('../src/services/api/client.ts')
 const manifest = {
   id: enhanceId,
   name: 'Haohanyh Harness增强',
-  version: '1.0.1',
+  version: '1.0.2',
   description: 'test',
   renderPage: true,
   renderCard: false,
@@ -45,7 +45,7 @@ const item = {
     pageTitle: 'Harness增强',
     permissions: { enhance: true },
   }),
-  sha256: '7b0f9fc4e748b9e2b8d8f0fbabedc05247ddff4683fe229bedcbeaff5ced5eea',
+  sha256: 'ed162d626015bc6238c7db20f6a7cdb24af95da1d506ed8067fdcbe4bafbb52c',
 } as Installed
 const grant = () => activate({ item, current: () => true, controller: new AbortController() })
 
@@ -66,6 +66,11 @@ test('page title is optional, page-only and independently validated. Name and id
     ...item,
     version: '1.0.0',
     sha256: 'a399cd4d4ca66970fb6a5934a4fb12225ec553061001ed2f0c15c445e5c103df',
+  })
+  checkRelease({
+    ...item,
+    version: '1.0.1',
+    sha256: '7b0f9fc4e748b9e2b8d8f0fbabedc05247ddff4683fe229bedcbeaff5ced5eea',
   })
   checkRelease({
     ...item,
@@ -529,26 +534,46 @@ test('calendar uses local days, adjacent 53-week windows, and proportional color
     /linear-gradient/
   )
 })
-test('supplier rollups use model authors, finished status and only measured timing', () => {
+test('supplier rollups use API connection names, finished status and measured timing', () => {
   const rows: UsageRow[] = [
-    { ...request, model: 'openai/gpt-5', output: 60, durationMs: 3000, firstTokenMs: 800 },
-    { ...request, model: 'gpt-4o', output: 80, durationMs: 1000, firstTokenMs: 1000 },
-    { ...request, model: 'gpt-5', status: 'failed' },
-    { ...request, model: 'gpt-5', status: 'pending' },
-    request,
-    { ...request, model: 'custom' },
+    {
+      ...request,
+      provider: '硅基流动',
+      model: 'openai/gpt-5',
+      output: 60,
+      durationMs: 3000,
+      firstTokenMs: 800,
+    },
+    {
+      ...request,
+      provider: '硅基流动',
+      model: 'gpt-4o',
+      output: 80,
+      durationMs: 1000,
+      firstTokenMs: 1000,
+    },
+    { ...request, provider: '硅基流动', model: 'gpt-5', status: 'failed' },
+    { ...request, provider: '硅基流动', model: 'gpt-5', status: 'pending' },
+    { ...request, provider: '透明人中转站' },
+    { ...request, provider: '透明人中转站', model: 'custom' },
+    { ...request, provider: 'X6.AI', model: 'gpt-5' },
   ]
-  const suppliers = modelSuppliers(rows)
+  const suppliers = apiSuppliers()
   const groups = groupUsage(rows, suppliers)
   assert.deepEqual(
     groups.map((g) => g.name),
-    ['OpenAI', 'Anthropic', 'Gateway']
+    ['硅基流动', '透明人中转站', 'X6.AI']
   )
   assert.equal(groups[0].success, 2 / 3)
   assert.equal(groups[0].speed, 35)
   assert.equal(groups[0].first, 900)
   assert.equal(groups[1].speed, undefined)
-  assert.match(reportCSV(rows, suppliers), /"Gateway","OpenAI"/)
+  assert.equal(
+    groupUsage(rows, (row) => row.model).find((group) => group.name === 'gpt-5')?.requests,
+    3
+  )
+  assert.match(reportCSV(rows, suppliers), /"硅基流动","硅基流动","openai\/gpt-5"/)
+  assert.doesNotMatch(reportCSV(rows, suppliers), /OpenAI|Anthropic/)
 })
 test('legacy snapshots require one attempt, a provider count and no tools', async () => {
   const { requestProfile } = await import('../src/services/harness/capabilities.ts')

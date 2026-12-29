@@ -11,7 +11,7 @@ import {
   type UsageRow,
   type Kind,
 } from '../../services/enhance/usage.js'
-import { modelSuppliers, usageBounds } from '../../services/enhance/usageStats.js'
+import { apiSuppliers, usageBounds } from '../../services/enhance/usageStats.js'
 import { usdCny } from '../../services/enhance/pricing.js'
 import { Button } from '../base/Button.js'
 import { download, Empty, Select, useText } from './common.js'
@@ -220,7 +220,7 @@ export function Usage() {
   }
   const loaded = data?.start === start && data.end === limit
   const all = loaded ? data.rows : empty
-  const supplier = useMemo(() => modelSuppliers(all), [all])
+  const supplier = useMemo(() => apiSuppliers(), [])
   const filtered = useMemo(
     () =>
       all.filter(
@@ -317,7 +317,7 @@ export function Usage() {
           }}
         />
         <Select
-          label={l('全部供应商', 'All providers')}
+          label={l('全部 API 提供商', 'All API providers')}
           values={distinct(all.map(supplier).concat(provider)).map((p) => [
             p,
             p === '?' ? l('未知供应商', 'Unknown provider') : p,
