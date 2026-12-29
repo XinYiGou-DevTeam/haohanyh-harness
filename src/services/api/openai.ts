@@ -16,7 +16,7 @@ import { parseListing, type ModelInfo } from '../models/detection.js'
 import { checkedThinking } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
 import { alternateStream } from './alternate.js'
-import { responseMetadata, type ReportMetadata } from './responseMetadata.js'
+import { openAIUsage, type ReportMetadata } from './responseMetadata.js'
 import { ChatContent } from './chatContent.js'
 import type { ToolDefinition } from './types.js'
 import type { ChatProtocol } from '../settings.js'
@@ -260,7 +260,7 @@ async function* chatEvents(
           const choices = Array.isArray(event.choices) ? event.choices : []
           if (request.onMetadata && (event.model || event.usage)) {
             const usage = event.usage as Record<string, unknown> | undefined
-            request.onMetadata(responseMetadata(event.model, usage?.prompt_tokens, usage?.completion_tokens, usage?.total_tokens))
+            request.onMetadata(openAIUsage(event.model, usage))
           }
           const delta = (choices[0]?.delta ?? {}) as Record<string, unknown>
           // [DONE] 也会跟在截断和拒绝之后，这些回复不能触发后续绘图。
@@ -361,7 +361,7 @@ async function* chatEvents(
 
 function imageMetadata(body: Record<string, unknown>) {
   const usage = body.usage as Record<string, unknown> | undefined
-  return responseMetadata(undefined, usage?.input_tokens, usage?.output_tokens, usage?.total_tokens)
+  return openAIUsage(undefined, usage)
 }
 function isImageResult(item: unknown) {
   if (!item || typeof item !== 'object') {

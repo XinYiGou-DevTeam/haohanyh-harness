@@ -118,13 +118,21 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 ### 安装和升级
 
-在市场和安装确认窗口中查找 **Haohanyh Harness增强**（1.0.0）。安装后，中文侧栏和页面标题显示 **Harness增强**。
+在市场和安装确认窗口中查找 **Haohanyh Harness增强**（1.0.1）。安装后，中文侧栏和页面标题显示 **Harness增强**。宿主仍能识别原版 1.0.0 的审核摘要，升级时可以保留增强数据。
 
 先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，在「插件页面 → Harness增强」使用四个标签页。两个来源间切换需先卸载原来源。
 
 清单的可选 `pageTitle` 仅用于独立页面及侧栏，缺省沿用 `name`。增强发行文件只申请 `enhance`。宿主校验发行 ID、版本、来源和 [预置摘要](src/services/enhance/release.ts)，并核验缓存字节、安装授权、安装代次与当前页面所有权。市场更新时先用 `npm run index` 和 `npm test` 生成并检查索引，核对实际文件后同步更新宿主支持的版本、摘要和测试。检测到远端字节变化即暂停旧授权，需再次审核。离线时沿用已验证的本地副本。
 
 宿主只为已批准的增强版本挂载 [原生页面](src/components/enhance/Enhance.tsx) 和 [运行服务](src/services/enhance/start.ts)。沙箱没有新增 RPC。页面关闭后能力继续生效，停用、撤权或失去页面所有权会中止连接并清空内存状态。插件 IndexedDB 升至版本 2，新增 `enhance` 和以时间索引的 `requests`。请勿用同一浏览器来源降级访问旧插件数据库版本。卸载时可选清理这两个存储，原聊天记录始终独立保留。
+
+### 用量统计 1.0.1
+
+默认显示全部时间，沿用已保存的筛选范围。日期和日志时间自动使用浏览器时区。热力图以周一为每周起点，每段 53 周，可向前翻页。色块按各模型上报 Token 占比分配 Logo 主色，同色合并，深浅反映用量。当日没有正数 Token 时按请求次数着色。点击有数据的日期可筛选概览和下方列表，再点一次取消。
+
+- 真实消耗优先取服务商上报的总数，否则汇总已上报的输入和输出。Anthropic Messages 的输入会先加上缓存写入与命中，其余协议的输入已包含缓存。新增输入扣除已知的写入和命中。命中率为命中量之和除以对应请求的总输入之和，仅纳入同时上报命中量和有效输入的记录。旧记录不推断缺失的拆分和计时。
+- 按请求模型识别供应商，无法识别时沿用连接名称。点时间查看连接、会话、工具等详情。速度按输出 Token 除以请求总秒数计算。首字为发送至首个非空正文或思考片段的耗时。分组汇总时用有记录请求的输出总量除以对应总时长，首字取均值。成功率按完成数除以已结束请求数计算。
+- 总成本按 [models.dev](https://models.dev/api.json) 的本地参考价估算，区分新增输入、缓存写入、命中和输出。计价优先匹配完整模型 ID，可回退到唯一的 OpenRouter 短名称。缺少缓存拆分或缓存价格时相应输入按普通输入价估算。当前固定汇率为 [2026-12-28 的 1 美元兑 6.6831 元](https://api.frankfurter.dev/v1/2026-12-28?base=USD&symbols=CNY)。缺少价格、输入或输出的请求以及图片请求不计价，界面标注可估价数量。实际账单还可能受渠道、套餐、工具及多模态定价影响。维护者可用 `pnpm exec tsx scripts/sync-usage-prices.ts` 更新本地参考价，汇率在 [pricing.ts](src/services/enhance/pricing.ts) 中独立维护。浏览器统计时不联网。
 
 ### 四个模块的数据路径
 

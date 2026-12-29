@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import 'fake-indexeddb/auto'
 import type { Installed } from '../src/services/plugins/db.ts'
 import type { AssistantMessage } from '../src/services/chat/types.ts'
+import type { UsageRow } from '../src/services/enhance/usage.ts'
 
 Object.assign(globalThis, {
   __API_ORIGIN__: 'https://example.invalid',
@@ -19,14 +20,19 @@ const { parseSkill, saveSkill, removeSkill } = await import('../src/services/enh
 const { checkRelease, enhanceId } = await import('../src/services/enhance/release.ts')
 const { importServers, serverConfig, exportServers, McpClient, Expired } =
   await import('../src/services/enhance/protocol.ts')
-const { usageMeter, summarize, reportCSV } = await import('../src/services/enhance/usage.ts')
+const { usageMeter, summarize, reportCSV, breakdown, dayKey, snapshot } =
+  await import('../src/services/enhance/usage.ts')
+const { usageBounds, calendarDays, usageDays, dayGradient, groupUsage, modelSuppliers } =
+  await import('../src/services/enhance/usageStats.ts')
+const { openAIUsage, messagesMetadata } = await import('../src/services/api/responseMetadata.ts')
+const { estimateCny, usdCny } = await import('../src/services/enhance/pricing.ts')
 const { historicalRequest } = await import('../src/services/enhance/history.ts')
 const { streamChat, generateImage } = await import('../src/services/api/openai.ts')
 const { streamMessage } = await import('../src/services/api/client.ts')
 const manifest = {
   id: enhanceId,
   name: 'Haohanyh Harness增强',
-  version: '1.0.0',
+  version: '1.0.1',
   description: 'test',
   renderPage: true,
   renderCard: false,
@@ -39,7 +45,7 @@ const item = {
     pageTitle: 'Harness增强',
     permissions: { enhance: true },
   }),
-  sha256: 'a399cd4d4ca66970fb6a5934a4fb12225ec553061001ed2f0c15c445e5c103df',
+  sha256: '7b0f9fc4e748b9e2b8d8f0fbabedc05247ddff4683fe229bedcbeaff5ced5eea',
 } as Installed
 const grant = () => activate({ item, current: () => true, controller: new AbortController() })
 
@@ -58,12 +64,18 @@ test('page title is optional, page-only and independently validated. Name and id
   checkRelease(item)
   checkRelease({
     ...item,
+    version: '1.0.0',
+    sha256: 'a399cd4d4ca66970fb6a5934a4fb12225ec553061001ed2f0c15c445e5c103df',
+  })
+  checkRelease({
+    ...item,
     source: new URL('plugins/' + enhanceId + '.plugin.js', marketIndex).href,
   })
   for (const patch of [
     { sha256: '0'.repeat(64) },
     { source: 'https://example.org/plugin.js' },
     { version: '1.1' },
+    { version: '1.0.0' },
     { id: 'another' },
   ]) {
     assert.throws(() => checkRelease({ ...item, ...patch }))
@@ -279,17 +291,29 @@ test('actual fetch lifecycle on all four adapters, partial reports, cached input
   await db.clear('requests')
   const delta = {
     choices: [{ delta: { content: 'private reply' }, finish_reason: 'stop' }],
-    usage: { prompt_tokens: 100, completion_tokens: 20 },
+    usage: {
+      prompt_tokens: 100,
+      completion_tokens: 20,
+      prompt_tokens_details: { cached_tokens: 40 },
+    },
   }
   const responses = [
     sse(delta, delta),
     sse({
       type: 'response.completed',
-      response: { usage: { input_tokens: 150, output_tokens: 30 }, output: [] },
+      response: {
+        usage: {
+          input_tokens: 150,
+          output_tokens: 30,
+          input_tokens_details: { cached_tokens: 130 },
+        },
+        output: [],
+      },
     }),
     sse({
       usageMetadata: {
         promptTokenCount: 14,
+        cachedContentTokenCount: 4,
         candidatesTokenCount: 4,
         thoughtsTokenCount: 2,
         totalTokenCount: 20,
@@ -303,6 +327,7 @@ test('actual fetch lifecycle on all four adapters, partial reports, cached input
           usage: { input_tokens: 6, cache_read_input_tokens: 2, cache_creation_input_tokens: 1 },
         },
       },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'private' } },
       { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } },
       { type: 'message_stop' }
     ),
@@ -372,8 +397,28 @@ test('actual fetch lifecycle on all four adapters, partial reports, cached input
   const rows = await db.getAll('requests')
   assert.equal(rows.length, 7)
   assert.equal(rows.filter((r) => r.status === 'failed').length, 1)
+  assert.equal(rows.find((r) => r.status === 'failed')?.httpStatus, 503)
+  assert.equal(rows.filter((r) => r.httpStatus === 200).length, 6)
+  assert.ok(rows.every((r) => r.durationMs !== undefined && r.durationMs >= 0))
+  for (const protocol of ['openai', 'gemini', 'anthropic']) {
+    const row = rows.find((r) => r.protocol === protocol && r.input)
+    assert.ok(
+      row &&
+        row.firstTokenMs !== undefined &&
+        row.firstTokenMs >= 0 &&
+        row.durationMs! >= row.firstTokenMs
+    )
+  }
+  assert.equal(rows.find((r) => r.protocol === 'responses')?.firstTokenMs, undefined)
   assert.deepEqual(summarize(rows), {
     requests: 7,
+    reported: 5,
+    priced: 0,
+    estimatedCny: undefined,
+    newInput: 96,
+    cacheRead: 176,
+    cacheWrite: 1,
+    hitRate: 176 / 273,
     input: 280,
     output: 59,
     total: 339,
@@ -390,6 +435,120 @@ test('actual fetch lifecycle on all four adapters, partial reports, cached input
   await change({ logging: true })
   revokeEnhance(enhanceId)
   assert.equal(create('chat', 'openai'), undefined)
+})
+const request: UsageRow = {
+  id: 'one',
+  time: +new Date(2026, 2, 8, 12),
+  kind: 'chat',
+  provider: 'Gateway',
+  model: 'claude-sonnet-4-6',
+  protocol: 'anthropic',
+  tools: [],
+  mcp: 0,
+  images: 0,
+  status: 'done',
+  sessionId: 'one',
+}
+test('cache breakdown, weighted ratios and price estimates exclude missing values', () => {
+  const input = {}
+  assert.equal(messagesMetadata({ usage: { input_tokens: 20 } }, input).input, 20)
+  assert.equal(messagesMetadata({ usage: { cache_read_input_tokens: 70 } }, input).input, 90)
+  assert.equal(
+    messagesMetadata({ usage: { input_tokens: 20, cache_creation_input_tokens: 10 } }, input).input,
+    100
+  )
+  assert.equal(messagesMetadata({ usage: { output_tokens: 5 } }, input).input, 100)
+  const a = { ...request }
+  const metadata = messagesMetadata({
+    usage: { input_tokens: 20, cache_creation_input_tokens: 10, cache_read_input_tokens: 70 },
+  })
+  snapshot(a, metadata)
+  snapshot(a, metadata)
+  snapshot(a, messagesMetadata({ usage: { output_tokens: 5 } }))
+  assert.equal(a.input, 100)
+  assert.equal(breakdown(a).newInput, 20)
+  assert.equal(estimateCny(a), ((20 * 3 + 10 * 3.75 + 70 * 0.3 + 5 * 15) * usdCny) / 1e6)
+  const b = { ...request, model: 'deepseek-flash', protocol: 'openai' }
+  snapshot(
+    b,
+    openAIUsage(null, {
+      prompt_cache_hit_tokens: 10,
+      prompt_cache_miss_tokens: 40,
+      completion_tokens: 5,
+    })
+  )
+  assert.equal(breakdown(b).hitRate, 0.2)
+  assert.equal(breakdown(b).newInput, 40)
+  assert.equal(openAIUsage(null, { prompt_tokens: 90, prompt_cache_miss_tokens: 18 }).cacheRead, 72)
+  const unpriced = { ...request, model: 'local', input: 999, output: 1 }
+  assert.equal(breakdown(unpriced).newInput, undefined)
+  assert.equal(breakdown({ ...unpriced, cacheRead: 1000 }).hitRate, undefined)
+  assert.equal(estimateCny({ ...a, cacheRead: 1000 }), undefined)
+  assert.equal(estimateCny({ ...a, kind: 'image' }), undefined)
+  assert.equal(estimateCny({ ...a, model: 'unpriced-gpt-custom' }), undefined)
+  assert.ok(estimateCny({ ...a, model: 'gpt-5' }))
+  const all = summarize([a, b, unpriced, { ...request, estimatedInput: 99999 }])
+  assert.equal(all.total, 1160)
+  assert.equal(all.newInput, 60)
+  assert.equal(all.hitRate, 80 / 150)
+  assert.equal(all.priced, 2)
+  assert.equal(all.estimatedCny, estimateCny(a)! + estimateCny(b)!)
+  assert.equal(summarize([unpriced]).estimatedCny, undefined)
+  assert.equal(summarize([unpriced]).hitRate, undefined)
+  assert.equal(summarize([{ ...unpriced, cacheRead: 0 }]).hitRate, 0)
+})
+test('calendar uses local days, adjacent 53-week windows, and proportional colors with request fallback', () => {
+  const now = new Date(2026, 2, 8, 11, 50)
+  assert.deepEqual(usageBounds('today', '', '', now), [
+    +new Date(2026, 2, 8),
+    +new Date(2026, 2, 9) - 1,
+  ])
+  assert.deepEqual(usageBounds('custom', '2026-03-08', '2026-03-08T11:50', now), [
+    +new Date(2026, 2, 8),
+    +now + 59999,
+  ])
+  assert.deepEqual(usageBounds('24h', '', '', now), [+now - 86400000, +now])
+  const calendar = calendarDays(now)
+  assert.equal(calendar.length, 371)
+  assert.equal(calendar.at(-1), dayKey(now))
+  assert.equal(new Set([...calendar, ...calendarDays(now, 1)]).size, 742)
+  const day = usageDays([
+    { ...request, total: 80 },
+    { ...request, model: 'gpt-5', total: 20 },
+  ]).get(dayKey(now))!
+  const gradient = dayGradient(day, 100, (id) => (id === 'gpt-5' ? 'blue' : 'red'))
+  assert.match(gradient, /red .*74[.]00%.*blue .*86[.]00%/)
+  assert.doesNotMatch(
+    dayGradient(day, 100, () => 'red'),
+    /gradient/
+  )
+  const missing = usageDays([request, { ...request, model: 'gpt-5' }]).get(dayKey(now))!
+  assert.equal(missing.missing, 2)
+  assert.match(
+    dayGradient(missing, 2, (id) => id),
+    /linear-gradient/
+  )
+})
+test('supplier rollups use model authors, finished status and only measured timing', () => {
+  const rows: UsageRow[] = [
+    { ...request, model: 'openai/gpt-5', output: 60, durationMs: 3000, firstTokenMs: 800 },
+    { ...request, model: 'gpt-4o', output: 80, durationMs: 1000, firstTokenMs: 1000 },
+    { ...request, model: 'gpt-5', status: 'failed' },
+    { ...request, model: 'gpt-5', status: 'pending' },
+    request,
+    { ...request, model: 'custom' },
+  ]
+  const suppliers = modelSuppliers(rows)
+  const groups = groupUsage(rows, suppliers)
+  assert.deepEqual(
+    groups.map((g) => g.name),
+    ['OpenAI', 'Anthropic', 'Gateway']
+  )
+  assert.equal(groups[0].success, 2 / 3)
+  assert.equal(groups[0].speed, 35)
+  assert.equal(groups[0].first, 900)
+  assert.equal(groups[1].speed, undefined)
+  assert.match(reportCSV(rows, suppliers), /"Gateway","OpenAI"/)
 })
 test('legacy snapshots require one attempt, a provider count and no tools', async () => {
   const { requestProfile } = await import('../src/services/harness/capabilities.ts')

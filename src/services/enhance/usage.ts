@@ -2,6 +2,9 @@ import { safeLabel } from '../harness/types.js'
 import { pluginDB } from '../plugins/db.js'
 import { allowed, state, storageError, useEnhance } from './state.js'
 import type { ResponseMetadata } from '../api/responseMetadata.js'
+import type { ChatDelta } from '../api/openai.js'
+import type { MessageStreamEvent } from '../api/types.js'
+import { estimateCny } from './pricing.js'
 
 export type Kind = 'chat' | 'summary' | 'plugin' | 'image' | 'test'
 export type UsageContext = {
@@ -19,6 +22,11 @@ export type UsageRow = UsageContext & {
   input?: number
   output?: number
   total?: number
+  cacheRead?: number
+  cacheWrite?: number
+  durationMs?: number
+  firstTokenMs?: number
+  httpStatus?: number
   images: number
   tools: string[]
   mcp: number
@@ -26,7 +34,7 @@ export type UsageRow = UsageContext & {
 }
 export function snapshot(row: UsageRow, m: ResponseMetadata) {
   // Provider frames are cumulative snapshots, and can report individual sides separately.
-  for (const k of ['input', 'output', 'total'] as const) {
+  for (const k of ['input', 'output', 'total', 'cacheRead', 'cacheWrite'] as const) {
     const n = m[k]
     if (n !== undefined && Number.isSafeInteger(n) && n >= 0) {
       row[k] = n
@@ -35,6 +43,23 @@ export function snapshot(row: UsageRow, m: ResponseMetadata) {
 }
 export const totalTokens = (r: UsageRow) =>
   r.total ?? (r.input !== undefined && r.output !== undefined ? r.input + r.output : undefined)
+export const reportedTokens = (r: UsageRow) => totalTokens(r) ?? r.input ?? r.output
+
+// Old snapshots only have inclusive input. Never label it as uncached input.
+export function breakdown(r: UsageRow) {
+  const cached = (r.cacheRead ?? 0) + (r.cacheWrite ?? 0)
+  const valid = r.input === undefined || cached <= r.input
+  const cacheRead = valid ? r.cacheRead : undefined
+  const cacheWrite = valid ? r.cacheWrite : undefined
+  const newInput =
+    r.input !== undefined && (cacheRead !== undefined || cacheWrite !== undefined || r.input === 0)
+      ? r.input - cached
+      : undefined
+  const hitRate = cacheRead !== undefined && r.input ? cacheRead / r.input : undefined
+  const tokensPerSecond =
+    r.output && r.durationMs && r.kind !== 'image' ? (r.output * 1000) / r.durationMs : undefined
+  return { newInput, cacheRead, cacheWrite, hitRate, tokensPerSecond, estimatedCny: estimateCny(r) }
+}
 export function summarize(rows: UsageRow[]) {
   let input = 0,
     output = 0,
@@ -44,11 +69,39 @@ export function summarize(rows: UsageRow[]) {
     mcp = 0,
     images = 0,
     estimate = 0
+  let newInput: number | undefined, cacheRead: number | undefined, cacheWrite: number | undefined
+  let hitInput = 0,
+    hits = 0,
+    estimatedCny = 0,
+    priced = 0,
+    reported = 0
   const sessions = new Set<string>()
   for (const row of rows) {
     input += row.input ?? 0
     output += row.output ?? 0
-    total += totalTokens(row) ?? (row.input ?? 0) + (row.output ?? 0)
+    const tokens = reportedTokens(row)
+    if (tokens !== undefined) {
+      reported++
+      total += tokens
+    }
+    const parts = breakdown(row)
+    if (parts.newInput !== undefined) {
+      newInput = (newInput ?? 0) + parts.newInput
+    }
+    if (parts.cacheWrite !== undefined) {
+      cacheWrite = (cacheWrite ?? 0) + parts.cacheWrite
+    }
+    if (parts.cacheRead !== undefined) {
+      cacheRead = (cacheRead ?? 0) + parts.cacheRead
+      if (row.input) {
+        hits += parts.cacheRead
+        hitInput += row.input
+      }
+    }
+    if (parts.estimatedCny !== undefined) {
+      priced++
+      estimatedCny += parts.estimatedCny
+    }
     if (row.input === undefined || row.output === undefined) {
       unknown++
     }
@@ -63,6 +116,13 @@ export function summarize(rows: UsageRow[]) {
   return {
     requests: rows.length,
     input,
+    newInput,
+    cacheRead,
+    cacheWrite,
+    hitRate: hitInput ? hits / hitInput : undefined,
+    estimatedCny: priced ? estimatedCny : undefined,
+    priced,
+    reported,
     output,
     total,
     tools,
@@ -93,6 +153,7 @@ export function usageMeter(info: UsageContext, model: string, protocol: string, 
     mcp: 0,
   }
   let sent = false
+  let started = 0
   const save = async () => {
     if (!sent || !allowed(access) || !state().logging) {
       return
@@ -120,7 +181,14 @@ export function usageMeter(info: UsageContext, model: string, protocol: string, 
     start() {
       sent = true
       row.time = Date.now()
+      started = performance.now()
       void save()
+    },
+    httpStatus(status: number) {
+      row.httpStatus = status
+    },
+    firstToken() {
+      row.firstTokenMs ??= performance.now() - started
     },
     metadata(m: ResponseMetadata) {
       snapshot(row, m)
@@ -136,19 +204,51 @@ export function usageMeter(info: UsageContext, model: string, protocol: string, 
       }
     },
     finish(status: UsageRow['status']) {
+      row.durationMs = performance.now() - started
       row.status = status
       void save()
     },
   }
 }
 export type Meter = ReturnType<typeof usageMeter>
-export async function* metered<T>(events: AsyncGenerator<T>, meter: Meter, signal?: AbortSignal) {
+function hasContent(event: ChatDelta | MessageStreamEvent) {
+  if (!('type' in event)) {
+    return !!(event.text?.trim() || event.reasoning?.trim())
+  }
+  if (event.type === 'content_block_delta') {
+    const d = event.delta
+    return (
+      (d.type === 'text_delta' && d.text.trim()) ||
+      (d.type === 'thinking_delta' && d.thinking.trim())
+    )
+  }
+  if (event.type === 'content_block_start') {
+    const b = event.content_block
+    return (b.type === 'text' && b.text.trim()) || (b.type === 'thinking' && b.thinking.trim())
+  }
+  return false
+}
+export async function* metered<T extends ChatDelta | MessageStreamEvent>(
+  events: AsyncGenerator<T>,
+  meter: Meter,
+  signal?: AbortSignal
+) {
+  if (!meter) {
+    return yield* events
+  }
   let done = false
+  let waiting = true
   try {
-    yield* events
+    for await (const event of events) {
+      if (waiting && hasContent(event)) {
+        meter.firstToken()
+        waiting = false
+      }
+      yield event
+    }
     done = true
   } finally {
-    meter?.finish(signal?.aborted ? 'stopped' : done ? 'done' : 'failed')
+    meter.finish(signal?.aborted ? 'stopped' : done ? 'done' : 'failed')
   }
 }
 export function dayKey(date: Date) {
@@ -158,19 +258,29 @@ export function dayKey(date: Date) {
     String(date.getDate()).padStart(2, '0'),
   ].join('-')
 }
-export function reportCSV(rows: UsageRow[]) {
+export function reportCSV(rows: UsageRow[], supplier?: (row: UsageRow) => string) {
   const keys = [
     'time',
     'kind',
     'historical',
     'provider',
+    'supplier',
     'model',
     'protocol',
     'sessionId',
     'status',
+    'httpStatus',
     'input',
+    'newInput',
+    'cacheWrite',
+    'cacheRead',
+    'hitRate',
     'output',
     'total',
+    'estimatedCny',
+    'durationMs',
+    'firstTokenMs',
+    'tokensPerSecond',
     'estimatedInput',
     'tools',
     'mcp',
@@ -184,14 +294,15 @@ export function reportCSV(rows: UsageRow[]) {
     '"'
   return [
     keys.join(','),
-    ...rows.map((r) =>
-      keys
-        .map((k) =>
-          quote(
-            k === 'time' ? new Date(r.time).toISOString() : k === 'total' ? totalTokens(r) : r[k]
-          )
-        )
-        .join(',')
-    ),
+    ...rows.map((r) => {
+      const data = {
+        ...r,
+        ...breakdown(r),
+        supplier: supplier?.(r),
+        time: new Date(r.time).toISOString(),
+        total: totalTokens(r),
+      }
+      return keys.map((k) => quote(data[k])).join(',')
+    }),
   ].join('\r\n')
 }

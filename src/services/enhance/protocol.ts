@@ -1,4 +1,5 @@
 import { readServerSentEvents } from '../api/sse.js'
+import { enhanceVersion } from './release.js'
 import { publicUrl, decode, limitedBytes, digest } from '../plugins/network.js'
 import { check, record, bounded, PluginError, jsonSize, validateSchema } from '../plugins/schema.js'
 import { translateCurrentMessage as t } from '../../i18n/messages.js'
@@ -301,7 +302,7 @@ export class McpClient {
         {
           protocolVersion: versions[0],
           capabilities: {},
-          clientInfo: { name: 'Haohanyh Harness', version: '1.0.0' },
+          clientInfo: { name: 'Haohanyh Harness', version: enhanceVersion },
         },
         signal
       )

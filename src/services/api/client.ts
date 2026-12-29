@@ -2,7 +2,7 @@ import { metered, type Meter } from '../enhance/usage.js'
 import { translate, type TranslationMessage } from '../../i18n/index.js'
 import { normalizeBaseUrl, useSettings, type BillingIssue } from '../settings.js'
 import { chatProtocolFor } from '../models/detection.js'
-import { messagesMetadata, type ReportMetadata } from './responseMetadata.js'
+import { messagesMetadata, type MessageInput, type ReportMetadata } from './responseMetadata.js'
 import { resizeUploadImage } from '../../utils/resizeUploadImage.js'
 import { readMessageEvent } from './parseEvent.js'
 import { readServerSentEvents } from './sse.js'
@@ -298,6 +298,7 @@ async function* messageEvents(
     error.message = error.message.replaceAll(apiKey, '***')
     throw error
   }
+  const input: MessageInput = {}
   for await (const { event: eventName, data } of readServerSentEvents(response.body, signal)) {
     let payload: unknown
     try {
@@ -320,7 +321,7 @@ async function* messageEvents(
       payload && typeof payload === 'object' && 'usage' in payload &&
       (!('type' in payload) || payload.type === 'message_delta')
     ) {
-      onMetadata?.(messagesMetadata(payload))
+      onMetadata?.(messagesMetadata(payload, input))
     }
     const event = readMessageEvent(
       payload && typeof payload === 'object' && !('type' in payload)
@@ -332,7 +333,7 @@ async function* messageEvents(
     }
     if (event.type === 'message_start') {
       // Some compatible providers omit the cache counters required by the legacy usage parser.
-      onMetadata?.(messagesMetadata((payload as { message: unknown }).message))
+      onMetadata?.(messagesMetadata((payload as { message: unknown }).message, input))
     }
     yield event
     if (event.type === 'message_stop') {

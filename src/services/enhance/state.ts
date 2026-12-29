@@ -11,7 +11,16 @@ export type Skill = {
   source: string
   enabled: boolean
 }
-export type Range = 'today' | 'yesterday' | 'week' | 'month' | 'current' | 'custom'
+export type Range =
+  | 'today'
+  | 'yesterday'
+  | '24h'
+  | 'week'
+  | 'fortnight'
+  | 'month'
+  | 'current'
+  | 'custom'
+  | 'all'
 export type Preferences = {
   search: string
   model: string
@@ -27,6 +36,7 @@ type Config = {
   selected: Record<string, string[]>
   logging: boolean
   range: Range
+  columns?: string[]
   from: string
   to: string
   filter: Preferences
@@ -37,7 +47,8 @@ const defaults = (): Config => ({
   skills: [],
   selected: {},
   logging: true,
-  range: 'week',
+  range: 'all',
+  columns: undefined,
   from: '',
   to: '',
   filter: {
@@ -112,8 +123,8 @@ export function change(patch: Partial<Config>, body?: { id: string; text?: strin
   }
   const before = state()
   useEnhance.setState(patch)
-  const { servers, skills, selected, logging, range, from, to, filter } = state()
-  const config: Config = { servers, skills, selected, logging, range, from, to, filter }
+  const { servers, skills, selected, logging, range, from, to, filter, columns } = state()
+  const config: Config = { servers, skills, selected, logging, range, from, to, filter, columns }
   return transaction(async (tx) => {
     check(allowed(access), 'pluginStale')
     const store = tx.objectStore('enhance')

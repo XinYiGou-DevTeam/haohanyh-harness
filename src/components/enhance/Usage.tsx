@@ -1,128 +1,122 @@
 import { backfillUsage } from '../../services/enhance/history.js'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useMemo, useState, useRef } from 'react'
 import { useChatStore } from '../../services/chat/store.js'
 import { pluginDB } from '../../services/plugins/db.js'
 import { change, useEnhance, type Range } from '../../services/enhance/state.js'
 import {
+  breakdown,
   dayKey,
   reportCSV,
   summarize,
-  totalTokens,
   type UsageRow,
   type Kind,
 } from '../../services/enhance/usage.js'
+import { modelSuppliers, usageBounds } from '../../services/enhance/usageStats.js'
+import { usdCny } from '../../services/enhance/pricing.js'
 import { Button } from '../base/Button.js'
-import { dates, download, Empty, Select, usePage, useText } from './common.js'
+import { download, Empty, Select, useText } from './common.js'
+import { UsageHeatmap } from './UsageHeatmap.js'
+import { UsageTable } from './UsageTable.js'
+import { money, number, percent, tokens } from './usageFormat.js'
 import css from './Enhance.module.css'
+import s from './Usage.module.css'
 
-function bounds(range: Range, from: string, to: string) {
-  const now = new Date(),
-    today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const start = new Date(today),
-    end = new Date(today)
-  if (range === 'custom') {
-    return [
-      from ? new Date(from + 'T00:00:00').getTime() : 0,
-      to ? new Date(to + 'T23:59:59.999').getTime() : Number.MAX_SAFE_INTEGER,
-    ]
-  }
-  if (range === 'current') {
-    start.setDate(1)
-  } else {
-    start.setDate(start.getDate() - { today: 0, yesterday: 1, week: 6, month: 29 }[range])
-  }
-  if (range !== 'yesterday') {
-    end.setDate(end.getDate() + 1)
-  }
-  return [+start, +end - 1]
-}
-function rank(entries: [string, number][]) {
-  const values = new Map<string, number>()
-  for (const [key, n] of entries) {
-    values.set(key, (values.get(key) ?? 0) + n)
-  }
-  return [...values].sort((a, b) => b[1] - a[1])
-}
-function Bars({ title, items }: { title: string; items: [string, number][] }) {
-  const l = useText(),
-    { page, pager } = usePage(items, '', 6)
-  const max = Math.max(1, items[0]?.[1] ?? 0)
-  return (
-    <section className={css.chart}>
-      <h3>{title}</h3>
-      {page.length ? (
-        page.map(([key, value]) => (
-          <div className={css.track} key={key}>
-            <div>
-              <span title={key}>{key}</span>
-              <strong>{value.toLocaleString()}</strong>
-            </div>
-            <div>
-              <i style={{ width: (value / max) * 100 + '%' }} />
-            </div>
-          </div>
-        ))
-      ) : (
-        <small>{l('暂无记录', 'No data')}</small>
-      )}
-      {pager}
-    </section>
-  )
-}
-function Trend({ rows, start, end }: { rows: UsageRow[]; start: number; end: number }) {
-  const l = useText(),
-    days = new Map<string, number>(),
-    partial = new Set<string>()
-  const first = rows[rows.length - 1].time,
-    last = rows[0].time
-  const d = new Date(start || first),
-    stop = end === Number.MAX_SAFE_INTEGER ? last : end
-  if (stop - d.getTime() < 366 * 86400000) {
-    while (+d <= stop) {
-      days.set(dayKey(d), 0)
-      d.setDate(d.getDate() + 1)
-    }
-  }
-  for (const r of rows) {
-    const k = dayKey(new Date(r.time))
-    if (r.input === undefined || r.output === undefined) {
-      partial.add(k)
-    }
-    days.set(k, (days.get(k) ?? 0) + (totalTokens(r) ?? (r.input ?? 0) + (r.output ?? 0)))
-  }
-  const data = [...days].sort(),
-    max = Math.max(...days.values(), 1)
-  return (
-    <section className={css.chart}>
-      <h3>{l('每日 Token 趋势', 'Daily tokens')}</h3>
-      <div className={css.trend}>
-        {data.map(([day, n]) => (
-          <div
-            key={day}
-            title={
-              day +
-              ' · ' +
-              n +
-              ' Token' +
-              (partial.has(day) ? l(' · 数据不完整', ' · Partial data') : '')
-            }
-          >
-            <small>
-              {n ? n.toLocaleString() : ''}
-              {partial.has(day) ? '*' : ''}
-            </small>
-            <i style={{ height: (n / max) * 85 }} />
-            <small>{day.slice(5)}</small>
-          </div>
-        ))}
-      </div>
-      {!!partial.size && (
-        <small>{l('* 当日有未知或不完整的上报', '* Includes incomplete or missing reports')}</small>
-      )}
-    </section>
-  )
-}
 const distinct = (list: string[]) => [...new Set(list.filter(Boolean))].sort()
+const empty: UsageRow[] = []
+function Metric({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <section title={hint}>
+      <small>{label}</small>
+      <strong>{value}</strong>
+    </section>
+  )
+}
+function Overview({
+  sums,
+  outputKnown,
+}: {
+  sums: ReturnType<typeof summarize>
+  outputKnown: boolean
+}) {
+  const l = useText()
+  const [open, setOpen] = useState(false)
+  const toggle = l(
+    open ? '收起 Token 明细' : '展开 Token 明细',
+    open ? 'Hide token breakdown' : 'Show token breakdown'
+  )
+  return (
+    <>
+      <div className={s.metrics}>
+        <Metric
+          label={l('总成本（估算）', 'Estimated cost')}
+          value={money(sums.requests ? sums.estimatedCny : 0)}
+          hint={sums.priced + '/' + sums.requests + l(' 条请求可估价', ' requests priced')}
+        />
+        <Metric label={l('总请求数', 'Total requests')} value={number(sums.requests)} />
+        <Metric
+          label={l('真实消耗 Tokens', 'Actual tokens')}
+          value={tokens(sums.reported || !sums.requests ? sums.total : undefined)}
+          hint={sums.reported ? number(sums.total) : undefined}
+        />
+        <Metric
+          label={l('缓存命中率', 'Cache hit rate')}
+          value={percent(sums.hitRate)}
+          hint={l('有上报的缓存命中量 ÷ 对应总输入', 'Cache hits / input with cache reporting')}
+        />
+      </div>
+      {open && (
+        <div className={s.metrics + ' ' + s.breakdown}>
+          <Metric
+            label={l('新增输入', 'New input')}
+            value={tokens(sums.newInput)}
+            hint={number(sums.newInput)}
+          />
+          <Metric
+            label={l('输出', 'Output')}
+            value={tokens(outputKnown ? sums.output : undefined)}
+            hint={outputKnown ? number(sums.output) : undefined}
+          />
+          <Metric
+            label={l('缓存写入', 'Cache writes')}
+            value={tokens(sums.cacheWrite)}
+            hint={number(sums.cacheWrite)}
+          />
+          <Metric
+            label={l('缓存命中', 'Cache hits')}
+            value={tokens(sums.cacheRead)}
+            hint={number(sums.cacheRead)}
+          />
+        </div>
+      )}
+      <div className={s.divider}>
+        <button
+          aria-label={toggle}
+          title={toggle}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden
+          >
+            <path d="m3 5 4 4 4-4" />
+          </svg>
+        </button>
+      </div>
+      <div className={s.secondary}>
+        <Metric label={l('工具调用', 'Tool calls')} value={number(sums.tools)} />
+        <Metric label={l('MCP 调用', 'MCP calls')} value={number(sums.mcp)} />
+        <Metric label={l('生成图片', 'Images')} value={number(sums.images)} />
+        <Metric label={l('活跃会话', 'Active chats')} value={number(sums.sessions)} />
+      </div>
+    </>
+  )
+}
+
 export function Usage() {
   const l = useText(),
     revision = useEnhance((s) => s.revision),
@@ -131,12 +125,13 @@ export function Usage() {
     from = useEnhance((s) => s.from),
     to = useEnhance((s) => s.to)
   const sessions = useChatStore((s) => s.sessions)
-  const titles = new Map(sessions.map((s) => [s.id, s.title]))
+  const titles = useMemo(() => new Map(sessions.map((s) => [s.id, s.title])), [sessions])
   const title = (id: string) => titles.get(id) || id.slice(0, 8)
   const [provider, setProvider] = useState(''),
     [model, setModel] = useState(''),
     [session, setSession] = useState(''),
-    [kind, setKind] = useState('')
+    [kind, setKind] = useState(''),
+    [day, setDay] = useState('')
   const importing = useRef<AbortController>()
   const [progress, setProgress] = useState('')
   const [scanning, setScanning] = useState(false)
@@ -164,20 +159,35 @@ export function Usage() {
       setScanning(false)
     }
   }
-  const [data, setData] = useState<UsageRow[]>(),
+  const [data, setData] = useState<{ start: number; end: number; rows: UsageRow[] }>(),
     [error, setError] = useState(false)
-  const [start, end] = bounds(range, from, to)
+
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const update = () => setNow(new Date())
+    const timer = setInterval(update, 60000)
+    window.addEventListener('focus', update)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', update)
+    }
+  }, [])
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const [start, end] = usageBounds(range, from, to, now)
   const invalid = !(start <= end)
+  // Query only the selected time span. For a rolling window, keep the upper bound
+  // open so a new request can appear immediately without a second database read.
+  const limit = range === '24h' ? Number.MAX_SAFE_INTEGER : end
   useEffect(() => {
     if (invalid) {
       return
     }
     let current = true
     void pluginDB()
-      .then((db) => db.getAllFromIndex('requests', 'time', IDBKeyRange.bound(start, end)))
+      .then((db) => db.getAllFromIndex('requests', 'time', IDBKeyRange.bound(start, limit)))
       .then((rows) => {
         if (current) {
-          setData(rows.reverse())
+          setData({ start, end: limit, rows: rows.reverse() })
           setError(false)
         }
       })
@@ -189,11 +199,14 @@ export function Usage() {
     return () => {
       current = false
     }
-  }, [range, start, end, revision, invalid])
+  }, [revision, start, limit, invalid, zone])
   const ranges: [Range, string][] = [
+    ['all', l('全部时间', 'All time')],
     ['today', l('今日', 'Today')],
     ['yesterday', l('昨日', 'Yesterday')],
+    ['24h', l('近 24 小时', 'Last 24 hours')],
     ['week', l('近 7 天', 'Last 7 days')],
+    ['fortnight', l('近 14 天', 'Last 14 days')],
     ['month', l('近 30 天', 'Last 30 days')],
     ['current', l('本月', 'This month')],
     ['custom', l('自定义', 'Custom')],
@@ -205,49 +218,41 @@ export function Usage() {
     image: l('生图', 'Image'),
     test: l('模型测试', 'Model test'),
   }
-  const statuses = {
-    pending: l('未结束', 'Pending'),
-    stopped: l('已停止', 'Stopped'),
-    done: l('完成', 'Done'),
-    failed: l('失败', 'Failed'),
-  }
-  const all = data ?? []
-  const rows = all.filter(
-    (r) =>
-      (!provider || (r.provider ?? '?') === provider) &&
-      (!model || r.model === model) &&
-      (!session || r.sessionId === session) &&
-      (!kind || r.kind === kind)
+  const loaded = data?.start === start && data.end === limit
+  const all = loaded ? data.rows : empty
+  const supplier = useMemo(() => modelSuppliers(all), [all])
+  const filtered = useMemo(
+    () =>
+      all.filter(
+        (r) =>
+          (!provider || supplier(r) === provider) &&
+          (!model || r.model === model) &&
+          (!session || r.sessionId === session) &&
+          (!kind || r.kind === kind)
+      ),
+    [all, provider, model, session, kind, supplier]
   )
-  const { page, pager } = usePage(
-    rows,
-    JSON.stringify([start, end, provider, model, session, kind])
+  const rows = useMemo(
+    () => (day ? filtered.filter((r) => dayKey(new Date(r.time)) === day) : filtered),
+    [filtered, day]
   )
-  const sums = summarize(rows)
-  const metrics: [string, number | undefined][] = [
-    [l('请求次数', 'Requests'), sums.requests],
-    [
-      l('输入 Token', 'Input tokens'),
-      rows.some((r) => r.input !== undefined) ? sums.input : undefined,
-    ],
-    [
-      l('输出 Token', 'Output tokens'),
-      rows.some((r) => r.output !== undefined) ? sums.output : undefined,
-    ],
-    [
-      l('总 Token', 'Total tokens'),
-      rows.some((r) => r.input !== undefined || r.output !== undefined || r.total !== undefined)
-        ? sums.total
-        : undefined,
-    ],
-    [l('工具调用', 'Tool calls'), sums.tools],
-    [l('MCP 调用', 'MCP calls'), sums.mcp],
-    [l('生成图片', 'Images'), sums.images],
-    [l('活跃会话', 'Active chats'), sums.sessions],
-  ]
+  const sums = useMemo(() => summarize(rows), [rows])
+  const tools = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const row of rows) {
+      for (const tool of row.tools) {
+        counts.set(tool, (counts.get(tool) ?? 0) + 1)
+      }
+    }
+    return [...counts].sort((a, b) => b[1] - a[1])
+  }, [rows])
+  const filterKey = JSON.stringify([range, from, to, provider, model, session, kind, day])
   const disabled = !rows.length || invalid || error
+  const anchor = dayKey(new Date(Math.min(+now, end)))
+  const localInput = (v: string, last = false) =>
+    v && !v.includes('T') ? v + (last ? 'T23:59' : 'T00:00') : v
   return (
-    <>
+    <div className={s.usage}>
       <div className={css.bar}>
         <h2>{l('用量统计', 'Usage')}</h2>
         <label>
@@ -263,7 +268,10 @@ export function Usage() {
           variant="outlined"
           disabled={disabled}
           onClick={() =>
-            download('usage.csv', new Blob(['\uFEFF', reportCSV(rows)], { type: 'text/csv' }))
+            download(
+              'usage.csv',
+              new Blob(['\uFEFF', reportCSV(rows, supplier)], { type: 'text/csv' })
+            )
           }
         >
           {l('导出 CSV', 'Export CSV')}
@@ -275,53 +283,44 @@ export function Usage() {
           onClick={() =>
             download(
               'usage.json',
-              new Blob([JSON.stringify({ summary: sums, requests: rows }, null, 2)], {
-                type: 'application/json',
-              })
+              new Blob(
+                [
+                  JSON.stringify(
+                    {
+                      summary: sums,
+                      requests: rows.map((r) => ({ ...r, ...breakdown(r), supplier: supplier(r) })),
+                    },
+                    null,
+                    2
+                  ),
+                ],
+                {
+                  type: 'application/json',
+                }
+              )
             )
           }
         >
           {l('导出 JSON', 'Export JSON')}
         </Button>
       </div>
-      <p>
-        {l(
-          '仅在本机记录新请求，自动保存默认时间范围。',
-          'Usage stays in this browser. Your date range is saved.'
-        )}
-      </p>
-      <details>
-        <summary>{l('补录历史用量', 'Import historical usage')}</summary>
-        <p>
-          {l(
-            '仅补录首次启用前已完成、只有一次请求、无工具调用且有用量上报的回答。按回答创建时间归档，提供商未知，重复补录会跳过已有记录。',
-            'Only completed single-attempt replies with reported usage and no tools before first activation qualify. Uses reply creation time. Provider unknown. Duplicates are skipped.'
-          )}
-        </p>
-        <Button size="s" variant="outlined" disabled={!logging} onClick={scan}>
-          {scanning ? l('停止', 'Stop') : l('扫描本机会话', 'Scan local chats')}
-        </Button>{' '}
-        <small role="status">{progress}</small>
-      </details>
-      <div className={css.filters}>
+
+      <div className={s.filters}>
         <Select
           label={l('默认时间范围', 'Default date range')}
           all={false}
           value={range}
           values={ranges}
           set={(v) => {
-            setData(undefined)
-            setModel('')
-            setSession('')
-            setProvider('')
+            setDay('')
             void change({ range: v as Range })
           }}
         />
         <Select
-          label={l('全部提供商', 'All providers')}
-          values={distinct(all.map((r) => r.provider ?? '?').concat(provider)).map((p) => [
+          label={l('全部供应商', 'All providers')}
+          values={distinct(all.map(supplier).concat(provider)).map((p) => [
             p,
-            p === '?' ? l('未知提供商', 'Unknown provider') : p,
+            p === '?' ? l('未知供应商', 'Unknown provider') : p,
           ])}
           value={provider}
           set={setProvider}
@@ -348,16 +347,33 @@ export function Usage() {
           values={Object.entries(kinds)}
         />
       </div>
+
       {range === 'custom' && (
         <div className={css.filters}>
-          {dates(
-            from,
-            to,
-            (v) => void change({ from: v }),
-            (v) => void change({ to: v }),
-            l('起始日期', 'Start date'),
-            l('截止日期', 'End date')
-          )}
+          <label>
+            {l('起始时间', 'From')}
+            <input
+              type="datetime-local"
+              value={localInput(from)}
+              max={localInput(to, true)}
+              onChange={(e) => {
+                setDay('')
+                void change({ from: e.target.value })
+              }}
+            />
+          </label>
+          <label>
+            {l('截止时间', 'To')}
+            <input
+              type="datetime-local"
+              value={localInput(to, true)}
+              min={localInput(from)}
+              onChange={(e) => {
+                setDay('')
+                void change({ to: e.target.value })
+              }}
+            />
+          </label>
         </div>
       )}
       {invalid || error ? (
@@ -366,95 +382,108 @@ export function Usage() {
             ? l('日期范围无效', 'Invalid date range')
             : l('读取统计失败', 'Could not load usage')}
         </p>
-      ) : !data ? (
+      ) : !loaded ? (
         <Empty>{l('加载中…', 'Loading…')}</Empty>
       ) : (
         <>
-          <div className={css.metrics}>
-            {metrics.map(([label, n]) => (
-              <section key={label}>
-                <small>{label}</small>
-                <strong>{n?.toLocaleString() ?? '—'}</strong>
-              </section>
-            ))}
+          {day && (
+            <button className={s.clear} onClick={() => setDay('')}>
+              {day} · {l('清除日期筛选', 'Clear day filter')} ×
+            </button>
+          )}
+          <div className={s.panel}>
+            <Overview sums={sums} outputKnown={rows.some((r) => r.output !== undefined)} />
+            <UsageHeatmap
+              key={range + from + to + anchor}
+              rows={filtered}
+              anchor={anchor}
+              selected={day}
+              select={setDay}
+            />
           </div>
-          {!rows.length ? (
-            <Empty>{l('所选范围内没有请求', 'No requests in this range')}</Empty>
-          ) : (
-            <>
-              {!!sums.unknown && (
-                <p>
-                  {sums.unknown}
-                  {l(
-                    ' 条请求的用量未知或不完整，仅汇总已上报的部分。',
-                    ' requests with partial or unknown usage. Totals include reported values only.'
-                  )}
-                </p>
-              )}
-              {rows.some((r) => r.estimatedInput !== undefined) && (
+          <div className={s.meta}>
+            <span>{zone}</span>
+            {sums.priced < sums.requests && (
+              <span>
+                {l('可估价', 'Priced')} {number(sums.priced)} / {number(sums.requests)}
+              </span>
+            )}
+            {!!sums.unknown && (
+              <span>
+                {number(sums.unknown)} {l('条用量上报不完整', 'incomplete reports')}
+              </span>
+            )}
+            <details>
+              <summary>{l('统计说明', 'How usage is calculated')}</summary>
+              <p>
+                {l(
+                  '仅汇总供应商上报的 Token。新增输入扣除缓存命中与写入，命中率仅对有命中上报的请求按总输入加权。缺少明细显示「—」。',
+                  'Only reported tokens count. New input excludes cache reads and writes. Hit rate is weighted by input with cache reporting. Missing details show —.'
+                )}
+              </p>
+              <p>
+                {l(
+                  '成本使用 models.dev 本地参考单价，按 1 美元 ≈ ¥',
+                  'Local models.dev reference rates are converted at USD 1 ≈ ¥'
+                )}
+                {usdCny}
+                {l(
+                  ' 折算。未区分缓存的输入按普通输入估算。缺少价格或输入、输出的请求及图片费用不计入。',
+                  '. Unspecified cache usage uses the input rate. Unpriced, incomplete and image requests are excluded.'
+                )}
+              </p>
+              <p>
+                {l(
+                  '速度按输出量除以请求总秒数，首字从发送计至首个非空正文或思考片段。仅在本机记录，日期和显示列设置自动保存。',
+                  'Speed is output per elapsed second. First token measures time to the first text or reasoning. Usage, date range and columns stay in this browser.'
+                )}
+              </p>
+              {!!sums.estimate && (
                 <p>
                   {l(
                     '上下文输入估算（不计入上报用量）',
                     'Estimated input (excluded from reported usage)'
                   )}{' '}
-                  · {sums.estimate.toLocaleString()} Token
+                  · {number(sums.estimate)} Tokens
                 </p>
               )}
-              <Trend rows={rows} start={start} end={end} />
-              <div className={css.charts}>
-                <Bars
-                  title={l('输入与输出 · Token', 'Input and output · tokens')}
-                  items={rank(
-                    metrics
-                      .slice(1, 3)
-                      .flatMap(([k, v]) => (v === undefined ? [] : [[k, v] as [string, number]]))
-                  )}
-                />
-                <Bars
-                  title={l('模型排行 · Token', 'Models · tokens')}
-                  items={rank(
-                    rows.flatMap((r) =>
-                      totalTokens(r) === undefined
-                        ? []
-                        : [[r.model, totalTokens(r) ?? 0] as [string, number]]
-                    )
-                  )}
-                />
-                <Bars
-                  title={l('提供商分布 · 请求次数', 'Providers · requests')}
-                  items={rank(
-                    rows.map((r) => [r.provider ?? l('未知提供商', 'Unknown provider'), 1])
-                  )}
-                />
-                <Bars
-                  title={l('工具调用次数', 'Tool calls')}
-                  items={rank(rows.flatMap((r) => r.tools.map((n) => [n, 1] as [string, number])))}
-                />
-              </div>
-              <h3>{l('请求明细', 'Request details')}</h3>
-              {page.map((r) => (
-                <article className={css.detail} key={r.id}>
-                  <div>
-                    <strong>{r.model}</strong> · {r.provider ?? l('未知提供商', 'Unknown provider')}{' '}
-                    · {kinds[r.kind]} · {statuses[r.status]}{' '}
-                    {r.historical && l(' · 历史补录', ' · Historical')}
-                  </div>
-                  <small>
-                    {new Date(r.time).toLocaleString()} · {r.protocol}{' '}
-                    {r.sessionId && ' · ' + title(r.sessionId)}
-                  </small>
-                  <div>
-                    {l('输入', 'In')} {r.input ?? '—'} · {l('输出', 'Out')} {r.output ?? '—'} ·{' '}
-                    {l('合计', 'Total')} {totalTokens(r) ?? '—'} Token · {l('工具', 'Tools')}{' '}
-                    {r.tools.length} · MCP {r.mcp} · {l('图片', 'Images')} {r.images}
-                  </div>
-                </article>
+            </details>
+          </div>
+          <UsageTable
+            rows={rows}
+            supplier={supplier}
+            title={title}
+            kinds={kinds}
+            filterKey={filterKey}
+            zone={zone}
+          />
+          {!!tools.length && (
+            <details>
+              <summary>
+                {l('工具调用次数', 'Tool calls')} · {number(sums.tools)}
+              </summary>
+              {tools.map(([name, n]) => (
+                <p key={name}>
+                  {name} · {number(n)}
+                </p>
               ))}
-              {pager}
-            </>
+            </details>
           )}
         </>
       )}
-    </>
+      <details>
+        <summary>{l('补录历史用量', 'Import historical usage')}</summary>
+        <p>
+          {l(
+            '仅补录首次启用前已完成、只有一次请求、无工具调用且有用量上报的回答。按回答创建时间归档，连接未知，重复补录会跳过已有记录。',
+            'Only completed single-attempt replies with reported usage and no tools before first activation qualify. Uses reply creation time. Connection unknown. Duplicates are skipped.'
+          )}
+        </p>
+        <Button size="s" variant="outlined" disabled={!logging} onClick={scan}>
+          {scanning ? l('停止', 'Stop') : l('扫描本机会话', 'Scan local chats')}
+        </Button>{' '}
+        <small role="status">{progress}</small>
+      </details>
+    </div>
   )
 }

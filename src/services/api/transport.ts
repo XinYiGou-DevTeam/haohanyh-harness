@@ -24,7 +24,9 @@ export async function fetchProvider(
   if (!managed && !customProxy && !deploymentRoute) {
     init.signal?.throwIfAborted()
     meter?.start()
-    return fetch(base + path, { ...init, redirect: 'error' })
+    const response = await fetch(base + path, { ...init, redirect: 'error' })
+    meter?.httpStatus(response.status)
+    return response
   }
   const headers = new Headers(init.headers)
   headers.set('X-Haohanyh', '1')
@@ -34,13 +36,15 @@ export async function fetchProvider(
   try {
     init.signal?.throwIfAborted()
     meter?.start()
-    return await fetch((managed ? base : '/_hm/custom') + path, {
+    const response = await fetch((managed ? base : '/_hm/custom') + path, {
       ...init,
       headers,
       credentials: 'omit',
       mode: 'same-origin',
       redirect: 'error',
     })
+    meter?.httpStatus(response.status)
+    return response
   } catch (error) {
     if (init.signal?.aborted) {
       throw error

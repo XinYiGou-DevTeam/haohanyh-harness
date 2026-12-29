@@ -6,7 +6,7 @@ import { ResponseContent } from './responseContent.js'
 import { checkedThinking, requestSummary } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
 import { fetchProvider } from './transport.js'
-import { responseMetadata } from './responseMetadata.js'
+import { openAIUsage, responseMetadata } from './responseMetadata.js'
 
 function parts(content: unknown, gemini: boolean) {
   const items = Array.isArray(content) ? content : [{ type: 'text', text: content }]
@@ -157,7 +157,7 @@ export async function* alternateStream(
       const output = typeof usage?.candidatesTokenCount === 'number'
         ? usage.candidatesTokenCount + (usage.thoughtsTokenCount ?? 0)
         : undefined
-      r.onMetadata?.(responseMetadata(e.modelVersion, usage?.promptTokenCount, output, usage?.totalTokenCount))
+      r.onMetadata?.(responseMetadata(e.modelVersion, usage?.promptTokenCount, output, usage?.totalTokenCount, usage?.cachedContentTokenCount))
       const c = e.candidates?.[0]
       if (c?.groundingMetadata?.webSearchQueries?.length) {
         yield { activity: { type: 'provider_activity', name: 'web_search', id: 'gemini-grounding', status: 'done' } }
@@ -193,7 +193,7 @@ export async function* alternateStream(
     } else {
       if (e.response) {
         const { model, usage } = e.response
-        r.onMetadata?.(responseMetadata(model, usage?.input_tokens, usage?.output_tokens, usage?.total_tokens))
+        r.onMetadata?.(openAIUsage(model, usage))
       }
       for (const chunk of content.push(e)) {
         if (!showThinking && (chunk.reasoning || chunk.reasoningUsed)) {continue}

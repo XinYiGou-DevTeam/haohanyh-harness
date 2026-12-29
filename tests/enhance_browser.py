@@ -182,13 +182,17 @@ description: 规划城市短途旅行，先确认目的地的天气情况。
 """
 
 
-def setup(browser, empty=False):
+def setup(browser, empty=False, timezone=None):
     ctx = browser.new_context(
         locale="zh-CN",
+        timezone_id=timezone,
         viewport={"width": 1360, "height": 1020},
         service_workers="block",
     )
     p = ctx.new_page()
+    if os.environ.get("ENHANCE_BUILD"):
+        # Fulfilled HTML has no network address space. Allow the isolated fixture's loopback MCP.
+        ctx.grant_permissions(["local-network-access"], origin=URL)
     p.set_default_timeout(5000)
     RPC.clear()
     errors, posts, rpc = [], [], RPC
@@ -197,7 +201,12 @@ def setup(browser, empty=False):
     def mock(route):
         req = route.request
         url = req.url
-        if url == URL or url.startswith(URL + "static/"):
+        if (url == URL or url.startswith(URL + "static/")) and os.environ.get("ENHANCE_BUILD"):
+            root = Path(os.environ["ENHANCE_BUILD"]).resolve()
+            path = (root / (url[len(URL):] or "index.html")).resolve()
+            assert path.is_relative_to(root)
+            route.fulfill(path=path)
+        elif url == URL or url.startswith(URL + "static/"):
             route.continue_()
         elif url == URL + "_hm/profiles":
             route.fulfill(
@@ -262,6 +271,7 @@ def setup(browser, empty=False):
                 }
             usage = {
                 "prompt_tokens": 100 if first else 150,
+                "prompt_tokens_details": {"cached_tokens": 0 if first else 90},
                 "completion_tokens": 20 if first else 30,
                 "total_tokens": 120 if first else 180,
             }
@@ -487,18 +497,110 @@ def history(browser):
         button(p, "用量统计").click()
         v = p.locator("[data-plugin-view]")
         metrics = v.locator("section small + strong")
-        expect(metrics.first).to_have_text("0")
+        expect(metrics.nth(1)).to_have_text("0")
         v.get_by_text("补录历史用量", exact=True).click()
         for added in [1, 0]:
             button(p, "扫描本机会话").click()
             expect(v).to_contain_text("已补录请求 · " + str(added))
-            expect(metrics).to_have_text(["1", "150", "30", "180", "0", "0", "0", "1"])
+            expect(metrics.nth(1)).to_have_text("1")
+            expect(metrics.nth(2)).to_have_text("180")
+            expect(metrics.nth(3)).to_have_text("—")
         assert len(posts) == 1 and not rpc and not errors, errors
         print("Pre-install single request backfill and deduplication OK")
     except Exception:
         print(p.locator("body").inner_text()[-900:], errors)
         shot(p, "failure")
         raise
+    finally:
+        p.context.close()
+
+
+def usage_dashboard(browser):
+    p, posts, rpc, errors = setup(browser, True, "America/Los_Angeles")
+    try:
+        manager(p)
+        install(p, SCRIPT)
+        p.evaluate("""async () => {
+          const db = await new Promise((resolve,reject) => {
+            const req = indexedDB.open('haohanyh-harness:plugins')
+            req.onsuccess = () => resolve(req.result)
+            req.onerror = () => reject(req.error)
+          })
+          const tx = db.transaction('requests','readwrite')
+          const add = (id, model, time, input, output, cacheRead, cacheWrite=0) => {
+            tx.objectStore('requests').put({id,model,kind:'chat',provider:'Gateway',status:'done',
+              protocol:'openai',input,output,cacheRead,cacheWrite,images:0,mcp:0,tools:[],time,
+              durationMs:4000,firstTokenMs:700,httpStatus:200,sessionId:'chat-'+id.slice(0,2)}, id)
+          }
+          const yesterday = new Date()
+          yesterday.setDate(yesterday.getDate()-1)
+          yesterday.setHours(23,59,45,0)
+          add('one','gpt-6.3-astra',+yesterday,7400,600,5000)
+          add('two','claude-sonnet-4-6',+yesterday-2000,1700,300,1000,300)
+          const models = ['deepseek-flash','gpt-5.6-sol','claude-sonnet-4-6','gemini-2.5-flash','qwen4-max']
+          for(let i=2; i<220; i++) {
+            if (i%5===0 || i%11===0) continue
+            const day = new Date(yesterday)
+            day.setDate(day.getDate()-i)
+            for(let j=0;j<1+i%3;j++) {
+              add(i+'-'+j,models[(Math.floor(i/13)+j)%5],+day-1000*j,
+                1000+(i*3911+j*1141)%13000,80+(i*137+j*91)%500,700)
+            }
+          }
+          await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=reject})
+          db.close()
+        }""")
+        button(p, "Harness增强").click()
+        button(p, "用量统计").click()
+        v = p.locator("[data-plugin-view]")
+        expect(v).to_contain_text("America/Los_Angeles")
+        expect(v.locator("tbody tr").first).to_contain_text("23:59:45")
+        expect(v.locator("tbody tr").first).to_contain_text("OpenAI")
+        expect(v.locator("tbody tr").first).to_contain_text("150 tok/s")
+        expect(v.locator("tbody tr").first).to_contain_text("700 ms")
+        expect(v.locator("tbody tr").first.locator("img,svg")).to_have_count(1)
+        cell = v.locator('button[aria-label*="10,000 Tokens"][aria-label*="gpt-6.3-astra"]')
+        bg = cell.evaluate("e=>getComputedStyle(e).backgroundImage")
+        assert "linear-gradient" in bg and "74%" in bg and "86%" in bg, bg
+        shot(p, "usage-models")
+        p.set_viewport_size({"width":390, "height":900})
+        expect(cell).to_be_in_viewport()
+        assert v.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        p.set_viewport_size({"width":1360, "height":1020})
+        cell.click()
+        metrics = v.locator("section small + strong")
+        expect(metrics.nth(1)).to_have_text("2")
+        expect(metrics.nth(2)).to_have_text("10K")
+        expect(metrics.nth(3)).to_have_text("65.9%")
+        button(v, "展开 Token 明细").click()
+        expect(metrics.nth(4)).to_have_text("2,800")
+        expect(metrics.nth(6)).to_have_text("300")
+        expect(metrics.nth(7)).to_have_text("6,000")
+        v.get_by_role("button", name="供应商 2").click()
+        expect(v.locator("tbody")).to_contain_text("Anthropic")
+        expect(v.locator("tbody")).not_to_contain_text("Gateway")
+        v.get_by_role("button", name="模型 2").click()
+        v.get_by_role("button", name="Tokens", exact=True).click()
+        expect(v.locator("tbody tr").first).to_contain_text("gpt-6.3-astra")
+        v.get_by_role("button", name="请求日志 2").click()
+        v.get_by_label("显示列").click()
+        v.get_by_role("checkbox", name="缓存写入").check()
+        expect(v.locator("thead")).to_contain_text("缓存写入")
+        button(v, "恢复默认").click()
+        expect(v.locator("thead")).not_to_contain_text("缓存写入")
+        v.get_by_role("button", name="清除日期筛选").click()
+        expect(v.locator("tbody tr")).to_have_count(25)
+        v.get_by_role("button",name="模型 ").last.click()
+        expect(v.locator("tbody tr")).to_have_count(6)
+        p.locator("[data-plugin-view]").evaluate("e=>e.scrollTop=0")
+        shot(p,"usage-ranking")
+        v.get_by_role("button",name="请求日志 ").click()
+        v.get_by_label("全部状态").select_option("failed")
+        expect(v.locator("tbody tr")).to_have_count(0)
+        v.get_by_label("全部状态").select_option("200")
+        expect(v.locator("tbody tr")).to_have_count(25)
+        assert not posts and not rpc and not errors, errors
+        print("Mixed-model calendar, local time, token details, tabs, sort, status and columns OK")
     finally:
         p.context.close()
 
@@ -629,7 +731,11 @@ def combined(browser):
         click("Harness增强")
         click("用量统计")
         metrics = v.locator("section small + strong")
-        expect(metrics).to_have_text(["2", "250", "50", "300", "1", "1", "0", "1"])
+        expect(metrics).to_have_text(["¥0.0004", "2", "300", "36.0%", "1", "1", "0", "1"])
+        click("展开 Token 明细")
+        expect(metrics).to_have_text(["¥0.0004", "2", "300", "36.0%", "160", "50", "—", "90", "1", "1", "0", "1"])
+        expect(v.locator("thead th")).to_have_text(["时间", "供应商", "模型", "新增输入", "输出", "缓存命中", "命中率", "速度", "首字"])
+        expect(v.locator("tbody tr").first).to_contain_text("DeepSeek")
         shot(p, "usage")
         report = json.loads(download("导出 JSON").read_text("utf8"))
         assert (
@@ -639,22 +745,23 @@ def combined(browser):
         )
         assert len(download("导出 CSV").read_text("utf8").splitlines()) == 3
         print("Joint test:", report["summary"])
-        v.locator("article").last.scroll_into_view_if_needed()
+        v.locator("tbody button").first.click()
+        expect(v.locator("tbody")).to_contain_text("Fixture")
         shot(p, "report")
-        for field in ("全部模型", "全部提供商", "全部会话"):
+        for field in ("全部模型", "全部供应商", "全部会话"):
             v.get_by_label(field, exact=True).select_option(index=1)
         kind = v.get_by_label("全部类型", exact=True)
         kind.select_option("summary")
-        expect(metrics.first).to_have_text("0")
+        expect(metrics.nth(1)).to_have_text("0")
         kind.select_option("chat")
-        expect(metrics.first).to_have_text("2")
-        for period in ("yesterday", "current", "month", "today", "custom", "week"):
+        expect(metrics.nth(1)).to_have_text("2")
+        for period in ("yesterday", "current", "month", "today", "custom", "24h", "fortnight", "week", "all"):
             v.get_by_label("默认时间范围").select_option(period)
             if period == "custom":
                 today = p.evaluate("new Date().toLocaleDateString('sv-SE')")
-                for label in ("起始日期", "截止日期"):
-                    v.get_by_label(label).fill(today)
-            expect(metrics.first).to_have_text("0" if period == "yesterday" else "2")
+                v.get_by_label("起始时间").fill(today + "T00:00")
+                v.get_by_label("截止时间").fill(today + "T23:59")
+            expect(metrics.nth(1)).to_have_text("0" if period == "yesterday" else "2")
         click("会话管理")
         click("重命名")
         dialog.locator("input").fill("苏州旅行计划")
@@ -679,7 +786,7 @@ def combined(browser):
         )
         click("Harness增强")
         click("用量统计")
-        expect(metrics).to_have_text(["2", "250", "50", "300", "1", "1", "0", "1"])
+        expect(metrics).to_have_text(["¥0.0004", "2", "300", "36.0%", "1", "1", "0", "1"])
         p.emulate_media(color_scheme="dark")
         shot(p, "dark")
         for w in [820, 390, 320]:
@@ -711,7 +818,7 @@ def combined(browser):
         click("Harness增强")
         expect(v).to_contain_text("已连接")
         click("用量统计")
-        expect(metrics.first).to_have_text(str(count))
+        expect(metrics.nth(1)).to_have_text(str(count))
         v.get_by_label("记录用量").uncheck()
         click("← 返回对话")
         for title in ["反向删除", "批量一", "批量二"]:
@@ -720,7 +827,7 @@ def combined(browser):
             expect(p.get_by_text("测试回复", exact=True).last).to_be_visible()
         click("Harness增强")
         click("用量统计")
-        expect(metrics.first).to_have_text(str(count))
+        expect(metrics.nth(1)).to_have_text(str(count))
         click("会话管理")
         search = v.get_by_role("searchbox")
         v.get_by_label("全部模型", exact=True).select_option(index=1)
@@ -758,7 +865,7 @@ def combined(browser):
         click("Harness Enhancements")
         expect(v).to_contain_text("Connected")
         click("Usage")
-        expect(v).to_contain_text("Input tokens")
+        expect(v).to_contain_text("Actual tokens")
         shot(p, "english")
         p.route(
             MARKET + "plugins/" + SCRIPT.name,
@@ -804,6 +911,7 @@ if __name__ == "__main__":
     with sync_playwright() as pw, weather_service(pw) as browser:
         local(browser)
         history(browser)
+        usage_dashboard(browser)
         combined(browser)
         assert "POST" in PREFLIGHT
         print("HTTPS loopback CORS preflight, Streamable HTTP, session headers, SSE OK")
