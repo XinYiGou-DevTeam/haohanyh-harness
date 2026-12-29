@@ -27,7 +27,7 @@ def check(browser):
         expect(button(view, '去发现插件')).to_be_visible()
         p.go_back()
         expect(editor).to_be_visible()
-        expect(editor).to_have_value('keep this draft')
+        expect(editor).to_have_text('keep this draft')
         p.go_forward()
         expect(view).to_be_visible()
         p.reload()
@@ -117,7 +117,7 @@ def check(browser):
         manager(p)
         button(p.locator('#chat-sider'), 'sidebar-test').click()
         expect(editor).to_be_visible()
-        expect(editor).to_have_value('same session')
+        expect(editor).to_have_text('same session')
         expect(p).to_have_url(URL)
         assert len(posts) == 1 and not errors and not network, errors
         print('PASS direct link, Back/Forward, sidebar, menu, all local hashes, file update, mobile, draft')

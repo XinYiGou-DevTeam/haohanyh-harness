@@ -1,3 +1,5 @@
+import { choose, useSkills } from '../harness/skills.js'
+import { reconcile, retained, withoutSkills, type SkillText } from './skillText.js'
 import { create } from 'zustand'
 import type { TranslationMessage } from '../../i18n/index.js'
 import { createId } from '../../utils/id.js'
@@ -20,9 +22,9 @@ export type DraftAttachment = {
   localOnly?: boolean
 }
 
-type Draft = { materialId?: string; text: string; attachments: DraftAttachment[] }
+type Draft = SkillText & { materialId?: string; attachments: DraftAttachment[] }
 
-export const EMPTY_DRAFT: Draft = { text: '', attachments: [] }
+export const EMPTY_DRAFT: Draft = { text: '', skillRefs: [], attachments: [] }
 
 /** 草稿只保存在本次页面的内存中，独立于会话详情缓存；null 是新对话的草稿。 */
 export const useDrafts = create<{ drafts: Map<string | null, Draft> }>(() => ({
@@ -47,8 +49,52 @@ const updateDraft = (sessionId: string | null, update: (draft: Draft) => Draft) 
 export const setDraftMaterial = (sessionId: string, materialId?: string) =>
   updateDraft(sessionId, (draft) => ({ ...draft, materialId }))
 
+export function setDraftContent(sessionId: string | null, value: SkillText) {
+  const previous = getDraft(sessionId)
+  updateDraft(sessionId, (draft) => ({ ...draft, text: value.text, skillRefs: value.skillRefs }))
+  if (value.skillRefs.length || previous.skillRefs.length) {
+    void choose(
+      sessionId,
+      value.skillRefs.map((ref) => ref.id)
+    )
+  }
+}
+
 export const setDraftText = (sessionId: string | null, text: string) =>
-  updateDraft(sessionId, (draft) => ({ ...draft, text }))
+  setDraftContent(sessionId, { text, skillRefs: [] })
+
+// A clarification answer or reused prompt replaces only the prose. Never parse IDs from it.
+export function setDraftProse(sessionId: string, text: string) {
+  const ids = getDraft(sessionId).skillRefs.map((ref) => ref.id)
+  const prefix = retained(useSkills.getState().skills, ids)
+  setDraftContent(sessionId, { ...prefix, text: prefix.text + text })
+}
+
+// Draft prose is in memory. Reloads restore only the persisted selections, visibly and once.
+export function restoreDraftSkills(sessionId: string | null) {
+  const draft = getDraft(sessionId)
+  const { skills, selected } = useSkills.getState()
+  const ids = selected[sessionId ?? '']
+  if (ids?.length && !draft.skillRefs.length) {
+    const prefix = retained(skills, ids)
+    updateDraft(sessionId, (current) => ({
+      ...current,
+      ...prefix,
+      text: prefix.text + current.text,
+    }))
+  }
+}
+
+useSkills.subscribe(({ skills }, before) => {
+  if (skills !== before.skills) {
+    for (const [key, draft] of useDrafts.getState().drafts) {
+      const next = reconcile(draft, skills)
+      if (next !== draft) {
+        updateDraft(key, (current) => ({ ...current, ...next }))
+      }
+    }
+  }
+})
 
 const upload = (attachment: DraftAttachment, settings: Settings) => {
   // 上传任务负责记录错误，输入框的附件卡片展示失败及重试入口。
@@ -106,7 +152,7 @@ export const retryDraftAttachment = (
 /** 发送按钮和实际提交共用规则：有内容，且全部附件已上传成功。 */
 export const prepareDraftMessage = (draft: Draft, tasks: Record<string, UploadTask>) => {
   const text = draft.text.trim()
-  if (!text && draft.attachments.length === 0) {
+  if (draft.attachments.length === 0 && !withoutSkills(draft, true).trim()) {
     return null
   }
   const files: (FileAttachment & { serverId: string; blob: Blob })[] = []
@@ -129,7 +175,7 @@ export const prepareDraftMessage = (draft: Draft, tasks: Record<string, UploadTa
       blob: attachment.file,
     })
   }
-  return { text, files }
+  return { text, files, skillIds: [...new Set(draft.skillRefs.map((ref) => ref.id))] }
 }
 
 export const removeDraftAttachment = (sessionId: string | null, attachmentId: string) => {

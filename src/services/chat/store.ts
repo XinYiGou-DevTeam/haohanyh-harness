@@ -7,7 +7,9 @@ import {
 } from '../connections.js'
 import { checkedThinking } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
-import { adoptSkills, clearSelections, loadSkills, state as enhanceState, allowed, waitForActivation } from '../enhance/state.js'
+import { waitForActivation } from '../enhance/state.js'
+import { adoptSkills, clearSelections, loadSkills, useSkills } from '../harness/skills.js'
+import { withoutSkills } from './skillText.js'
 import { usageMeter } from '../enhance/usage.js'
 import { discovery } from '../enhance/mcp.js'
 import { requestProfile } from '../harness/capabilities.js'
@@ -96,6 +98,7 @@ import {
   clearSentDraft,
   getDraft,
   prepareDraftMessage,
+  restoreDraftSkills,
   setDraftMaterial,
 } from './drafts.js'
 import { ResponseBlocks } from './responseBlocks.js'
@@ -783,12 +786,14 @@ export const sendMessage = (
   ) {
     return false
   }
-  const { text, files } = prepared
+  const { files, skillIds } = prepared
   const settings = settingsForModels(target?.models)
   const mode = getSessionMode(target) ?? settings.mode
   if (!hasRequiredModels(mode, settings)) {
     return false
   }
+  const prose = withoutSkills(draft).trim()
+  const text = mode === 'image' ? prose : prepared.text
   if (mode === 'image' && (!text || files.length > 1 || files.some((f) => !f.isImage))) {
     return false
   }
@@ -856,7 +861,10 @@ export const sendMessage = (
   }
   persist(sessionId)
   clearSentDraft(targetSessionId, question.materialId)
-  void streamReply(sessionId, reply, { history, question }, settings)
+  if (mode !== 'image') {
+    restoreDraftSkills(sessionId)
+  }
+  void streamReply(sessionId, reply, { history, question, skillIds, prose }, settings)
   return { sessionId, messageId: reply.id }
 }
 
@@ -1105,7 +1113,14 @@ function settingsForReply(session: Session, reply: AssistantMessage) {
   })
 }
 
-type Request = { history: Message[]; question: UserMessage; prefix?: AssistantMessage }
+type Request = {
+  history: Message[]
+  question: UserMessage
+  prefix?: AssistantMessage
+  // Snapshot the visible selection before asynchronous file reads, retries and tool rounds.
+  skillIds?: readonly string[]
+  prose?: string
+}
 
 /** Keep the current turn, system/reminder instructions, attachments and recent complete rounds. */
 export const trimRequestMessages = (
@@ -1545,6 +1560,8 @@ const streamReply = async (
   request: Request,
   requestSettings: Settings
 ) => {
+  const skillIds = request.skillIds ?? useSkills.getState().selected[sessionId] ?? []
+  const prose = request.prose ?? request.question.content.trim()
   const controller = new AbortController()
   const chatConnection = requestSettings.connections.find((c) => c.id === requestSettings.chatId)
   const requestApiKey = requestSettings.apiKey ?? ''
@@ -1552,7 +1569,7 @@ const streamReply = async (
   const chat = (initial.mode ?? 'chat') === 'chat'
   const advanced = initial.mode === 'advanced' && !request.prefix
   const selected = advanced && !!request.question.materialId
-  const textOnly = selected && wantsTextOnly(request.question.content)
+  const textOnly = selected && wantsTextOnly(prose)
   const editing = selected && !textOnly
   const extraReferences = editing && request.question.files.some((file) => file.isImage)
   const instruction = editing
@@ -1741,8 +1758,8 @@ const streamReply = async (
         if (enabled) {
           await discovery(controller.signal)
         }
-        const { access, skills: skillList, selected: skillSelection } = enhanceState()
-        const skills = await loadSkills(sessionId)
+        const skillList = useSkills.getState().skills
+        const skills = await loadSkills(skillIds)
         throwIfAborted(controller.signal)
         const available = candidates(enabled, !!workspace)
         const includeTools = (previous: AssistantMessage) =>
@@ -1889,7 +1906,7 @@ const streamReply = async (
         if (chat) {
           const context = await prepareChatContext(turns, {
             limit: inputLimit,
-            query: skills ? prepared.question.content : undefined,
+            query: skills ? prose : undefined,
             signal: controller.signal,
             outputBudget,
             previous: reply.contextMemory,
@@ -1992,9 +2009,7 @@ const streamReply = async (
         throwIfAborted(controller.signal)
         if (
           bindings.some((binding) => !binding.current()) ||
-          (skills && !allowed(access)) ||
-          enhanceState().skills !== skillList ||
-          enhanceState().selected[sessionId] !== skillSelection[sessionId]
+          (skillIds.length > 0 && useSkills.getState().skills !== skillList)
         ) {
           continue
         }
@@ -2224,8 +2239,8 @@ const streamReply = async (
           const fallback =
             selected && plan.text.trim()
               ? extraReferences
-                ? [request.question.content.trim(), plan.text.trim()].filter(Boolean).join('\n')
-                : request.question.content.trim() || plan.text.trim()
+                ? [prose, plan.text.trim()].filter(Boolean).join('\n')
+                : prose || plan.text.trim()
               : ''
           const prompt = plan.prompt || fallback
           if (prompt && !textOnly) {

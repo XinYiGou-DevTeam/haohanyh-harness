@@ -11,6 +11,7 @@ import { getImageWorkspace, getSessionSettings } from '../../services/chat/store
 import {
   addDraftFiles,
   getDraft,
+  setDraftProse,
   setDraftText,
   setDraftMaterial,
 } from '../../services/chat/drafts.js'
@@ -137,7 +138,7 @@ export const ImageWorkspace = ({
                   type="button"
                   onClick={() => {
                     setDraftMaterial(sessionId, asset.id)
-                    const input = document.querySelector<HTMLTextAreaElement>('#chat-input')
+                    const input = document.querySelector<HTMLElement>('#chat-input')
                     input?.focus({ preventScroll: true })
                     input?.scrollIntoView({ block: 'nearest' })
                   }}
@@ -145,7 +146,16 @@ export const ImageWorkspace = ({
                   {t('uiContinueImageConversation')}
                 </button>
               ) : null}
-              <button type="button" onClick={() => setDraftText(sessionId, asset.prompt)}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (mode === 'advanced') {
+                    setDraftProse(sessionId, asset.prompt)
+                  } else {
+                    setDraftText(sessionId, asset.prompt)
+                  }
+                }}
+              >
                 {t('uiReusePrompt')}
               </button>
               {!asset.persisted ? (

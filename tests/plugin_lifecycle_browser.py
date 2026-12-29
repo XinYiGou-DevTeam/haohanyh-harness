@@ -288,7 +288,7 @@ def attachment_state(browser):
             expect(p.get_by_role('dialog')).to_contain_text('Hello');expect(button(p,'拒绝')).to_be_focused()
             button(p,choice).hover();button(p,choice).click();expect(p.get_by_role('dialog')).to_have_count(0)
             button(p,'← 返回对话').click()
-            expect(editor).to_have_value(expected);expect(preview).to_be_visible();assert len(posts)==1
+            expect(editor).to_have_text(expected);expect(preview).to_be_visible();assert len(posts)==1
         assert not errors and not network,errors
         print('PASS draft rejection and append preserve the original attachment without sending')
     finally:p.context.close()
@@ -333,12 +333,12 @@ def page_state(browser):
         p.locator('#chat-sider button[aria-controls="chat-sider"]').click()
         expect(button(p,'← 返回对话')).to_be_visible()
         wait.pop().fulfill(content_type='text/event-stream',body='data: {"choices":[{"delta":{"content":"completed-in-background"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
-        expect(answers).to_have_count(2);button(p,'← 返回对话').click();expect(editor).to_have_value('unchanged')
+        expect(answers).to_have_count(2);button(p,'← 返回对话').click();expect(editor).to_have_text('unchanged')
         expect(answers.last).to_contain_text('completed-in-background')
         p.set_viewport_size({'width':360,'height':760})
         p.locator('main button[aria-controls="chat-sider"]').click();button(p,'插件实验室').click()
         expect(p.frame_locator('iframe').locator('h2')).to_be_visible();button(p,'← 返回对话').click()
-        expect(editor).to_have_value('unchanged')
+        expect(editor).to_have_text('unchanged')
         assert not errors and not network,errors
         print('PASS no picker pure tool, mobile drawer, collapsed sidebar, background completion, draft preserved')
     finally:p.context.close()

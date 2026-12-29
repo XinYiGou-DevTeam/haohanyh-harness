@@ -14,9 +14,11 @@ Object.assign(globalThis, {
 const { validateManifest } = await import('../src/services/plugins/contract.ts')
 const { marketIndex } = await import('../src/services/plugins/indexList.ts')
 const { pluginDB } = await import('../src/services/plugins/db.ts')
-const { activate, choose, loadSkills, change, revokeEnhance, state, adoptSkills } =
+const { activate, change, revokeEnhance, state } =
   await import('../src/services/enhance/state.ts')
-const { parseSkill, saveSkill, removeSkill } = await import('../src/services/enhance/skills.ts')
+const { parseSkill } = await import('../src/services/harness/skillMarkdown.ts')
+const { saveSkill, removeSkill, setSkillEnabled, choose, loadSkills, useSkills, adoptSkills } =
+  await import('../src/services/harness/skills.ts')
 const { checkRelease, enhanceId } = await import('../src/services/enhance/release.ts')
 const { importServers, serverConfig, exportServers, McpClient, Expired } =
   await import('../src/services/enhance/protocol.ts')
@@ -116,20 +118,24 @@ test('Agent Skills YAML, duplicates, body isolation, draft adoption, disable and
   ]) {
     assert.throws(() => parseSkill(bad))
   }
-  await grant()
+  assert.equal(state().access, undefined)
   await saveSkill(skill, 'SKILL.md')
   assert.throws(() => saveSkill(skill, ''), /duplicate/)
-  const [s] = state().skills
-  assert.ok(!JSON.stringify(state().skills).includes('Review_only_selected_text'))
-  await choose(null, [s.id])
+  const [s] = useSkills.getState().skills
+  assert.ok(!JSON.stringify(useSkills.getState().skills).includes('Review_only_selected_text'))
+  await choose(null, [s.id, s.id])
   adoptSkills('one')
-  assert.match((await loadSkills('one')) ?? '', /Review_only_selected_text/)
-  assert.equal(await loadSkills('two'), undefined)
-  await change({ skills: [{ ...s, enabled: false }] })
-  assert.equal(await loadSkills('one'), undefined)
-  await removeSkill(s.id)
-  assert.equal(await (await pluginDB()).get('enhance', s.id), undefined)
+  assert.deepEqual(useSkills.getState().selected, { one: [s.id] })
+  await grant()
+  await change({ logging: true })
+  assert.equal((await loadSkills([s.id, s.id]))?.match(/Review_only_selected_text/g)?.length, 1)
   revokeEnhance(enhanceId)
+  assert.match((await loadSkills([s.id])) ?? '', /Review_only_selected_text/)
+  await setSkillEnabled(s.id, false)
+  assert.equal(await loadSkills([s.id]), undefined)
+  assert.deepEqual(useSkills.getState().selected, {})
+  await removeSkill(s.id)
+  assert.equal(await (await pluginDB()).get('skills', s.id), undefined)
   assert.equal(await change({ logging: false }), false)
 })
 test('an aborted activation cannot reacquire a grant', async () => {

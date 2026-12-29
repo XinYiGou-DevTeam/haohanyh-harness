@@ -44,7 +44,7 @@ def check(browser, url):
         return page.get_by_role('button', name=name, exact=True)
 
     def open_data():
-        page.locator('textarea:visible').first.wait_for()
+        page.locator('#chat-input').wait_for()
         button('设置').click()
         page.get_by_role('tab', name='数据管理').click()
 

@@ -713,7 +713,8 @@ def check_passkey_unlock(browser, url):
     page.set_default_timeout(5000)
     page.add_init_script('''
         Object.defineProperty(navigator, 'credentials', {value: {
-            create: async () => ({rawId: new Uint8Array([1, 2, 3]).buffer}),
+            create: async () => ({rawId: new Uint8Array([1, 2, 3]).buffer,
+                getClientExtensionResults: () => ({prf: {enabled: true}})}),
             get: async () => ({getClientExtensionResults: () => ({
                 prf: {results: {first: new Uint8Array(32).fill(19).buffer}}
             })})
@@ -771,6 +772,7 @@ def check_passkey_unlock(browser, url):
     page.get_by_role('tab', name='数据管理').click()
     toggle = page.get_by_role('switch', name='是否密钥保存在浏览器内')
     toggle.locator('..').click()
+    click('完成密钥设置')
     expect(toggle).to_be_checked()
     click('重新解锁 Passkey 的条件')
     page.get_by_role('option', name='关闭当前页面').click()

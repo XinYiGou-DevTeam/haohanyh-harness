@@ -28,7 +28,8 @@ def check_legal(page, en):
     tab = page.get_by_role('tab', name='Terms & Privacy' if en else '服务协议', exact=True)
     tab.click()
     panel = page.get_by_role('tabpanel')
-    assert panel.get_by_role('link').count() == 3
+    # The legal panel includes four plugin policy links alongside terms, privacy and license.
+    assert panel.get_by_role('link').count() == 7
     for w, h in [(1440, 900), (390, 844), (320, 680)]:
         measure(page, w, h)
         page.get_by_role('dialog').screenshot(path=OUT/f'legal-{locale}-{w}.png')
@@ -88,7 +89,7 @@ def check(browser, en):
     def switch(c,e):page.get_by_role('tab',name=t(c,e),exact=True).click()
     def capture(name):
         if not en:page.screenshot(animations='disabled',path=OUT/(name+'.png'))
-    page.locator('textarea:visible').first.wait_for()
+    page.locator('#chat-input').wait_for()
     btn(t('设置','Settings')).click()
     assert not re.search('朗读|音色|voice|aloud',page.get_by_role('tabpanel').inner_text(),re.I)
     capture('general')
@@ -159,7 +160,7 @@ def check(browser, en):
             if not confirm and w==390:capture('mobile-data')
     measure(page,1440,900)
     page.keyboard.press('Escape')
-    box=page.locator('textarea:visible').first
+    box=page.locator('#chat-input')
     page.evaluate('''()=>{
         window.partialFrames=new Set()
         const observer = new MutationObserver(()=>{
@@ -275,7 +276,7 @@ def check(browser, en):
         reopened = context.new_page()
         reopened.set_default_timeout(5000)
         reopened.goto(URL)
-        reopened.locator('textarea:visible').first.wait_for()
+        reopened.locator('#chat-input').wait_for()
         btn = lambda name: reopened.get_by_role('button',name=name,exact=True)
         btn(t('设置','Settings')).click()
         reopened.get_by_role('tab',name=t('模型与 API','Models & API'),exact=True).click()
@@ -325,7 +326,7 @@ def check_vault(browser):
     page = context.new_page()
     page.clock.install()
     page.goto(URL)
-    page.locator('textarea:visible').first.wait_for()
+    page.locator('#chat-input').wait_for()
     data(page)
     toggle = page.get_by_role('switch')
     duration = page.get_by_role('button', name='Passkey 解锁时长')
@@ -354,7 +355,7 @@ def check_vault(browser):
     # A second tab shares the unlock until the scope changes, then reload locks it.
     peer = context.new_page()
     peer.goto(URL)
-    peer.locator('textarea:visible').first.wait_for()
+    peer.locator('#chat-input').wait_for()
     data(peer)
     peer.wait_for_timeout(400)
     assert not peer.get_by_text('使用 Passkey 解锁').count()

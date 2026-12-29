@@ -4,7 +4,7 @@ import { getSessionSettings } from '../../services/chat/store.js'
 import { hasRequiredModels } from '../../services/chat/sessionModels.js'
 import { getStorageArea, readStorage, storageKey, writeStorage } from '../../services/storage.js'
 
-export type SettingsSection = 'general' | 'data' | 'models' | 'legal'
+export type SettingsSection = 'general' | 'data' | 'models' | 'skills' | 'legal'
 
 const toolNoticeKey = storageKey('dismissed-tool-notices')
 

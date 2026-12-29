@@ -65,6 +65,12 @@ Continuous drawing requires an image model that supports editing. It receives th
 
 Generation is billed by actual output count. Stopping the client may leave a billable request running. Retrying a failed task reuses its idempotency key with the original connection. Check provider usage after the 24-hour replay window. Export both the chat ZIP and image JSON before moving origins or clearing storage. Importing a chat ZIP replaces the existing conversations and attachments. Model settings are only partially preserved in chat archives.
 
+## Built-in skills
+
+Open **Settings → Skills** to create a skill or import a local `SKILL.md` file. Save and enable it. No plugin is required. In Chat or Advanced, type `/skill-cre`, press Enter or Tab or click a match, then continue typing. For example, **/skill-creator** Help me create a skill for organizing meeting notes. Press Esc to dismiss suggestions and keep the text.
+
+Each chat remembers its own selection. Active skills reappear in the composer after sending. Place the caret immediately after a bold reference and press Backspace to remove it. Review each file before use. Its instructions are sent to the model at user priority.
+
 ## Tools and plugins
 
 Select **Plugins → Discover** in the sidebar or open the [local plugin manager](http://127.0.0.1:8091/#plugins). The default marketplace, [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market), includes [a plugin tutorial](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/docs/create.md) and [submission instructions](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/CONTRIBUTING.md). Try **文字统计** (text statistics) first. Click **Inspect plugin**, check the source, version, SHA-256, tools and permissions, then approve installation. Open it from the sidebar without a model or folder. A model cannot install a plugin.
@@ -77,7 +83,7 @@ Browsing fetches the [public index](https://raw.githubusercontent.com/XinYiGou-D
 
 ### Harness增强
 
-Search for **Haohanyh Harness增强** under **Plugins → Discover**. Review the permissions, install the plugin and open **Plugin pages → Harness Enhancements** (**Harness增强** in Chinese) to manage MCP servers, skills and chats, and review usage. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness增强).
+Search for **Haohanyh Harness增强** under **Plugins → Discover**. Review the permissions, install the plugin and open **Plugin pages → Harness Enhancements** (**Harness增强** in Chinese) to manage MCP servers and chats and review usage. Its Skills tab shares the built-in library. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness增强).
 
 ### Optional list sync
 

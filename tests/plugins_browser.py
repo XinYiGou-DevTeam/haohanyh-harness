@@ -112,7 +112,7 @@ def check(browser):
         frame.get_by_text('complete').click();expect(button(p,'拒绝')).to_be_focused();p.keyboard.press('Tab');expect(button(p,'确认允许')).to_be_focused();p.keyboard.press('Enter')
         expect(frame.locator('pre')).to_contain_text('fixture-answer');assert 'tools' not in posts[-1] and len(posts[-1]['messages'])==1
         frame.get_by_text('sendMessage').click();expect(button(p,'拒绝')).to_be_focused();click('确认允许');expect(p.get_by_role('dialog')).to_have_count(0)
-        click('← 返回对话');expect(editor).to_have_value('draft\nHello');assert len(posts)==3
+        click('← 返回对话');expect(editor).to_have_text('draft\nHello');assert len(posts)==3
         click('发送');expect(p.locator('.ds-assistant-message-main-content')).to_have_count(2)
         assert posts[-1]['messages'][-1]['content']=='draft\nHello'
         p.evaluate('''() => {window.showDirectoryPicker=async()=>{

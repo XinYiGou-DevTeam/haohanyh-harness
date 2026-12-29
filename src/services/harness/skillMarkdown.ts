@@ -1,5 +1,4 @@
 import { parseDocument } from 'yaml'
-import { change, markdown, state, type Skill } from './state.js'
 import { record } from '../plugins/schema.js'
 
 export function parseSkill(text: string) {
@@ -41,33 +40,18 @@ export function parseSkill(text: string) {
   }
   return { name, description: description.trim(), body }
 }
-export function saveSkill(text: string, source: string, previous?: Skill) {
-  const { name, description } = parseSkill(text)
-  const { skills } = state()
-  if (skills.some((s) => s.name === name && s.id !== previous?.id)) {
-    throw Error('duplicate')
-  }
-  const skill = {
-    id: previous?.id ?? crypto.randomUUID(),
-    name,
-    description,
-    source,
-    enabled: previous?.enabled ?? true,
-  }
-  return change(
-    { skills: previous ? skills.map((s) => (s.id === skill.id ? skill : s)) : [...skills, skill] },
-    { id: skill.id, text }
+
+function markdown(text: string) {
+  const match = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*\n([\s\S]+)$/.exec(
+    text.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n')
   )
-}
-export function removeSkill(id: string) {
-  const { skills, selected } = state()
-  return change(
-    {
-      skills: skills.filter((s) => s.id !== id),
-      selected: Object.fromEntries(
-        Object.entries(selected).map(([key, ids]) => [key, ids.filter((v) => v !== id)])
-      ),
-    },
-    { id }
-  )
+  if (
+    !match ||
+    !match[2].trim() ||
+    text.includes('\0') ||
+    new TextEncoder().encode(text).length > 256 * 1024
+  ) {
+    throw Error('SKILL.md · --- YAML --- + Markdown · 256 KiB')
+  }
+  return { header: match[1], body: match[2].trim() }
 }

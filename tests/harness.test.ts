@@ -1010,3 +1010,77 @@ test('advanced plugin actions stay paired across retries, regeneration and works
   assert.match(sent.at(-1)!, /public text/)
   assert.equal(actions, 1)
 })
+
+test('confirmed skills are frozen per send, user-level and deduplicated across providers', async (t) => {
+  const { setDraftContent, setDraftProse, getDraft, prepareDraftMessage } =
+    await import('../src/services/chat/drafts.ts')
+  const { saveSkill, useSkills, removeSkill } = await import('../src/services/harness/skills.ts')
+  const previous = useSettings.getState()
+  const oldFetch = fetch
+  Object.assign(globalThis, { document: { visibilityState: 'hidden' }, cancelAnimationFrame() {} })
+  await initChat()
+  await saveSkill(
+    '---\nname: sample\ndescription: private-description\nallowed-tools: Read\n---\nSAMPLE_BODY',
+    'SKILL.md'
+  )
+  const [{ id }] = useSkills.getState().skills
+  t.after(async () => {
+    globalThis.fetch = oldFetch
+    useSettings.setState(previous, true)
+    await removeSkill(id)
+  })
+  for (const protocol of ['openai', 'responses', 'gemini', 'anthropic'] as const) {
+    const models = [model, 'gpt-image-1']
+    applyConnections(
+      [{ ...provider, protocol, models, enabledModels: models }],
+      provider.id,
+      provider.id,
+      model,
+      'gpt-image-1'
+    )
+    for (const mode of ['chat', 'advanced'] as const) {
+      useSettings.setState({ mode, modelParameters: {}, modelOverrides: {} })
+      const sent: string[] = []
+      globalThis.fetch = async (_, init) => {
+        sent.push(String(init?.body))
+        return events(protocol)
+      }
+      const text = '/sample /sample 一句话'
+      setDraftContent(null, {
+        text,
+        skillRefs: [
+          { id, start: 0, end: 7 },
+          { id, start: 8, end: 15 },
+        ],
+      })
+      const result = sendMessage(null)
+      assert.ok(result)
+      const { sessionId } = result
+      assert.equal(getDraft(null).text, '')
+      assert.equal(getDraft(sessionId).text, '/sample ')
+      assert.equal(prepareDraftMessage(getDraft(sessionId), {}), null)
+      setDraftProse(sessionId, 'answer /sample')
+      assert.equal(getDraft(sessionId).text, '/sample answer /sample')
+      assert.deepEqual(prepareDraftMessage(getDraft(sessionId), {})?.skillIds, [id])
+      // Remove the next draft's reference while this request is preparing.
+      setDraftText(sessionId, '/sample answer /sample')
+      assert.deepEqual(prepareDraftMessage(getDraft(sessionId), {})?.skillIds, [])
+      assert.equal(useSkills.getState().selected[sessionId], undefined)
+      const session = await finish(sessionId)
+      last(session)
+      assert.equal(sent.length, 1)
+      assert.equal(sent[0].split('SAMPLE_BODY').length, 2)
+      assert.doesNotMatch(sent[0], /private-description|allowed-tools/)
+      const body = JSON.parse(sent[0])
+      const messages = body.messages ?? body.contents ?? body.input
+      const [injected] = messages.filter((m: unknown) => JSON.stringify(m).includes('SAMPLE_BODY'))
+      assert.equal(injected.role, 'user', protocol)
+      assert.equal(body.tools, undefined)
+      assert.doesNotMatch(JSON.stringify(session), /SAMPLE_BODY/)
+      assert.equal((session.messages[0] as { content: string }).content, text)
+      await finish(send('/sample plain text', sessionId))
+      assert.equal(sent.length, 2)
+      assert.doesNotMatch(sent[1], /SAMPLE_BODY/)
+    }
+  }
+})

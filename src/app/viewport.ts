@@ -52,7 +52,7 @@ export const useMobileViewport = (enabled: boolean) => {
       return
     }
     const viewport = window.visualViewport
-    const inputSelector = 'textarea, input:not([type="file"])'
+    const inputSelector = 'textarea, input:not([type="file"]), [contenteditable="true"]'
     let animationFrame = 0
     const reset = () => {
       frame.style.removeProperty('--app-viewport-height')

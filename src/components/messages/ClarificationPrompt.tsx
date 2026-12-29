@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ensureApiKey } from '../settings/settingsDialogState.js'
 import { sendMessage } from '../../services/chat/store.js'
-import { setDraftText } from '../../services/chat/drafts.js'
+import { setDraftProse } from '../../services/chat/drafts.js'
 import { useTranslate } from '../../i18n/index.js'
 import type { AppMode } from '../../services/settings.js'
 import type { ClarificationRequest, ClarificationStep } from './clarification.js'
@@ -84,7 +84,7 @@ export const ClarificationPrompt = ({ request, sessionId, mode }: ClarificationP
     if (!value || !ensureApiKey(mode, sessionId)) {
       return
     }
-    setDraftText(sessionId, value)
+    setDraftProse(sessionId, value)
     if (sendMessage(sessionId)) {
       setOpen(false)
     }

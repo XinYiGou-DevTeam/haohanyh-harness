@@ -16,7 +16,7 @@ from zipfile import ZipFile
 from playwright.sync_api import expect, sync_playwright
 from plugins_browser import MARKET, URL, button, install, manager
 
-REPO = Path(__file__).resolve().parents[2] / "haohanyh-community-market"
+REPO = Path(os.environ.get("ENHANCE_MARKET", Path(__file__).resolve().parents[2] / "haohanyh-community-market"))
 OUT = Path(
     os.environ.get(
         "ENHANCE_SHOTS", Path(__file__).resolve().parents[1] / ".git" / "screens"
@@ -727,10 +727,13 @@ def combined(browser):
         click("Skills")
         expect(v).to_contain_text("travel-guide")
         click("← 返回对话")
-        picker = p.get_by_label("选择技能")
-        picker.select_option(index=1)
-        expect(button(p, "移除技能 travel-guide")).to_be_visible()
-        send("苏州一日游")
+        editor = p.locator("#chat-input")
+        editor.press_sequentially("/travel")
+        editor.press("Enter")
+        token = editor.locator("[data-skill-id]")
+        expect(token).to_have_text("/travel-guide")
+        p.keyboard.insert_text("苏州一日游")
+        click("发送")
         expect(dialog).to_contain_text("苏州")
         shot(p, "confirm")
         click("确认允许")
@@ -739,6 +742,7 @@ def combined(browser):
         )
         assert len(posts) == 2
         for post in posts:
+            assert str(post).count("TRAVEL_SKILL_42") == 1
             assert [
                 m["role"] for m in post["messages"] if "TRAVEL_SKILL_42" in str(m)
             ] == ["user"]
@@ -822,7 +826,7 @@ def combined(browser):
         )
         p.reload()
         button(sidebar, "苏州旅行计划").click()
-        expect(button(p, "移除技能 travel-guide")).to_be_visible()
+        expect(token).to_have_text("/travel-guide")
         expect(p.locator(".ds-assistant-message-main-content")).to_contain_text(
             "平江路"
         )
@@ -843,7 +847,7 @@ def combined(browser):
         click("Skills")
         v.get_by_label("travel-guide").uncheck()
         click("← 返回对话")
-        expect(picker).to_have_count(0)
+        expect(token).to_have_count(0)
         send("拒绝测试")
         click("拒绝")
         expect(p.get_by_text("测试回复", exact=True).last).to_be_visible()
@@ -940,6 +944,22 @@ def combined(browser):
         expect(p.locator(".ds-assistant-message-main-content").first).to_contain_text(
             "平江路"
         )
+        # Uninstalling the enhancement, even with private data, leaves the core library intact.
+        click("设置")
+        p.get_by_role("tab", name="技能").click()
+        guide = p.get_by_role("checkbox", name="travel-guide")
+        expect(guide).not_to_be_checked()
+        guide.check()
+        p.keyboard.press("Escape")
+        editor.press_sequentially("/travel")
+        editor.press("Tab")
+        expect(token).to_have_text("/travel-guide")
+        p.keyboard.insert_text("卸载后继续使用")
+        count = len(posts)
+        click("发送")
+        expect(p.locator(".ds-assistant-message-main-content").last).to_contain_text("测试回复")
+        assert len(posts) == count + 1 and str(posts[-1]).count("TRAVEL_SKILL_42") == 1
+        assert "mcp_" not in str(posts[-1].get("tools", []))
         assert not errors, errors
         print(
             "Market, text-stats, persistence, permissions, lifecycle, desktop, tablet, mobile, themes and locale OK"

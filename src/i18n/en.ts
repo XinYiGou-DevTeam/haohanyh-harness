@@ -1,6 +1,9 @@
 import type { zh } from './zh.js'
 
 export const en = {
+  skills: 'Skills',
+  manageSkills: 'Manage skills',
+  skillStorageError: 'Unable to read or save skills. Check browser storage and reload.',
   runtimeDetails: 'Request details',
   runtimeBudgetShare: 'About {percent}% of input budget used',
   runtimeConfigured: 'Configured model',
@@ -119,7 +122,7 @@ export const en = {
   pluginFilesWrite: "Read and write workspace",
   pluginNetwork: "Network",
   pluginComplete: "Model calls (may incur charges)",
-  enhanceGrant: 'Host access · manage local chats and skills, log request metrics, connect to configured MCP servers. Each tool call requires confirmation.',
+  enhanceGrant: 'Host access · manage local chats, log request metrics, connect to configured MCP servers. Each tool call requires confirmation.',
   enhanceVersion: 'Unsupported enhancement release, source or digest. Update Harness and use the official file.',
   enhanceMcp: 'Send these arguments to this MCP server and run the tool?',
   enhanceMcpError: 'MCP request failed. Check the URL, CORS and credentials.',
@@ -704,7 +707,7 @@ export const en = {
   uiBrowserExitOrShutdown: 'Browser exit or shutdown',
   uiClosingThisPage: 'Closing this page',
   uiClearAllLocalData: 'Clear all local data',
-  uiPermanentlyRemoveChatsImages: 'Permanently remove chats, images, keys, plugins, sync code and settings from this browser.',
+  uiPermanentlyRemoveChatsImages: 'Permanently remove chats, images, keys, skills, plugins, sync code and settings from this browser.',
   uiConfirmRemoval: 'Confirm removal',
   uiClearAll: 'Clear all',
   uiImageAssets: 'Image assets',

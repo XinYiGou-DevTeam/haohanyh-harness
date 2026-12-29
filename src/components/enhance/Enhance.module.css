@@ -45,8 +45,7 @@
   }
 }
 .bar,
-.filters,
-.picker {
+.filters {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -176,27 +175,10 @@
   border-radius: 10px;
   color: inherit;
 }
-.picker {
-  padding: 6px 10px;
-  font-size: 13px;
-  max-width: 100%;
-  gap: 6px;
-  button,
-  select {
-    padding: 5px 10px;
-    border-radius: 10px;
-    font: inherit;
-    cursor: pointer;
-    background: var(--dsw-specific-selector);
-    color: var(--dsw-alias-brand-text);
-    border: 1px solid var(--dsw-alias-border-l2);
-    max-width: 100%;
-    overflow-wrap: anywhere;
-  }
-  select {
-    width: 104px;
-    color: var(--dsw-alias-label-primary);
-  }
+.content[data-skill-settings] {
+  margin: 0 auto;
+  padding-bottom: 20px;
+  flex: none;
 }
 @container (max-width:650px) {
   .bar h2 {

@@ -4,7 +4,7 @@ import { remoteBindings } from '../enhance/mcp.js'
 import { useSettings } from '../settings.js'
 import { useChatStore } from '../chat/store.js'
 import type { ToolResultPart } from '../chat/types.js'
-import { getDraft, setDraftText } from '../chat/drafts.js'
+import { getDraft, setDraftContent } from '../chat/drafts.js'
 import { authorized, useWorkspace } from '../workspace/store.js'
 import { confirmToolUse, type Preview } from '../tools/confirmation.js'
 import { PluginDenied, type ToolContext } from '../tools/registry.js'
@@ -274,7 +274,10 @@ async function start(
           'pluginDenied'
         )
         task?.context.submitted?.()
-        setDraftText(sessionId, previous ? previous + '\n' + a : a)
+        setDraftContent(sessionId, {
+          text: previous ? previous + '\n' + a : a,
+          skillRefs: getDraft(sessionId).skillRefs,
+        })
         return true
       }
       case 'listDir':

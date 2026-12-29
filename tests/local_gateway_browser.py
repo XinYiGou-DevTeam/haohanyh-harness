@@ -1,10 +1,11 @@
-"""Run against pnpm start or pnpm dev. No real provider credentials or calls needed."""
+"""Run against pnpm start. No real provider credentials or calls needed."""
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
 
 from playwright.sync_api import expect, sync_playwright
+from skills_browser import add, library, BODY, NAME, TOKEN, PROMPT
 
 
 APP = 'http://127.0.0.1:' + str(int(os.environ.get('PORT', '8091')))
@@ -12,6 +13,7 @@ APP = 'http://127.0.0.1:' + str(int(os.environ.get('PORT', '8091')))
 
 def check(browser):
     calls = []
+    requests = []
     finish_reply = Event()
 
     # A separate origin deliberately serving neither CORS headers nor OPTIONS.
@@ -29,12 +31,14 @@ def check(browser):
             self.wfile.write(body)
 
         def do_GET(self):
-            self.respond('application/json', b'{"data":[{"id":"gpt-5-mini"}]}')
+            self.respond('application/json', b'{"data":[{"id":"gpt-5-mini","supportsVision":true}]}')
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            requests.append(body)
             assert body['stream'] is True and body['model'] == 'gpt-5-mini'
-            assert 'hello' in str(body['messages'][-1]['content'])
+            if len(requests) == 1:
+                assert 'hello' in str(body['messages'][-1]['content'])
             assert 'flow-mythos:title' in body['messages'][0]['content']
             self.respond('text/event-stream',
                          b'data: {"choices":[{"delta":{"content":"gateway-ok\\n<!-- flow-mythos:ti"}}]}\n\n')
@@ -71,7 +75,7 @@ def check(browser):
         base = f'http://127.0.0.1:{server.server_port}/custom/api'
         try:
             page.goto(APP)
-            page.locator('textarea:visible').first.wait_for()
+            page.locator('#chat-input').wait_for()
             click('设置')
             page.get_by_role('tab', name='模型与 API').click()
             click('＋ 添加提供商')
@@ -92,7 +96,7 @@ def check(browser):
             expect(page.get_by_text('Local fixture', exact=True)).to_be_visible()
             page.keyboard.press('Escape')
             # The temporary key remains usable in this tab with no managed profiles available.
-            editor = page.locator('textarea:visible').first
+            editor = page.locator('#chat-input')
             editor.fill('hello')
             editor.press('Enter')
             expect(page.get_by_text('gateway-ok', exact=True)).to_be_visible()
@@ -109,13 +113,44 @@ def check(browser):
             rename.press('Tab')
             expect(page).to_have_title('Gateway test - Haohanyh')
             expect(page.get_by_role('button', name='Gateway test', exact=True)).to_be_visible()
-            page.reload()
-            click('Gateway test')
-            expect(page.locator('h1')).to_have_text('Gateway test')
-            expect(page.get_by_text('gateway-ok', exact=True)).to_be_visible()
             assert not errors, errors
             assert routes == ['/_hm/custom/models', '/_hm/custom/chat/completions'], routes
             assert calls == [('GET', '/custom/api/models'), ('POST', '/custom/api/chat/completions')], calls
+            click('开启新对话')
+            click('设置')
+            page.get_by_role('tab', name='技能').click()
+            add(page, NAME, '创建技能', BODY)
+            page.keyboard.press('Escape')
+            assert library(page)['count'] == 0
+            editor.press_sequentially('/skill-cre')
+            editor.press('Enter')
+            expect(editor.locator('strong')).to_have_text(TOKEN)
+            assert len(requests) == 1
+            # The rich editor delegates pasted files to the existing attachment workflow.
+            editor.evaluate("""e => {
+              const data = new DataTransfer()
+              const bytes = atob(document.createElement('canvas').toDataURL().split(',')[1])
+              data.items.add(new File([Uint8Array.from(bytes, c => c.charCodeAt(0))],
+                'clipboard.png', {type:'image/png'}))
+              e.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, bubbles:true, cancelable:true}))
+            }""")
+            expect(page.get_by_alt_text('clipboard.png')).to_be_visible()
+            page.locator('[title="clipboard.png"]').get_by_role('button', name='删除').click()
+            expect(page.get_by_alt_text('clipboard.png')).to_have_count(0)
+            editor.focus()
+            page.keyboard.insert_text(PROMPT)
+            editor.press('Enter')
+            expect(page.get_by_text('gateway-ok', exact=True)).to_be_visible()
+            assert len(requests) == 2 and str(requests[-1]).count(BODY) == 1
+            message = requests[-1]['messages'][-1]
+            assert message['role'] == 'user' and BODY in message['content']
+            assert message['content'].endswith(TOKEN + ' ' + PROMPT)
+            assert 'allowed-tools' not in str(requests[-1]) and not requests[-1].get('tools')
+            assert not errors, errors
+            page.reload()
+            page.get_by_role('button', name='Gateway test', exact=True).last.click()
+            expect(page.locator('h1')).to_have_text('Gateway test')
+            expect(page.get_by_text('gateway-ok', exact=True)).to_be_visible()
         finally:
             finish_reply.set()
             page.close()

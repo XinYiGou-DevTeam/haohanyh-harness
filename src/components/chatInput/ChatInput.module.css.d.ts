@@ -11,6 +11,12 @@ declare const styles: {
   readonly spin: string
   readonly failed: string
   readonly textareaWrapper: string
+  readonly richEditor: string
+  readonly skillMenu: string
+  readonly skillMenuTitle: string
+  readonly skillOption: string
+  readonly skillManage: string
+  readonly skillReference: string
   readonly textarea: string
   readonly mirror: string
   readonly functionRow: string

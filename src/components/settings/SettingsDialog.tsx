@@ -21,6 +21,7 @@ import {
   IconLightOutline16,
   IconLoadingOutline16,
   IconSettingsOutline16,
+  IconThinkOutline16,
   IconUploadOutline14,
 } from '../base/icons.js'
 import {
@@ -32,6 +33,7 @@ import {
 import { useCopy } from './providerCopy.js'
 import { translate } from '../../i18n/index.js'
 import { Connections } from './Connections.js'
+import { SkillSettings } from '../enhance/Skills.js'
 import { ModelAssetActions } from './ModelAssetActions.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { canPickDirectory } from '../../services/workspace/store.js'
@@ -101,6 +103,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
     icon: <IconSettingsOutline16 />,
   },
   { value: 'models', label: 'modelsAndApi', icon: <IconLinkOutline16 /> },
+  { value: 'skills', label: 'skills', icon: <IconThinkOutline16 /> },
   { value: 'data', label: 'settingDialogAsideDataOptionLabel', icon: <IconDataOutline16 /> },
   { value: 'legal', label: 'serviceAgreements', icon: <IconFileOutline16 /> },
 ]
@@ -168,6 +171,8 @@ const SettingsContent = ({
             <>
               <Connections />
             </>
+          ) : section === 'skills' ? (
+            <SkillSettings />
           ) : section === 'legal' ? (
             <ServiceAgreements />
           ) : (

@@ -30,6 +30,7 @@ interface Plugins extends DBSchema {
   data: { key: string; value: Record<string, Record<string, unknown>> }
   pending: { key: string; value: Pending }
   enhance: { key: string; value: unknown }
+  skills: { key: string; value: unknown }
   requests: {
     key: string
     value: import('../enhance/usage.js').UsageRow
@@ -47,14 +48,15 @@ const tables = [
   'enhance',
   'requests',
 ] as const
+const allTables = [...tables, 'skills'] as const
 export type Transaction = IDBPTransaction<Plugins, typeof tables, 'readwrite'>
 let database: Promise<IDBPDatabase<Plugins>> | undefined
 export function pluginDB() {
   return (database ??= new Promise<IDBPDatabase<Plugins>>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('blocked')), 4000)
-    openDB<Plugins>(storageKey('plugins'), 2, {
-      upgrade(db) {
-        for (const name of tables) {
+    openDB<Plugins>(storageKey('plugins'), 3, {
+      upgrade(db, oldVersion, _version, tx) {
+        for (const name of allTables) {
           if (!db.objectStoreNames.contains(name)) {
             if (name === 'requests') {
               db.createObjectStore(name).createIndex('time', 'time')
@@ -62,6 +64,38 @@ export function pluginDB() {
               db.createObjectStore(name)
             }
           }
+        }
+        // Move only the former skill fields and SKILL.md records in the upgrade transaction.
+        // Plugin writes and uninstall have no access to the new store.
+        if (oldVersion === 2) {
+          const previous = tx.objectStore('enhance')
+          const target = tx.objectStore('skills')
+          void previous
+            .get('config')
+            .then(async (value) => {
+              const { skills, selected, ...rest } = (value ?? {}) as Partial<
+                import('../harness/skills.js').Library
+              >
+              if (!Array.isArray(skills)) {
+                return
+              }
+              await target.put({ skills, selected: selected ?? {} }, 'config')
+              for (const { id } of skills) {
+                const body = await previous.get(id)
+                if (typeof body === 'string') {
+                  await target.put(body, id)
+                  await previous.delete(id)
+                }
+              }
+              await previous.put(rest, 'config')
+            })
+            .catch(() => {
+              try {
+                tx.abort()
+              } catch {
+                // A failed IDB request may already have aborted the upgrade.
+              }
+            })
         }
       },
       blocked() {
@@ -84,11 +118,11 @@ export function pluginDB() {
   }))
 }
 export async function clearPluginStorage() {
-  await transaction(async (tx) => {
-    for (const name of tables) {
-      await tx.objectStore(name).clear()
-    }
-  })
+  // Only the full local reset includes the built-in skill library.
+  const db = await pluginDB()
+  check(isPageCurrent(), 'pluginStale')
+  const tx = db.transaction(allTables, 'readwrite')
+  await Promise.all([...allTables.map((name) => tx.objectStore(name).clear()), tx.done])
 }
 export async function transaction<T>(run: (tx: Transaction) => Promise<T>) {
   const db = await pluginDB()

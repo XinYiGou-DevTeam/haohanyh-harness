@@ -4,8 +4,16 @@ import { Button } from '../base/Button.js'
 import { IconUploadOutline14 } from '../base/icons.js'
 import { Modal } from '../base/Modal.js'
 import { Markdown } from '../markdown/Markdown.js'
-import { change, skillSource, useEnhance, type Skill } from '../../services/enhance/state.js'
-import { parseSkill, saveSkill, removeSkill } from '../../services/enhance/skills.js'
+import {
+  skillSource,
+  useSkills,
+  saveSkill,
+  removeSkill,
+  setSkillEnabled,
+  type Skill,
+} from '../../services/harness/skills.js'
+import { parseSkill } from '../../services/harness/skillMarkdown.js'
+import { useTranslate } from '../../i18n/index.js'
 import { Confirm, download, Empty, ImportFile, useImportFile, usePage, useText } from './common.js'
 import styles from '../plugins/Plugins.module.css'
 import css from './Enhance.module.css'
@@ -35,10 +43,14 @@ function SkillDrop({ onDrop }: { onDrop: (files: FileList) => void }) {
   const dropRef = useRef(onDrop)
   dropRef.current = onDrop
   useEffect(() => {
-    const view = document.querySelector<HTMLElement>('[data-plugin-view]')
+    const settings = document.querySelector<HTMLElement>('[data-skill-settings]')
+    const view =
+      settings?.closest<HTMLElement>('[role=tabpanel]') ??
+      document.querySelector<HTMLElement>('[data-plugin-view]')
     if (!view) {
       return
     }
+    const blocked = () => document.querySelectorAll('[role=dialog]').length > (settings ? 1 : 0)
     const controller = new AbortController()
     const options = { signal: controller.signal }
     let timeout: number | undefined
@@ -52,13 +64,13 @@ function SkillDrop({ onDrop }: { onDrop: (files: FileList) => void }) {
         return
       }
       event.preventDefault()
-      if (document.querySelector('[role=dialog]') || !canDrop(data)) {
+      if (blocked() || !canDrop(data)) {
         data.dropEffect = 'none'
         reset()
         return
       }
       data.dropEffect = 'copy'
-      setTarget(view.parentElement)
+      setTarget(settings ? view.closest('[role=dialog]') : view.parentElement)
       // Cancelling an external drag can stop dragover without sending dragleave or dragend.
       window.clearTimeout(timeout)
       timeout = window.setTimeout(reset, 1500)
@@ -76,7 +88,7 @@ function SkillDrop({ onDrop }: { onDrop: (files: FileList) => void }) {
       }
       event.preventDefault()
       event.stopPropagation()
-      if (!document.querySelector('[role=dialog]')) {
+      if (!blocked()) {
         dropRef.current(data.files)
       }
     }
@@ -183,9 +195,19 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
     </Modal>
   )
 }
+export function SkillSettings() {
+  return (
+    <div data-skill-settings className={styles.panel + ' ' + css.content}>
+      <Skills />
+    </div>
+  )
+}
+
 export function Skills() {
+  const t = useTranslate()
+  const failed = useSkills((s) => s.error)
   const l = useText(),
-    skills = useEnhance((s) => s.skills)
+    skills = useSkills((s) => s.skills)
   const [search, setSearch] = useState(''),
     [error, setError] = useState(''),
     [draft, setDraft] = useState<Draft>(),
@@ -232,7 +254,7 @@ export function Skills() {
     <>
       {!draft && !remove && <SkillDrop onDrop={drop} />}
       <div className={css.bar}>
-        <h2>Skills</h2>
+        <h2>{t('skills')}</h2>
         <ImportFile accept=".md" onFile={importSkill}>
           {l('导入 SKILL.md', 'Import SKILL.md')}
         </ImportFile>
@@ -245,8 +267,8 @@ export function Skills() {
       </div>
       <p>
         {l(
-          '启用后，在聊天输入框中选择技能。每个会话单独保存选择。',
-          'Choose enabled skills in the chat composer. Each chat remembers its own selection.'
+          '在对话或进阶模式中输入 / 选择已启用的技能。每个会话单独记住选择。',
+          'Type / in Chat or Advanced to choose enabled skills. Each chat remembers its own selection.'
         )}
       </p>
       <div className={css.filters}>
@@ -258,6 +280,7 @@ export function Skills() {
         />
       </div>
       {error && <p role="alert">{error}</p>}
+      {failed && <p role="alert">{t('skillStorageError')}</p>}
       {!page.length && (
         <Empty>
           {skills.length
@@ -278,11 +301,7 @@ export function Skills() {
                 type="checkbox"
                 aria-label={skill.name}
                 checked={skill.enabled}
-                onChange={() =>
-                  void change({
-                    skills: skills.map((s) => (s === skill ? { ...s, enabled: !s.enabled } : s)),
-                  })
-                }
+                onChange={() => void setSkillEnabled(skill.id, !skill.enabled)}
               />
             </label>
           </div>

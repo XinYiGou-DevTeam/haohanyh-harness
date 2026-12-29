@@ -39,6 +39,8 @@ tests/*
 !tests/plugin*.test.ts
 !tests/enhance.test.ts
 !tests/enhance_browser.py
+!tests/skills.test.ts
+!tests/skills_browser.py
 !tests/plugin*_browser.py
 !tests/harness.test.ts
 !tests/harness_browser.py

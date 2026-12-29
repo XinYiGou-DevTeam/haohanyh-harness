@@ -1,4 +1,5 @@
-import { SkillPicker } from '../enhance/Picker.js'
+import { SkillComposer } from './SkillComposer.js'
+import { withoutSkills } from '../../services/chat/skillText.js'
 import clsx from 'clsx'
 import { memo, useCallback, useMemo, useRef } from 'react'
 import {
@@ -65,7 +66,7 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
 const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
   const t = useTranslate()
   const draft = useDrafts((state) => state.drafts.get(sessionId) ?? EMPTY_DRAFT)
-  const { text, attachments } = draft
+  const { attachments } = draft
   const setText = (value: string) => setDraftText(sessionId, value)
   const draftReady = useUploads((state) => prepareDraftMessage(draft, state.tasks) !== null)
   const streaming = useChatStore(
@@ -82,6 +83,7 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
   const settings = useMemo(() => settingsForModels(models, defaults), [models, defaults])
   const { mode: newChatMode, chatProtocol } = settings
   const mode = lockedMode ?? newChatMode
+  const text = mode === 'image' ? withoutSkills(draft) : draft.text
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const { cap: capability, levels, key, image, detected } = getChatModelContext(settings)
@@ -108,7 +110,10 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
     openModelDetail(settings.chatId, settings.chatModel, 'tools')
   }
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const wrapper = useRef<HTMLDivElement>(null)
+  const imageInput = useRef<HTMLTextAreaElement>(null)
+  const editor = useRef<HTMLDivElement>(null)
+  const input = mode === 'image' ? imageInput : editor
   const acceptFiles = (files: File[]) => {
     if (
       files.length === 0 ||
@@ -184,19 +189,20 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
       return
     }
     if (isMobile) {
-      textareaRef.current?.blur()
+      input.current?.blur()
     } else {
-      textareaRef.current?.focus()
+      input.current?.focus()
     }
   }
 
   return (
     <>
       <div
+      ref={wrapper}
       className={clsx(styles.wrapper, sessionId === null ? styles.home : styles.session)}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
-          textareaRef.current?.focus({ preventScroll: true })
+          input.current?.focus({ preventScroll: true })
         }
       }}
     >
@@ -213,7 +219,6 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
         </div>
       ) : null}
       <div className={styles.inputExtras}>
-        {mode !== 'image' && <SkillPicker sessionId={sessionId} />}
         {mode !== 'chat' ? <ImageParameters /> : null}
         {mode === 'advanced' && sessionId && draft.materialId ? (
           <div className={styles.modelRow}>
@@ -250,51 +255,71 @@ const Input = ({ sessionId, lockedMode }: ChatInputProps) => {
         <DraftAttachments items={attachments} onRetry={retryFile} onRemove={removeFile} />
       </div>
       <div className={styles.textareaWrapper}>
-        <textarea
-          id="chat-input"
-          ref={textareaRef}
-          className={styles.textarea}
-          placeholder={
-            mode === 'chat'
-              ? t('uiSendAMessageToTheAssistant')
-              : mode === 'image'
-                ? attachments.length
+        {mode === 'image' ? (
+          <>
+            <textarea
+              id="chat-input"
+              ref={imageInput}
+              className={styles.textarea}
+              placeholder={
+                attachments.length
                   ? t('uiDescribeTheChangesYouWant')
                   : t('uiDescribeAnImageOrAddAReference')
+              }
+              rows={2}
+              // 移动端不自动聚焦，避免一打开就弹出键盘
+              autoFocus={!isMobile}
+              disabled={importingHistory}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onMouseDown={(event) => {
+                // 首次点击时手动聚焦，避免 Safari 把整个页面滚到输入框位置。
+                if (
+                  isMobile &&
+                  event.button === 0 &&
+                  document.activeElement !== event.currentTarget
+                ) {
+                  event.preventDefault()
+                  event.currentTarget.focus({ preventScroll: true })
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  send()
+                }
+              }}
+              onPaste={(event) => {
+                const files = Array.from(event.clipboardData.files)
+                if (files.length > 0) {
+                  event.preventDefault()
+                  acceptFiles(files)
+                }
+              }}
+            />
+            <div className={styles.mirror} aria-hidden>
+              {`${text}\n`}
+            </div>
+          </>
+        ) : (
+          <SkillComposer
+            sessionId={sessionId}
+            anchor={wrapper}
+            editor={editor}
+            value={draft}
+            mobile={isMobile}
+            disabled={importingHistory}
+            placeholder={
+              mode === 'chat'
+                ? t('uiSendAMessageToTheAssistant')
                 : material
                   ? t('uiContinueTheConversationAndImage')
                   : t('uiChatOrAskTheAssistantToDraw')
-          }
-          rows={2}
-          // 移动端不自动聚焦，避免一打开就弹出键盘
-          autoFocus={!isMobile}
-          disabled={importingHistory}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onMouseDown={(event) => {
-            // 首次点击时手动聚焦，避免 Safari 把整个页面滚到输入框位置。
-            if (isMobile && event.button === 0 && document.activeElement !== event.currentTarget) {
-              event.preventDefault()
-              event.currentTarget.focus({ preventScroll: true })
             }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              send()
-            }
-          }}
-          onPaste={(event) => {
-            const files = Array.from(event.clipboardData.files)
-            if (files.length > 0) {
-              event.preventDefault()
-              acceptFiles(files)
-            }
-          }}
-        />
-        <div className={styles.mirror} aria-hidden>
-          {`${text}\n`}
-        </div>
+            onFiles={acceptFiles}
+            send={send}
+          />
+        )}
       </div>
       <div className={styles.functionRow} data-mode={mode}>
         {lockedMode === undefined ? <ModeSwitch mode={mode} /> : null}

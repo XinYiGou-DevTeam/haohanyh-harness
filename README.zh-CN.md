@@ -61,6 +61,12 @@ Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`�
 
 模型发现、流式聊天和图片接口按所选连接的地址与协议发起请求。生图优先请求 b64_json 以保存本地副本，也处理临时 URL。停止等待后上游仍有可能执行并收费。失败任务手动重试会复用幂等键，需要切回原连接并保留原 Key。请确认对应服务对幂等键的有效期，过期后先检查用量，避免重复计费。
 
+## 内置技能
+
+在 **设置 → 技能** 新建技能或导入本地 `SKILL.md`，保存并启用即可使用，无需安装插件。在对话或进阶模式中输入 `/skill-cre`，按 Enter、Tab 或点击候选项确认，再继续输入，例如 **/skill-creator** 帮我创建一个整理会议纪要的技能。按 Esc 可保留原文并关闭候选列表。
+
+每个会话单独记住选择。发送后，保留的技能会显示在下一轮输入框中。将光标放在加粗引用的右侧，按 Backspace 即可移除。发送时会将所选技能的正文作为用户指令发给模型，请先检查文件内容。
+
 ## 工具与插件
 
 从侧栏打开 **插件 → 发现**，或进入[本机插件页](http://127.0.0.1:8091/#plugins)。默认市场 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 提供[插件示例与制作教程](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/docs/create.md)和[投稿指南](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/CONTRIBUTING.md)。首次试用可选择 **文字统计 → 检查插件**，核对来源、版本、SHA-256、工具和权限，再确认安装。从侧栏打开文字统计，无需模型或目录。模型不能代你安装。
@@ -73,7 +79,7 @@ Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`�
 
 ### Harness增强
 
-在 **插件 → 发现** 中搜索 **Haohanyh Harness增强** 并核对权限。安装并启用后，从侧栏打开 **插件页面 → Harness增强**，即可管理 MCP 服务器、Skills 和会话，查看用量统计。详见[安装与升级说明](RUNTIME_CONTEXT.md#harness增强)。
+在 **插件 → 发现** 中搜索 **Haohanyh Harness增强** 并核对权限。安装并启用后，从侧栏打开 **插件页面 → Harness增强**，即可管理 MCP 服务器和会话，查看用量统计。页面中的 Skills 标签与内置技能共用同一份数据。详见[安装与升级说明](RUNTIME_CONTEXT.md#harness增强)。
 
 ### 可选的列表同步
 
