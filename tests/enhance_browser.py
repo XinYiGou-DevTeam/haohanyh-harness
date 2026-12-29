@@ -288,6 +288,93 @@ def shot(p, name):
     p.screenshot(path=OUT / (name + ".png"), animations="disabled")
 
 
+def skill_drop(p):
+    # Use Chrome's native file drag so names are hidden until drop, as in Explorer.
+    client = p.context.new_cdp_session(p)
+    view = p.locator("[data-plugin-view]")
+    dialog = p.get_by_role("dialog")
+    hint = p.get_by_text("松开以导入技能", exact=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        skill = Path(tmp) / "Skills.md"
+        skill.write_bytes(SKILL.encode())
+
+        def drag(event, file=skill, x=950, y=610):
+            client.send(
+                "Input.dispatchDragEvent",
+                {
+                    "type": event,
+                    "x": x,
+                    "y": y,
+                    "data": {"items": [], "files": [str(file)], "dragOperationsMask": 1},
+                },
+            )
+
+        drag("dragEnter")
+        drag("dragOver")
+        expect(hint).to_be_visible()
+        icon = p.get_by_role("status").filter(has=hint).locator("svg")
+        expect(icon).not_to_have_css("animation-name", "none")
+        p.emulate_media(reduced_motion="reduce")
+        expect(icon).to_have_css("animation-name", "none")
+        p.emulate_media(reduced_motion="no-preference")
+        drag("dragOver", x=50)
+        expect(hint).to_have_count(0)
+        drag("dragOver")
+        expect(hint).to_be_visible()
+        drag("dragCancel")
+        expect(hint).to_have_count(0)
+
+        for tab in ("MCP", "会话管理", "用量统计"):
+            button(p, tab).click()
+            drag("dragEnter")
+            drag("dragOver")
+            expect(hint).to_have_count(0)
+            drag("drop")
+            expect(dialog).to_have_count(0)
+        button(p, "Skills").click()
+
+        for name, data, message in (
+            ("SKILL.md", bytes([255]), "UTF-8"),
+            ("README.md", SKILL.encode(), "请一次拖入"),
+            ("SKILL.md", b"a" * (256 * 1024 + 1), "256 KiB"),
+        ):
+            path = Path(tmp) / name
+            path.write_bytes(data)
+            drag("dragEnter", path)
+            drag("dragOver", path)
+            drag("drop", path)
+            expect(view.get_by_role("alert")).to_contain_text(message)
+            expect(dialog).to_have_count(0)
+
+        single = Path(tmp) / "SKILL.md"
+        single.write_bytes(SKILL.encode())
+        drag("dragEnter", single)
+        drag("dragOver", single)
+        drag("drop", single)
+        expect(dialog.locator("textarea")).to_have_value(SKILL)
+        p.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        expect(view.get_by_role("alert")).to_have_count(0)
+        drag("dragEnter")
+        drag("dragOver")
+        expect(hint).to_be_visible()
+        shot(p, "skill-drop")
+        drag("drop")
+        expect(hint).to_have_count(0)
+        expect(dialog.locator("textarea")).to_have_value(SKILL)
+        expect(view.get_by_role("article")).to_have_count(0)
+        dialog.locator("textarea").fill(SKILL + "draft")
+        drag("dragEnter")
+        drag("dragOver")
+        expect(hint).to_have_count(0)
+        drag("drop")
+        expect(dialog.locator("textarea")).to_have_value(SKILL + "draft")
+        button(dialog, "保存").click()
+        expect(dialog).to_have_count(0)
+        expect(view.get_by_role("article")).to_contain_text("来源 · Skills.md")
+    client.detach()
+
+
 def local(browser):
     p, posts, rpc, errors = setup(browser, True)
     try:
@@ -338,20 +425,16 @@ def local(browser):
         button(dialog, "删除").click()
         expect(v).to_contain_text("尚未连接服务器")
         click("Skills")
-
-        def add_skill():
-            v.locator('input[accept=".md"]').set_input_files(
-                {
-                    "name": "SKILL.md",
-                    "mimeType": "text/markdown",
-                    "buffer": SKILL.encode(),
-                }
-            )
-            button(dialog, "保存").click()
-
-        add_skill()
+        skill_drop(p)
         expect(v).to_contain_text("travel-guide")
-        add_skill()
+        v.locator('input[accept=".md"]').set_input_files(
+            {
+                "name": "SKILL.md",
+                "mimeType": "text/markdown",
+                "buffer": SKILL.encode(),
+            }
+        )
+        button(dialog, "保存").click()
         expect(dialog).to_contain_text("已有同名技能")
         p.keyboard.press("Escape")
         click("编辑")

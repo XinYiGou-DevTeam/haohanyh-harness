@@ -1,14 +1,114 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from '../base/Button.js'
+import { IconUploadOutline14 } from '../base/icons.js'
 import { Modal } from '../base/Modal.js'
 import { Markdown } from '../markdown/Markdown.js'
 import { change, skillSource, useEnhance, type Skill } from '../../services/enhance/state.js'
 import { parseSkill, saveSkill, removeSkill } from '../../services/enhance/skills.js'
-import { Confirm, download, Empty, ImportFile, usePage, useText } from './common.js'
+import { Confirm, download, Empty, ImportFile, useImportFile, usePage, useText } from './common.js'
 import styles from '../plugins/Plugins.module.css'
 import css from './Enhance.module.css'
 
 type Draft = { skill?: Skill; text: string; source: string; preview?: boolean }
+const skillName = /^skills?\.md$/i
+
+function canDrop(data: DataTransfer) {
+  // Native drags usually hide file names until drop. Only rule out known mismatches here.
+  if (data.files.length) {
+    return data.files.length === 1 && skillName.test(data.files[0].name)
+  }
+  const files = Array.from(data.items).filter((item) => item.kind === 'file')
+  const type = files[0]?.type
+  return (
+    files.length <= 1 &&
+    (!type ||
+      type === 'text/plain' ||
+      type === 'application/octet-stream' ||
+      type.endsWith('markdown'))
+  )
+}
+
+function SkillDrop({ onDrop }: { onDrop: (files: FileList) => void }) {
+  const l = useText()
+  const [target, setTarget] = useState<HTMLElement | null>(null)
+  const dropRef = useRef(onDrop)
+  dropRef.current = onDrop
+  useEffect(() => {
+    const view = document.querySelector<HTMLElement>('[data-plugin-view]')
+    if (!view) {
+      return
+    }
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    let timeout: number | undefined
+    const reset = () => {
+      window.clearTimeout(timeout)
+      setTarget(null)
+    }
+    const over = (event: DragEvent) => {
+      const data = event.dataTransfer
+      if (!data?.types.includes('Files')) {
+        return
+      }
+      event.preventDefault()
+      if (document.querySelector('[role=dialog]') || !canDrop(data)) {
+        data.dropEffect = 'none'
+        reset()
+        return
+      }
+      data.dropEffect = 'copy'
+      setTarget(view.parentElement)
+      // Cancelling an external drag can stop dragover without sending dragleave or dragend.
+      window.clearTimeout(timeout)
+      timeout = window.setTimeout(reset, 1500)
+    }
+    const leave = (event: DragEvent) => {
+      if (!(event.relatedTarget instanceof Node) || !view.contains(event.relatedTarget)) {
+        reset()
+      }
+    }
+    const drop = (event: DragEvent) => {
+      reset()
+      const data = event.dataTransfer
+      if (!data?.types.includes('Files')) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      if (!document.querySelector('[role=dialog]')) {
+        dropRef.current(data.files)
+      }
+    }
+    view.addEventListener('dragenter', over, options)
+    view.addEventListener('dragover', over, options)
+    view.addEventListener('dragleave', leave, options)
+    view.addEventListener('drop', drop, options)
+    window.addEventListener('dragend', reset, options)
+    window.addEventListener('blur', reset, options)
+    return () => {
+      window.clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [])
+
+  return (
+    target &&
+    createPortal(
+      <div className={css.skillDrop} role="status">
+        <div>
+          <span aria-hidden="true">
+            <IconUploadOutline14 />
+          </span>
+          <strong>{l('松开以导入技能', 'Drop to import skill')}</strong>
+          {l('SKILL.md 或 Skills.md', 'SKILL.md or Skills.md')} · UTF-8 · ≤ 256 KiB
+        </div>
+      </div>,
+      target
+    )
+  )
+}
+
 function Editor({ draft, close }: { draft: Draft; close: () => void }) {
   const l = useText(),
     [text, setText] = useState(draft.text),
@@ -90,6 +190,19 @@ export function Skills() {
     [error, setError] = useState(''),
     [draft, setDraft] = useState<Draft>(),
     [remove, setRemove] = useState<Skill>()
+  const importSkill = useImportFile((text, source) => setDraft({ text, source }), setError)
+  function drop(files: FileList) {
+    if (files.length !== 1 || !skillName.test(files[0].name)) {
+      setError(
+        l(
+          '请一次拖入一个 SKILL.md 或 Skills.md 文件。',
+          'Drop one SKILL.md or Skills.md file at a time.'
+        )
+      )
+      return
+    }
+    void importSkill(files[0])
+  }
   const { page, pager } = usePage(
     skills.filter((s) =>
       [s.name, s.description, s.source]
@@ -117,9 +230,10 @@ export function Skills() {
   }
   return (
     <>
+      {!draft && !remove && <SkillDrop onDrop={drop} />}
       <div className={css.bar}>
         <h2>Skills</h2>
-        <ImportFile accept=".md" onRead={(text, source) => setDraft({ text, source })}>
+        <ImportFile accept=".md" onFile={importSkill}>
           {l('导入 SKILL.md', 'Import SKILL.md')}
         </ImportFile>
         <Button
@@ -148,7 +262,10 @@ export function Skills() {
         <Empty>
           {skills.length
             ? l('没有匹配的技能', 'No matches')
-            : l('新建或导入一个 SKILL.md 文件。', 'Create or import a SKILL.md file.')}
+            : l(
+                '拖入 SKILL.md 或 Skills.md 文件，或点击「新建技能」。',
+                'Drop SKILL.md or Skills.md here, or click New skill.'
+              )}
         </Empty>
       )}
       {page.map((skill) => (

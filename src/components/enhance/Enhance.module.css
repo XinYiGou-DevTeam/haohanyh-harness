@@ -96,6 +96,65 @@
   text-align: center;
   color: var(--muted);
 }
+.skillDrop {
+  position: absolute;
+  inset: 12px;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 2px dashed var(--dsw-alias-brand-primary);
+  border-radius: 18px;
+  background: var(--dsw-menu-surface-fill);
+  backdrop-filter: blur(5px);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  text-align: center;
+  > div {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 12px;
+  }
+  strong {
+    font-size: 20px;
+    font-weight: 550;
+    color: var(--dsw-alias-label-primary);
+  }
+  span {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    margin-bottom: 8px;
+    border-radius: 20px;
+    color: var(--dsw-alias-brand-text);
+    background: var(--dsw-alias-button-ghost-active-fill);
+  }
+  svg {
+    width: 30px;
+    height: 30px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skillDrop {
+    animation: dropIn 160ms ease-out;
+    svg {
+      animation: lift 1.2s ease-in-out infinite;
+    }
+  }
+}
+@keyframes dropIn {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+@keyframes lift {
+  50% {
+    transform: translateY(-4px);
+  }
+}
 .warn {
   max-width: 450px;
   overflow-wrap: anywhere;

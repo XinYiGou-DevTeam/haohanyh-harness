@@ -9,7 +9,7 @@ import {
   serverConfig,
   type RemoteTool,
 } from '../../services/enhance/protocol.js'
-import { Confirm, download, Empty, ImportFile, usePage, useText } from './common.js'
+import { Confirm, download, Empty, ImportFile, useImportFile, usePage, useText } from './common.js'
 import styles from '../plugins/Plugins.module.css'
 import css from './Enhance.module.css'
 
@@ -170,26 +170,23 @@ export function Servers() {
     [remove, setRemove] = useState<Server>(),
     [error, setError] = useState('')
   const { page, pager } = usePage(servers)
+  const importConfig = useImportFile((text) => {
+    try {
+      void change({ servers: importServers(text, servers) })
+    } catch {
+      setError(
+        l(
+          '导入失败，请检查 JSON 格式、地址、重复名称和服务数量。',
+          'Import failed. Check JSON, URLs, duplicate names and server count.'
+        )
+      )
+    }
+  }, setError)
   return (
     <>
       <div className={css.bar}>
         <h2>{l('MCP 服务器', 'MCP servers')}</h2>
-        <ImportFile
-          accept=".json"
-          onRead={(text) => {
-            try {
-              void change({ servers: importServers(text, servers) })
-              setError('')
-            } catch {
-              setError(
-                l(
-                  '导入失败，请检查 JSON 格式、地址、重复名称和服务数量。',
-                  'Import failed. Check JSON, URLs, duplicate names and server count.'
-                )
-              )
-            }
-          }}
-        >
+        <ImportFile accept=".json" onFile={importConfig}>
           {l('导入 JSON', 'Import JSON')}
         </ImportFile>
         <Button

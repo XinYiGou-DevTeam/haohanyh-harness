@@ -16,18 +16,33 @@ export function download(name: string, blob: Blob) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
 }
+export function useImportFile(
+  onRead: (text: string, name: string) => void,
+  setError: (message: string) => void
+) {
+  const l = useText()
+  return async (file: File) => {
+    setError('')
+    try {
+      if (file.size > 256 * 1024) {
+        throw Error()
+      }
+      onRead(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()), file.name)
+    } catch {
+      setError(l('请使用不超过 256 KiB 的 UTF-8 文件', 'Choose a UTF-8 file up to 256 KiB'))
+    }
+  }
+}
 export function ImportFile({
   accept,
   children,
-  onRead,
+  onFile,
 }: {
   accept: string
   children: ReactNode
-  onRead: (text: string, name: string) => void
+  onFile: (file: File) => void
 }) {
   const ref = useRef<HTMLInputElement>(null)
-  const [error, set] = useState('')
-  const l = useText()
   return (
     <>
       <Button variant="outlined" size="s" onClick={() => ref.current?.click()}>
@@ -38,27 +53,14 @@ export function ImportFile({
         type="file"
         accept={accept}
         ref={ref}
-        onChange={async (e) => {
+        onChange={(e) => {
           const file = e.target.files?.[0]
           e.target.value = ''
-          if (!file) {
-            return
-          }
-          set('')
-          try {
-            if (file.size > 256 * 1024) {
-              throw Error()
-            }
-            onRead(
-              new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()),
-              file.name
-            )
-          } catch {
-            set(l('请使用不超过 256 KiB 的 UTF-8 文件', 'Choose a UTF-8 file up to 256 KiB'))
+          if (file) {
+            onFile(file)
           }
         }}
       />
-      {error && <span role="alert">{error}</span>}
     </>
   )
 }
