@@ -133,3 +133,7 @@ Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`�
 芯异构（福州）信息科技有限公司运营的官方在线服务适用[《用户协议》](legal/zh-CN/terms.md)和[《隐私政策》](legal/zh-CN/privacy.md)。官方服务的使用条件不缩减 MIT 授予的软件权利。独立部署者请根据实际运营主体、转发、日志与存储配置提供自己的说明。
 
 在 **设置 → 服务协议** 可查看中英文文档。构建时会将 `legal/` 下的 Markdown 和根目录 `LICENSE` 生成为 `static/legal/` 下的独立页面。阅读这些页面无需配置模型。
+
+## 致谢
+
+特别感谢 [DeepSeek Harness 原始仓库](https://github.com/deepseek-ai/deepseek-harness) 和 [DeepSeek 网页聊天开源仓库](https://github.com/deepseek-ai/chat-demo) 的贡献者，以及 DeepSeek AI 团队（杭州深度求索人工智能基础技术研究有限公司）。Haohanyh Harness 的大多数功能都基于 DeepSeek Harness（DSH）和 ChatDemo 的上游源码构建。

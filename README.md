@@ -81,9 +81,9 @@ Browsing fetches the [public index](https://raw.githubusercontent.com/XinYiGou-D
 - Inspection runs registration code in a sandbox without host privileges. Treat third-party code as untrusted. Tool text, network access and model calls can send file contents off the device. Model requests can incur charges. Path filters miss secrets inside ordinary files. Keep secrets out of plugin URLs, configurations and authorized folders. Back up important files first. See the guide for browser isolation limits.
 - Local and hosted sites have separate browser storage. Cached bytes are checked on every launch of a plugin. The app checks remote sources of enabled plugins at startup and when connectivity returns. Network failures allow previously verified, unflagged caches. A changed script pauses the plugin and opens a **Plugin update** dialog on the current page. Select **Review update**, check the source, version, digest and permissions, then select **Confirm update**. If you choose **Later**, select **Update** directly under **Plugins → Installed** or wait for the next startup reminder. Reselect the file for a local update. Updates preserve the enabled or disabled state. Disabling leaves readable history. Cards with file observations render dynamically only while the original session has access to its original folder. Uninstall removes code and approval, retains configuration and offers to delete private data. Chat ZIPs omit plugin packages, private storage and grants.
 
-### Harness增强
+### Harness Enhance
 
-Search for **Haohanyh Harness增强** under **Plugins → Discover**. Review the permissions, install the plugin and open **Plugin pages → Harness Enhancements** (**Harness增强** in Chinese) to manage MCP servers and chats and review usage. Its Skills tab shares the built-in library. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness增强).
+To find **Haohanyh Harness Enhance**, open **Plugins → Discover** and search the page for `Haohanyh Harness`. Review the permissions and install the plugin. Open it from **Plugin pages** to manage MCP servers and chats and review usage. Its Skills tab shares the built-in library. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness%E5%A2%9E%E5%BC%BA).
 
 ### Optional list sync
 
@@ -137,3 +137,7 @@ The [MIT License](LICENSE) permits modification, commercial use and self-hosting
 The [User Agreement](legal/en-US/terms.md) and [Privacy Policy](legal/en-US/privacy.md) cover the official online service operated by 芯异构（福州）信息科技有限公司. Its terms do not limit MIT rights. Independent operators should provide their own disclosures reflecting their identity, relay, logging and storage practices.
 
 Open **Settings → Terms & Privacy** for the English and Chinese documents. The build turns the Markdown files in `legal/` and the root `LICENSE` into standalone pages under `static/legal/`. No model setup is needed to read them.
+
+## Acknowledgments
+
+Special thanks to the contributors to the [original DeepSeek Harness repository](https://github.com/deepseek-ai/deepseek-harness) and the [open-source DeepSeek web chat repository](https://github.com/deepseek-ai/chat-demo), and to the DeepSeek AI team (Hangzhou DeepSeek Artificial Intelligence Basic Technology Research Co., Ltd.). Most features in Haohanyh Harness build on the upstream source code from DeepSeek Harness (DSH) and ChatDemo.
