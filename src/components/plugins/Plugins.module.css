@@ -68,6 +68,9 @@
   flex-wrap: wrap;
   margin-block: 10px;
 }
+.pageActions {
+  margin-top: 4px;
+}
 .entry {
   padding: 12px 0;
   border-bottom: 1px solid var(--dsw-alias-border-l2);

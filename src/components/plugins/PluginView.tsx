@@ -12,6 +12,8 @@ import { display } from '../../services/plugins/runtime.js'
 import { usePageUsage } from '../../services/plugins/model.js'
 import { closeMobileSider } from '../sider/mobileSiderState.js'
 import { Button } from '../base/Button.js'
+import { IconButton } from '../base/IconButton.js'
+import { IconArrowLeftOutline16 } from '../base/icons.js'
 import { Modal } from '../base/Modal.js'
 import { OpenSiderButton } from '../sider/OpenSiderButton.js'
 import { PluginConfig } from './PluginConfig.js'
@@ -178,11 +180,15 @@ export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: 
       }}
     >
       <header ref={header}>
-        <div className={styles.actions}>
+        <div className={clsx(styles.actions, styles.pageActions)}>
           {mobile && <OpenSiderButton mobile />}
-          <Button data-initial-focus variant="outlined" size="s" onClick={closePlugin}>
-            ← {t('pluginBack')}
-          </Button>
+          <IconButton
+            data-initial-focus
+            size="xs"
+            icon={<IconArrowLeftOutline16 />}
+            tooltip={t('pluginBack')}
+            onClick={closePlugin}
+          />
           <strong>
             {item.manifest.permissions.enhance
               ? t('enhanceTitle')

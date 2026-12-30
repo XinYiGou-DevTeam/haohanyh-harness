@@ -33,6 +33,16 @@ export const IconChevronRightOutline14 = () => (
   </svg>
 )
 
+export const IconArrowLeftOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M7.03033 2.46967L2.03033 7.46967C1.73744 7.76256 1.73744 8.23744 2.03033 8.53033L7.03033 13.5303L8.09099 12.4697L3.62132 8L8.09099 3.53033L7.03033 2.46967Z"
+      fill="currentColor"
+    />
+    <path d="M3 7.25H14V8.75H3V7.25Z" fill="currentColor" />
+  </svg>
+)
+
 export const IconCloseFill14 = () => (
   <svg width={14} height={14} viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
