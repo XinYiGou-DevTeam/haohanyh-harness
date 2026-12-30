@@ -1,4 +1,4 @@
-# Haohanyh AI 第二阶段验收报告
+# Haohanyh Harness 第二阶段验收报告
 
 ## 2026-12-28 官方市场接入复验
 
@@ -102,7 +102,7 @@ KV 名单和操作按创建起 180 天固定到期。可见性和旧码撤销传
 
 阅读了 [DeepSeek Harness 官方仓库](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f)、[模型提供商教程](https://www.runoob.com/deepseek-harness/deepseek-harness-model-providers.html) 和[透明人接入说明](https://image.toumingren.xyz/oho-images/assets/guide.md)。重点包括 `packages/client/ui-settings-models/src/client/` 下的 ModelsSection、ProviderEditor、ModelReasoningEfforts 和 CSS，`packages/llm/llm-pi-ai/src/` 下的 discovery、catalog，`packages/llm/llm-deepseek/src/` 下的 model-info、models、listing、listed-catalog，以及 `packages/api/settings-controller/src/models.ts`。
 
-教程表单展示三种协议，源码的模型发现还处理 Gemini。本项目按 Web 弹窗适配列表、状态、编辑、折叠和保存，加入每个密钥的实时发现和双模型路由。界面沿用 Haohanyh AI 的主题变量和公共按钮。源码独立实现，未复制 Harness 的资源。完整源码路径、许可、协议认证和存储结构见[提供商指南](MODEL_PROVIDERS.md)。
+教程表单展示三种协议，源码的模型发现还处理 Gemini。本项目按 Web 弹窗适配列表、状态、编辑、折叠和保存，加入每个密钥的实时发现和双模型路由。界面沿用 Haohanyh Harness 的主题变量和公共按钮。源码独立实现，未复制 DeepSeek Harness 的资源。完整源码路径、许可、协议认证和存储结构见[提供商指南](MODEL_PROVIDERS.md)。
 
 ### 能力数据和请求
 

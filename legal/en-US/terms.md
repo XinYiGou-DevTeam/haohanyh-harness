@@ -20,7 +20,7 @@ This is the purpose behind creating Haohanyh Harness.
 
 ## 1. Who provides the service
 
-芯异构（福州）信息科技有限公司 (“we”, “us”) operates the [official Haohanyh Harness online service](https://chat.567890123.xyz/). Our research department, 芯异构公司人工智能与区块链基础前沿技术研究部, leads development and maintenance under the team name 芯异构（浩瀚银河）团队. You may also see the name Haohanyh AI in the interface.
+芯异构（福州）信息科技有限公司 (“we”, “us”) operates the [official Haohanyh Harness online service](https://chat.567890123.xyz/). Our research department, 芯异构公司人工智能与区块链基础前沿技术研究部, leads development and maintenance under the team name 芯异构（浩瀚银河）团队.
 
 This agreement governs your use of the official online service. Please use it only if you understand and accept this agreement. If you disagree, stop using the official service. The [MIT License](./license.md) governs downloading, modifying and self-hosting the open source code. Check who runs any third-party deployment and review that operator’s terms.
 

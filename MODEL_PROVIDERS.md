@@ -1,4 +1,4 @@
-# Haohanyh AI 模型提供商指南
+# Haohanyh Harness 模型提供商指南
 
 [使用说明](README.zh-CN.md) · [能力和预算](MODEL_CAPABILITIES.md) · [验收记录](VERIFICATION.md)
 
@@ -148,4 +148,4 @@
 | `packages/api/settings-controller/src/models.ts` | 提供商分组、默认选择和异常处理 |
 | `docs/user/guide/providers-models-page.zh.png`、`providers-custom-form.zh.png` | 列表和连接编辑页的布局参考 |
 
-教程的自定义表单展示三种协议。该快照的发现层还包含 Gemini。Haohanyh AI 在 Web 版保留单独的 Gemini 选项。Harness 支持使用已安装的模型目录和宿主侧凭据。本项目按每份 Key 获取实时目录，保留自定义连接的内存选项，增加独立生图路由、本机修订校验和浏览器迁移。布局和交互已按现有设置弹窗适配，没有移植 Harness 的插件宿主或直接复制源码、图片。Harness 使用 MIT 许可，Copyright (c) 2026 DeepSeek。本仓库保留原 [MIT 许可](LICENSE)。
+教程的自定义表单展示三种协议。该快照的发现层还包含 Gemini。Haohanyh Harness 网页版保留单独的 Gemini 选项。DeepSeek Harness 支持使用已安装的模型目录和宿主侧凭据。本项目按每份 Key 获取实时目录，保留自定义连接的内存选项，增加独立生图路由、本机修订校验和浏览器迁移。布局和交互已按现有设置弹窗适配，没有移植 DeepSeek Harness 的插件宿主或直接复制源码、图片。DeepSeek Harness 使用 MIT 许可，Copyright (c) 2026 DeepSeek。本仓库保留原 [MIT 许可](LICENSE)。

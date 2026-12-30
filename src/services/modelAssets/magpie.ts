@@ -117,7 +117,7 @@ export async function writeMagpie(assets: ExportAsset[], pass: string) {
     JSON.stringify({
       version: 1,
       created: new Date().toISOString(),
-      app: 'Haohanyh AI',
+      app: 'Haohanyh Harness',
       keys: providers.some((p) => !!p.key),
       providers,
     })

@@ -426,7 +426,7 @@ async function registerPasskey(salt: Uint8Array) {
   const options = {
     publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      rp: { id: currentRpId(), name: 'Haohanyh AI' },
+      rp: { id: currentRpId(), name: 'Haohanyh Harness' },
       user: {
         id: crypto.getRandomValues(new Uint8Array(16)),
         name: 'haohanyh-harness-api-key-vault',

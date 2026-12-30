@@ -1,4 +1,9 @@
-# Haohanyh AI
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/haohanyh-harness-dark.png">
+    <img src="docs/assets/haohanyh-harness.png" alt="Haohanyh Harness" width="336">
+  </picture>
+</h1>
 
 English | [简体中文](README.zh-CN.md) · [Goal](GOAL.md) · [Providers](MODEL_PROVIDERS.md) · [Model capabilities](MODEL_CAPABILITIES.md) · [Verification](VERIFICATION.md)
 

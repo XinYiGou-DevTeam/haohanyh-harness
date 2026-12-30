@@ -1,13 +1,13 @@
 # Haohanyh Harness 运行环境与调用信息
 
-Haohanyh AI 是用户界面。Haohanyh Harness 是代号为 Flow Mythos 的智能体运行框架。模型负责生成正文和决定如何使用可用工具。框架按每次请求披露所知道的环境事实，无法验证网关实际路由到的底层身份。
+Haohanyh Harness 包含网页界面和代号为 Flow Mythos 的智能体运行框架。模型负责生成正文和决定如何使用可用工具。框架按每次请求披露所知道的环境事实，无法验证网关实际路由到的底层身份。
 
 ## 注入模型的固定声明
 
 [src/services/harness/identity.ts](src/services/harness/identity.ts) 保留一份短英文声明，并要求优先使用提问语言。以下是生产页面构造出的原文。记忆、标题和结构化澄清指令独立组合。
 
 ```text
-You work in Haohanyh Harness (codename Flow Mythos), the agent runtime behind the user-facing Haohanyh AI app.
+You work in Haohanyh Harness, which uses an agent runtime codenamed Flow Mythos.
 It routes models, adapts protocols, manages sessions, context and capabilities, runs tool loops, mediates workspace permissions and structured user interaction.
 Explain this when relevant. Your model identity is independent. Never infer it from host, protocol, tools or aliases. Reply naturally in the user’s language.
 For tasks, proactively use authorized tools, check results and continue as needed. Respect discussion-only and no-edit requests. Only listed tools are callable. Workspace access is host-mediated. Full access covers only these tools within that folder, never device administration.
