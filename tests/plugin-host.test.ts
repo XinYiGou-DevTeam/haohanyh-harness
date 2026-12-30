@@ -2,6 +2,8 @@ import 'fake-indexeddb/auto'
 import { test } from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { digest } from '../src/services/plugins/network.js'
+import { releaseInfo } from '../src/services/plugins/releaseInfo.js'
+import { availableUpdate, compareVersions, meetsMinimum } from '../src/services/plugins/version.js'
 import { marketName, marketIndex, readIndex } from '../src/services/plugins/indexList.js'
 import assert from 'node:assert/strict'
 import { validateManifest, configFor, pluginResult } from '../src/services/plugins/contract.js'
@@ -21,6 +23,56 @@ const raw = {
 }
 const manifest = validateManifest(raw)
 const item = { ...raw, source: 'file', sha256: 'test', manifest } as Installed
+test('plugin versions compare numeric components, including optional fourth components', () => {
+  assert.equal(compareVersions('1.0.10', '1.0.9'), 1)
+  assert.equal(compareVersions('1.0.3', '1.0.3.1'), -1)
+  assert.equal(compareVersions('1.0.3.0', '1.0.3'), 0)
+  assert.equal(compareVersions('1.9007199254740993', '1.9007199254740992'), 1)
+  assert.equal(compareVersions('beta', '1.0'), undefined)
+  assert.equal(meetsMinimum('1.0.3', '1.0.3'), true)
+  assert.equal(meetsMinimum('1.0.3.0', '1.0.3+'), false)
+  assert.equal(meetsMinimum('1.0.3.1', '1.0.3+'), true)
+  assert.equal(meetsMinimum('1.0.2', '1.0.3'), false)
+})
+test('a minimum is optional and must permit the published release itself', () => {
+  const release = { ...raw, version: '1.0.4' }
+  for (const minVersion of ['', '1.0.3+', '1.0.4']) {
+    assert.equal(validateManifest({ ...release, minVersion }).minVersion, minVersion)
+  }
+  for (const minVersion of [null, 1, ' ', '1..3', '1.0.3++', '1.0.4+', '1.0.5', 'v1.0.3']) {
+    assert.throws(() => validateManifest({ ...release, minVersion }))
+  }
+  assert.equal(availableUpdate('1.0.5', 'hash', release), undefined)
+  assert.deepEqual(availableUpdate('1.0.3', 'hash'), { sha256: 'hash' })
+  assert.deepEqual(availableUpdate('1.0.3', 'hash', release), { sha256: 'hash', version: '1.0.4' })
+  for (const minVersion of ['', '1.0.3', '1.0.5', 'oops']) {
+    assert.equal(availableUpdate('1.0.3', 'hash', { ...release, minVersion })?.required, undefined)
+  }
+  const strict = { ...release, minVersion: '1.0.3+' }
+  assert.equal(availableUpdate('1.0.3', 'hash', strict)?.required, '1.0.3+')
+  assert.equal(availableUpdate('legacy', 'hash', strict)?.required, undefined)
+})
+test('background checks read one literal registration without executing downloaded code', () => {
+  const read = (source: string) => releaseInfo(new TextEncoder().encode(source), 'test')
+  const registration =
+    "definePlugin({id:'test', 'version':'1.0.4', minVersion:'1.0.3+', renderPage(){}})"
+  assert.deepEqual(read("throw Error('never execute');" + registration), {
+    version: '1.0.4',
+    minVersion: '1.0.3+',
+  })
+  for (const source of [
+    '//' + registration,
+    'function nested(){' + registration + '}',
+    registration + ';' + registration,
+    registration.replace('test', 'other'),
+    registration.replace("'1.0.3+'", 'minimum()'),
+    registration.replace('renderPage(){}', "version:'2'"),
+    registration.replace('renderPage(){}', '...other'),
+    registration.replace('renderPage(){}', "[key]:'2'"),
+  ]) {
+    assert.equal(read(source), undefined)
+  }
+})
 test('strict manifest, reserved names, config migration, display fallback', () => {
   for (const patch of [
     { id: 'Bad' },
@@ -225,6 +277,7 @@ test('sample index identifies each actual JS file and the SHA-256 of its UTF-8 b
     assert.equal(entry.source, new URL('plugins/' + file, marketIndex).href)
     const bytes = await readFile(new URL(file, dir))
     assert.equal(await digest(new Uint8Array(bytes)), entry.sha256)
+    assert.equal(releaseInfo(bytes, entry.id)?.version, entry.version)
     const source = script(bytes)
     for (const key of ['id', 'version', 'name', 'description']) {
       assert.ok(source.includes(key + ": '" + entry[key] + "'"))

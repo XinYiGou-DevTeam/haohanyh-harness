@@ -9,6 +9,26 @@ import { showToast } from '../base/toastState.js'
 import { Permissions } from './PluginView.js'
 import styles from './Plugins.module.css'
 
+export function UpdateNotice({ item }: { item: Installed }) {
+  const t = useTranslate()
+  const { version, required } = item.update ?? {}
+  if (required) {
+    const exclusive = required.endsWith('+')
+    return (
+      <p role="alert">
+        {t(exclusive ? 'pluginRequireAbove' : 'pluginRequireAtLeast', {
+          version: exclusive ? required.slice(0, -1) : required,
+        })}
+      </p>
+    )
+  }
+  return (
+    <p>
+      {version && version !== item.version ? t('pluginAvailable', { version }) : t('pluginChanged')}
+    </p>
+  )
+}
+
 export function Details({ item }: { item: Installed }) {
   const t = useTranslate(),
     m = item.manifest
@@ -95,6 +115,7 @@ export function PluginReview({
             {previous.name} · {previous.version}
             {previous.version !== item.version && ' → ' + item.version}
           </strong>
+          {previous.update?.required && <UpdateNotice item={previous} />}
           {previous.version === item.version && previous.sha256 !== item.sha256 && (
             <p>{t('pluginSameVersion')}</p>
           )}

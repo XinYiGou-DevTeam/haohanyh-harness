@@ -944,7 +944,7 @@ def combined(browser):
         manager(p)
         row = v.get_by_role("article").filter(has_text=NAME)
         expect(row).to_contain_text("来源内容已变更")
-        expect(button(sidebar, "Harness增强")).to_have_count(0)
+        expect(button(sidebar, "Harness增强")).to_be_visible()
         button(row, "详情").click()
         button(row, "卸载").click()
         dialog.get_by_role("checkbox").check()

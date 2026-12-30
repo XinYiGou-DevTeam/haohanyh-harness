@@ -4,13 +4,14 @@ import type { Installed } from '../../services/plugins/db.js'
 import {
   checkUpdate,
   dismissUpdate,
+  noteUpdateShown,
   usePlugins,
   type Candidate,
 } from '../../services/plugins/manager.js'
 import { PluginError } from '../../services/plugins/schema.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
-import { PluginReview } from './PluginReview.js'
+import { PluginReview, UpdateNotice } from './PluginReview.js'
 import styles from './Plugins.module.css'
 
 export function PluginUpdates() {
@@ -25,6 +26,11 @@ function UpdatePrompt({ item }: { item: Installed }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const controller = useRef<AbortController>()
+  useEffect(() => {
+    if (visible) {
+      noteUpdateShown(item)
+    }
+  }, [visible, item])
   useEffect(() => {
     // Let an existing permission request or other dialog finish first.
     let opener: Element | null = null
@@ -92,8 +98,10 @@ function UpdatePrompt({ item }: { item: Installed }) {
     >
       <strong>
         {item.name} · {item.version}
+        {item.update?.required && ' → ' + item.update.version}
       </strong>
-      <p>{t('pluginPaused')}</p>
+      <UpdateNotice item={item} />
+      {!item.update?.required && <p>{t('pluginOptional')}</p>}
       <small>
         {t('pluginSource')} · {item.source}
       </small>

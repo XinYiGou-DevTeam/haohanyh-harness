@@ -3,7 +3,7 @@ import json
 import subprocess
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-from plugins_browser import setup, button, manager, install, BASE
+from plugins_browser import setup, button, manager, install, BASE, ROOT
 
 # No listener or network service. Playwright forwards only synthetic sync traffic.
 WORKER = '''
@@ -103,6 +103,24 @@ def check(browser,worker):
         click(b,'确认安装');expect(b.get_by_role('dialog')).to_have_count(0)
         expect(button(demo,'启用插件')).to_be_enabled();expect(button(b,'插件实验室')).to_have_count(0)
         expect(b.locator('iframe')).to_have_count(0)
+        # Reviewing a newer version on A must not turn off the approved version on B.
+        click(a,'已安装')
+        local = a.get_by_role('article').filter(has_text='插件实验室')
+        button(local,'启用插件').click();fresh(a);fresh(b);click(b,'已安装')
+        expect(button(b,'插件实验室')).to_be_visible()
+        source = BASE+'plugin-demo.plugin.js'
+        newer = (ROOT/'plugin-demo.plugin.js').read_text('utf8').replace('1.0.0','1.0.1')
+        a.route(source,lambda r:r.fulfill(body=newer,headers={'Access-Control-Allow-Origin':'*'}))
+        click(a,'已安装');button(local,'配置').click();button(local,'检查更新').click()
+        click(a,'确认更新');expect(local).to_contain_text('1.0.1')
+        before = net.count(source)
+        fresh(a);fresh(b);click(b,'已安装')
+        expect(demo).to_have_count(2)
+        expect(button(demo,'停用插件')).to_have_attribute('aria-checked','true')
+        expect(button(demo,'检查插件')).to_be_visible()
+        button(b,'插件实验室').click()
+        expect(b.frame_locator('iframe[title="plugin-demo"]').locator('h2')).to_be_visible()
+        assert net.count(source) == before
         assert not ea and not eb
         print('PASS JSON, unpair isolation, no passive fetch, local decline, pairing, divergent offline changes, retry, toggle, uninstall, reinstall, failed rotation recovery, revoke, re-pair and stale approval')
     finally:

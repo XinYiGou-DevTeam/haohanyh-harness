@@ -16,6 +16,8 @@ import {
 import {
   needsUpdate,
   checkUpdate,
+  blocked,
+  refreshSources,
   active,
   reloadPlugins,
   prepareInstall,
@@ -32,7 +34,7 @@ import { OpenSiderButton } from '../sider/OpenSiderButton.js'
 import { useMobileSider, closeMobileSider } from '../sider/mobileSiderState.js'
 import { ManagerPrompts } from '../messages/FileToolCard.js'
 import { PluginConfig } from './PluginConfig.js'
-import { Details, PluginReview } from './PluginReview.js'
+import { Details, PluginReview, UpdateNotice } from './PluginReview.js'
 import { AddButton, PluginLogo } from './PluginControls.js'
 import { exampleFile, examples } from './examples.js'
 import { closePlugin, PLUGIN_MANAGER, usePluginFocus, openPlugin } from './PluginView.js'
@@ -192,6 +194,9 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
         return
       }
       let refreshed = true
+      if (section === 'pluginInstalled') {
+        await refreshSources()
+      }
       if (section === 'pluginBrowse' && (source !== 'custom' || index.trim())) {
         refreshed = await load(signal, source)
       }
@@ -428,9 +433,13 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                           {item.source === 'file' ? t('pluginFilename') : item.source}
                           {!shareable(item.source) && ' · ' + t('pluginLocal')}
                         </small>
-                        {item.blocked && <p role="alert">{t(item.blocked)}</p>}
+                        {item.blocked === 'pluginHash' ? (
+                          <p role="alert">{t('pluginHash')}</p>
+                        ) : (
+                          needsUpdate(item) && <UpdateNotice item={item} />
+                        )}
                         {item.offline && (
-                          <p>{t(item.blocked ? 'pluginDownload' : 'pluginOffline')}</p>
+                          <p>{t(blocked(item) ? 'pluginDownload' : 'pluginOffline')}</p>
                         )}
                       </div>
                       <div className={css.buttons}>
@@ -452,7 +461,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                           data-on={item.enabled}
                           aria-checked={item.enabled}
                           aria-label={t(item.enabled ? 'pluginDisable' : 'pluginEnable')}
-                          disabled={busy || (!item.enabled && !!item.blocked)}
+                          disabled={busy || (!item.enabled && blocked(item))}
                           onClick={() => void run(() => toggle(item, !item.enabled))}
                         />
                       </div>

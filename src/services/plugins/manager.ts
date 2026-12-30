@@ -3,6 +3,7 @@ import type { EnhanceTab } from '../enhance/slash.js'
 import { revokeEnhance } from '../enhance/state.js'
 import { create } from 'zustand'
 import { isPageCurrent } from '../pageOwnership.js'
+import { readStorage, writeStorage } from '../storage.js'
 import {
   approval,
   identity,
@@ -15,7 +16,8 @@ import {
 } from './db.js'
 import { configFor, configValue, validateManifest, type Config } from './contract.js'
 import { check, PluginError } from './schema.js'
-import { digest, download, publicUrl, script, scriptLimit, SourceUnavailable } from './network.js'
+import { digest, download, publicUrl, script, scriptLimit } from './network.js'
+import { availableUpdate, meetsMinimum } from './version.js'
 import { revokeInstances, Sandbox } from './sandbox.js'
 import { listKey, matches, pendingKey, visiblePending } from './list.js'
 
@@ -34,7 +36,8 @@ export const usePlugins = create<{
   error?: boolean
   ready: boolean
 }>(() => ({ items: [], pending: [], updates: [], ready: false }))
-const checked = new Set<string>()
+const today = () => new Date().toDateString()
+const checked = new Map<string, string>()
 const checking = new Map<string, Promise<void>>()
 const epochs = new Map<string, number>()
 const epoch = (id: string) => epochs.get(id) ?? 0
@@ -48,11 +51,25 @@ export function invalidate(id: string) {
   }
 }
 export const installed = (id: string) => usePlugins.getState().items.find((i) => i.id === id)
+export function blocked(item: Installed) {
+  // A legacy pluginChanged record only meant the remote bytes changed.
+  return item.blocked === 'pluginHash' || !!item.update?.required
+}
 export function active(item: Installed) {
-  return item.enabled && !item.blocked && item.approval === approval(item)
+  return item.enabled && !blocked(item) && item.approval === approval(item)
 }
 export function needsUpdate(item: Installed) {
-  return item.blocked === 'pluginChanged' && item.source !== 'file'
+  return item.source !== 'file' && (item.blocked === 'pluginChanged' || !!item.update)
+}
+// A mandatory notice must neither be suppressed by nor reset today's ordinary reminder.
+function reminderKey(item: Installed) {
+  return (item.update?.required ? 'plugin-required:' : 'plugin-reminder:') + item.id
+}
+function reminder(item: Installed) {
+  return [item.generation, today(), item.update?.required ?? ''].join(':')
+}
+export function noteUpdateShown(item: Installed) {
+  writeStorage(reminderKey(item), reminder(item))
 }
 function notifyUpdate(item: Installed) {
   const live = installed(item.id)
@@ -60,14 +77,18 @@ function notifyUpdate(item: Installed) {
   if (
     live?.enabled &&
     needsUpdate(live) &&
+    live.blocked !== 'pluginHash' &&
     live.generation === item.generation &&
+    readStorage(reminderKey(live)) !== reminder(live) &&
     !updates.some((u) => u.id === item.id)
   ) {
     usePlugins.setState({ updates: [...updates, live] })
   }
 }
 export function dismissUpdate(item: Installed) {
-  usePlugins.setState((s) => ({ updates: s.updates.filter((u) => u !== item) }))
+  usePlugins.setState((s) => ({
+    updates: s.updates.filter((u) => u.generation !== item.generation || u.id !== item.id),
+  }))
 }
 export function lease(item: Installed) {
   const token = epoch(item.id)
@@ -133,6 +154,7 @@ export async function reloadPlugins() {
     }
     for (const old of usePlugins.getState().items) {
       if (
+        active(old) &&
         !valid.some(
           (m) => active(m) && m.approval === old.approval && m.generation === old.generation
         )
@@ -141,9 +163,14 @@ export async function reloadPlugins() {
       }
     }
     const { updates: queued } = usePlugins.getState()
-    const updates = queued.filter((u) =>
-      valid.some(
-        (i) => i.id === u.id && i.generation === u.generation && i.enabled && needsUpdate(i)
+    const updates = queued.flatMap((u) =>
+      valid.filter(
+        (i) =>
+          i.id === u.id &&
+          i.generation === u.generation &&
+          i.enabled &&
+          i.blocked !== 'pluginHash' &&
+          needsUpdate(i)
       )
     )
     usePlugins.setState({ items: valid, pending, updates, ready: true, error })
@@ -155,17 +182,14 @@ export async function reloadPlugins() {
   }
 }
 export async function initPlugins() {
-  window.addEventListener('online', () => {
-    checked.clear()
-    void checkSources()
+  window.addEventListener('online', refreshSources)
+  window.addEventListener('focus', () => void checkSources())
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      void checkSources()
+    }
   })
   await reloadPlugins()
-  // A previously blocked plugin cannot trigger another first-use check.
-  for (const item of usePlugins.getState().items) {
-    if (needsUpdate(item)) {
-      notifyUpdate(item)
-    }
-  }
   void checkSources()
 }
 export async function probe(
@@ -177,13 +201,8 @@ export async function probe(
 ): Promise<Candidate> {
   check(bytes.length <= scriptLimit, 'pluginProbe')
   const sha256 = await digest(bytes)
-  // Direct installs, index checks and pending reviews also observe the remote bytes.
-  // Pause the old grant even if the new descriptor is invalid or its ID has changed.
   const known =
     source === 'file' ? undefined : usePlugins.getState().items.find((i) => i.source === source)
-  if (known && !known.blocked && known.sha256 !== sha256) {
-    await mark(known, { blocked: 'pluginChanged', checked: Date.now(), offline: false })
-  }
   check(!expected?.sha256 || expected.sha256.toLowerCase() === sha256, 'pluginHash')
   const box = new Sandbox('probe', '', signal)
   try {
@@ -196,7 +215,7 @@ export async function probe(
         (!expected?.version || expected.version === version),
       'pluginInvalid'
     )
-    const previous = installed(id)
+    let previous = installed(id)
     const item: Installed = {
       id,
       name,
@@ -212,6 +231,21 @@ export async function probe(
     }
     checkRelease(item)
     noConflict(item)
+    // A direct link, catalog entry or pending review can also reveal an update.
+    if (known) {
+      checkRelease({ ...known, version, sha256 })
+      const update =
+        known.sha256 !== sha256 ? availableUpdate(known.version, sha256, manifest) : undefined
+      await mark(known, { update, checked: Date.now(), offline: false })
+      previous = installed(id)
+      check(
+        previous && previous.generation === known.generation && previous.enabled === known.enabled,
+        'pluginStale'
+      )
+      if (needsUpdate(previous)) {
+        noteUpdateShown(previous)
+      }
+    }
     item.approval = approval(item)
     return { item, bytes, previous, pending }
   } finally {
@@ -249,15 +283,17 @@ export async function approve(candidate: Candidate) {
   const { item, bytes, previous, pending } = candidate
   checkRelease(item)
   check(item.approval === approval(item) && (await digest(bytes)) === item.sha256, 'pluginHash')
-  if (previous) {
-    invalidate(item.id)
-  }
   await transaction(async (tx) => {
     const store = tx.objectStore('installed')
     if (previous) {
       const live = await same(tx, previous)
       // A remote switch or a new source check may have invalidated the open review.
-      check(live.enabled === previous.enabled && live.blocked === previous.blocked, 'pluginStale')
+      check(
+        live.enabled === previous.enabled &&
+          live.blocked === previous.blocked &&
+          live.update?.sha256 === previous.update?.sha256,
+        'pluginStale'
+      )
     } else {
       check(!(await store.get(item.id)), 'pluginConflict')
     }
@@ -286,8 +322,9 @@ export async function approve(candidate: Candidate) {
       await onChange?.(tx, 'install', item)
     }
   })
-  checked.add(item.id)
+  // Only a committed replacement should close the previous instance.
   await reloadPlugins()
+  checked.set(item.id, today())
 }
 export async function toggle(item: Installed, enabled: boolean, remote = false) {
   invalidate(item.id)
@@ -303,6 +340,9 @@ export async function toggle(item: Installed, enabled: boolean, remote = false) 
     }
   })
   await reloadPlugins()
+  if (enabled) {
+    void checkSources()
+  }
 }
 export async function uninstall(item: Installed, removeData: boolean, remote = false) {
   invalidate(item.id)
@@ -335,21 +375,47 @@ export async function configure(item: Installed, key: string, value: Config[stri
   })
   await reloadPlugins()
 }
-async function mark(item: Installed, patch: Partial<Installed>, background = false) {
-  const notify = await transaction(async (tx) => {
+type SourcePatch = Pick<Installed, 'checked' | 'offline' | 'update'> | { blocked: 'pluginHash' }
+async function mark(item: Installed, patch: SourcePatch, background = false) {
+  await transaction(async (tx) => {
     const live = await same(tx, item)
-    // A slow background response must never revoke a newly approved installation.
-    if (patch.blocked) {
-      invalidate(item.id)
+    // A slow background check must not supersede a more recent manual review.
+    if (background && live.update?.sha256 !== item.update?.sha256) {
+      return
     }
-    await tx.objectStore('installed').put({ ...live, ...patch }, live.id)
-    // A concurrent manual review may have already handled this change.
-    return background && !live.blocked && patch.blocked === 'pluginChanged'
+    const next = { ...live, ...patch }
+    if ('update' in patch && next.blocked === 'pluginChanged') {
+      delete next.blocked
+    }
+    await tx.objectStore('installed').put(next, live.id)
   })
   await reloadPlugins()
-  if (notify) {
+  if (background) {
     notifyUpdate(item)
   }
+}
+
+async function readUpdate(item: Installed, bytes: Uint8Array, sha256: string) {
+  let release
+  try {
+    const { releaseInfo } = await import('./releaseInfo.js')
+    release = releaseInfo(bytes, item.id)
+  } catch {
+    // The source may be temporarily invalid or use a dynamic registration.
+  }
+  if (!release || (release.minVersion && !meetsMinimum(release.version, release.minVersion))) {
+    // Unrecognized content cannot set or withdraw a known minimum.
+    return item.update?.required ? item.update : availableUpdate(item.version, sha256)
+  }
+  try {
+    checkRelease({ ...item, version: release.version, sha256 })
+  } catch {
+    // An unpinned release can be announced but cannot impose a minimum on Enhance.
+    return item.update?.required
+      ? item.update
+      : availableUpdate(item.version, sha256, { version: release.version })
+  }
+  return availableUpdate(item.version, sha256, release)
 }
 async function remote(item: Installed, manual: boolean, signal?: AbortSignal) {
   let bytes: Uint8Array<ArrayBuffer>
@@ -359,37 +425,42 @@ async function remote(item: Installed, manual: boolean, signal?: AbortSignal) {
     if (signal?.aborted) {
       throw e
     }
-    if (e instanceof PluginError && !(e instanceof SourceUnavailable)) {
-      await mark(item, { blocked: 'pluginChanged' }, !manual)
+    await mark(item, { offline: true }, !manual)
+    if (manual && e instanceof PluginError) {
       throw e
     }
-    await mark(item, { offline: true })
     check(!manual, 'pluginDownload')
     return
   }
-  const changed = (await digest(bytes)) !== item.sha256
-  await mark(
-    item,
-    {
-      checked: Date.now(),
-      offline: false,
-      ...(changed ? { blocked: 'pluginChanged' as const } : {}),
-    },
-    !manual
-  )
-  if (manual && (changed || item.blocked)) {
+  const sha256 = await digest(bytes)
+  const changed = sha256 !== item.sha256
+  const update = changed ? await readUpdate(item, bytes, sha256) : undefined
+  signal?.throwIfAborted()
+  if (manual && (update || item.blocked === 'pluginHash')) {
     return probe(item.source, bytes, { id: item.id }, undefined, signal)
   }
+  await mark(item, { checked: Date.now(), offline: false, update }, !manual)
   return undefined
 }
 export function checkUpdate(item: Installed, signal?: AbortSignal) {
   return remote(item, true, signal)
 }
-// Check only the digest in the background. Probing runs the new registration
-// script in a sandbox and still requires an explicit review action.
+export function refreshSources() {
+  checked.clear()
+  return checkSources()
+}
 async function checkSources() {
   for (const item of usePlugins.getState().items) {
-    const current = lease(item)
+    // Keep checking a paused version so a withdrawn minimum can restore it.
+    const current = () => {
+      const live = installed(item.id)
+      return (
+        isPageCurrent() &&
+        !!live?.enabled &&
+        live.generation === item.generation &&
+        live.blocked !== 'pluginHash'
+      )
+    }
     if (item.source !== 'file' && current()) {
       // A failed check for one source must not prevent checks for the rest.
       await checkSource(item, current).catch(() => {})
@@ -412,7 +483,7 @@ export async function verifiedSource(
   return script(bytes)
 }
 async function checkSource(item: Installed, current: () => boolean, signal?: AbortSignal) {
-  if (item.source !== 'file' && !checked.has(item.id)) {
+  if (item.source !== 'file' && checked.get(item.id) !== today()) {
     const key = item.id + ':' + item.generation + ':' + epoch(item.id)
     if (!checking.has(key)) {
       checking.set(
@@ -420,7 +491,7 @@ async function checkSource(item: Installed, current: () => boolean, signal?: Abo
         remote(item, false, signal)
           .then(() => {
             if (current()) {
-              checked.add(item.id)
+              checked.set(item.id, today())
             }
           })
           .finally(() => checking.delete(key))

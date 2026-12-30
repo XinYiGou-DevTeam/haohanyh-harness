@@ -1,7 +1,4 @@
-import { bounded, check, record, size, PluginError } from './schema.js'
-import { translateCurrentMessage as t } from '../../i18n/messages.js'
-
-export class SourceUnavailable extends PluginError {}
+import { bounded, check, record, size } from './schema.js'
 
 export function publicUrl(raw: unknown, local = false) {
   bounded(raw, 2048)
@@ -87,11 +84,10 @@ export async function download(url: URL, limit = scriptLimit, signal?: AbortSign
     referrerPolicy: 'no-referrer',
     signal: AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]),
   })
-  if (!response.ok) {
-    throw new SourceUnavailable(t('pluginDownload'))
-  }
   check(
-    !response.redirected && !/text\/html/i.test(response.headers.get('Content-Type') ?? ''),
+    response.ok &&
+      !response.redirected &&
+      !/text\/html/i.test(response.headers.get('Content-Type') ?? ''),
     'pluginDownload'
   )
   return limitedBytes(response, limit)

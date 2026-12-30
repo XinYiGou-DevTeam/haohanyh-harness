@@ -2,6 +2,7 @@ import type { ToolDefinition } from '../api/types.js'
 import { safeLabel } from '../harness/types.js'
 import type { CardSize, PluginResult } from './catalog.js'
 import { publicUrl } from './network.js'
+import { meetsMinimum } from './version.js'
 import { check, bounded, record, toolName, reserved, validateSchema, jsonSize } from './schema.js'
 
 export type Grants = {
@@ -26,6 +27,7 @@ export type Manifest = {
   name: string
   pageTitle?: string
   version: string
+  minVersion?: string
   description: string
   permissions: Grants
   config: Field[]
@@ -64,6 +66,7 @@ export function validateManifest(m: unknown): Manifest {
     'name',
     'pageTitle',
     'version',
+    'minVersion',
     'description',
     'permissions',
     'config',
@@ -75,6 +78,10 @@ export function validateManifest(m: unknown): Manifest {
   bounded(m.name, 80)
   bounded(m.description, 1024)
   bounded(m.version, 48)
+  if ('minVersion' in m) {
+    check(typeof m.minVersion === 'string' && m.minVersion.length <= 49)
+    check(!m.minVersion || meetsMinimum(m.version, m.minVersion))
+  }
   if ('pageTitle' in m) {
     bounded(m.pageTitle, 80)
     check(m.renderPage === true)

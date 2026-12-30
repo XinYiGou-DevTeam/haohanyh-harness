@@ -200,7 +200,8 @@ async function reconcile(tx: Transaction, state: List, remote: Operation[]) {
     const review = { ...head, pairing: state.device }
     const old = await pending.get(pendingKey(review))
     if (!live || !matches(live, head) || live.generation !== head.generation) {
-      if (live?.source === head.source && live.enabled) {
+      // A pending replacement does not revoke the approved local version.
+      if (live?.source === head.source && live.enabled && !head.enabled) {
         invalidate(live.id)
         await installed.put({ ...live, enabled: false }, live.id)
       }
@@ -324,7 +325,7 @@ export function pair(input?: string, rotate = false) {
         next.clock = Math.max(next.clock, op.clock)
       }
       const local = await tx.objectStore('installed').getAll()
-      // An unapproved replacement may coexist with an older, paused local install.
+      // An unapproved replacement may coexist with an older local install.
       // Migrate the desired remote version without granting the replacement locally.
       const prior = rotate && old ? fold([...old.ops, ...old.queue]) : undefined
       if (prior) {

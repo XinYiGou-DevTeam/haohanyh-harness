@@ -3,6 +3,7 @@ import { storageKey } from '../storage.js'
 import { isPageCurrent } from '../pageOwnership.js'
 import type { PluginRef } from './catalog.js'
 import type { Config, Manifest } from './contract.js'
+import type { PluginUpdate } from './version.js'
 import { check, jsonSize, size } from './schema.js'
 
 export type Installed = PluginRef & {
@@ -11,6 +12,7 @@ export type Installed = PluginRef & {
   approval: string
   generation: string
   checked?: number
+  update?: PluginUpdate
   blocked?: 'pluginHash' | 'pluginChanged'
   offline?: boolean
   config: Config
