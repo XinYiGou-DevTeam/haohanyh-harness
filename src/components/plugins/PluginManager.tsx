@@ -233,6 +233,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
   const discover = section === 'pluginBrowse'
   const local = entries === 'offline'
   const catalog = local ? examples : entries
+  const installedById = new Map(items.map((item) => [item.id, item]))
   return (
     <section
       aria-label={t('plugins')}
@@ -517,33 +518,43 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
           )}
           {discover && catalog?.length === 0 && <p>{t('pluginIndexEmpty')}</p>}
           {discover &&
-            catalog?.map((entry) => (
-              <article key={entry.id} className={css.row}>
-                <div className={css.line}>
-                  <PluginLogo id={entry.id} />
-                  <div className={css.description}>
-                    <h3>
-                      {entry.name}
-                      <small>{entry.version}</small>
-                    </h3>
-                    <p>{entry.description}</p>
-                    <small>
-                      {entry.author} ·{' '}
-                      {local ? t('pluginLocal') : source === 'market' ? marketName : entry.source}
-                    </small>
+            catalog?.map((entry) => {
+              const existing = installedById.get(entry.id)
+              return (
+                <article key={entry.id} className={css.row}>
+                  <div className={css.line}>
+                    <PluginLogo id={entry.id} />
+                    <div className={css.description}>
+                      <h3>
+                        {entry.name}
+                        <small>{entry.version}</small>
+                      </h3>
+                      <p>{entry.description}</p>
+                      <small>
+                        {entry.author} ·{' '}
+                        {local ? t('pluginLocal') : source === 'market' ? marketName : entry.source}
+                      </small>
+                    </div>
+                    <div className={css.buttons}>
+                      <button
+                        className={css.configure}
+                        disabled={busy}
+                        onClick={() => {
+                          if (existing) {
+                            change('pluginInstalled')
+                            expand(existing.id + ':' + existing.generation)
+                          } else {
+                            inspect(local ? exampleFile(entry.id) : entry.source, entry)
+                          }
+                        }}
+                      >
+                        {t(existing ? 'pluginInfo' : 'pluginCheck')}
+                      </button>
+                    </div>
                   </div>
-                  <div className={css.buttons}>
-                    <button
-                      className={css.configure}
-                      disabled={busy}
-                      onClick={() => inspect(local ? exampleFile(entry.id) : entry.source, entry)}
-                    >
-                      {t('pluginCheck')}
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              )
+            })}
         </div>
       </div>
       {adding && (
