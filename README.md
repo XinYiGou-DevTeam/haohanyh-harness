@@ -9,7 +9,7 @@ English | [简体中文](README.zh-CN.md) · [Plugin development](examples/plugi
 
 Haohanyh Harness builds on [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo) and [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH). It supports streaming chat, image generation and model-directed illustration during conversations.
 
-Inspired by [DSH’s approach to plugin development](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/index.md), our plugin system lets developers register tools for the agent and add standalone pages in a single JavaScript file. [Qoder’s custom model settings](https://docs.qoder.com/qoder/custom-models) informed our model management interface. [CC Switch](https://github.com/farion1231/cc-switch) and other agent tools inspired how we handle provider switching and configuration transfers.
+Inspired by [DSH’s approach to plugin development](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/index.md), our plugin system lets developers register tools for the agent and add standalone pages in a single JavaScript file. [Qoder’s custom model selector](https://docs.qoder.com/qoder/model-selector) informed our model management interface. [CC Switch](https://github.com/farion1231/cc-switch) and other agent tools inspired how we handle provider switching and configuration transfers.
 
 The interface uses React, TypeScript, Rspack and Zustand. Chat history and images are stored in the current browser’s IndexedDB.
 

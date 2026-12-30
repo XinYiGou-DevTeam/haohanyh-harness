@@ -9,7 +9,7 @@
 
 Haohanyh Harness 基于 [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo) 和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）开发，支持流式对话、图片生成和对话中按需配图。
 
-插件系统借鉴了 [DSH 的插件开发模式](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/index.zh.md)。开发者用一个 JavaScript 文件就能为智能体注册工具、添加独立页面。模型管理参考了 [Qoder 的自定义模型设置](https://docs.qoder.com/zh/qoder/custom-models)，提供商切换和配置迁移则受到 [CC Switch](https://github.com/farion1231/cc-switch) 等 Agent 工具的启发。
+插件系统借鉴了 [DSH 的插件开发模式](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/index.zh.md)。开发者用一个 JavaScript 文件就能为智能体注册工具、添加独立页面。模型管理参考了 [Qoder 的自定义模型选择器](https://docs.qoder.com/zh/qoder/model-selector)，提供商切换和配置迁移则受到 [CC Switch](https://github.com/farion1231/cc-switch) 等 Agent 工具的启发。
 
 界面使用 React、TypeScript、Rspack 和 Zustand 构建。会话历史和图片保存在当前浏览器的 IndexedDB。
 
