@@ -15,6 +15,8 @@ The interface uses React, TypeScript, Rspack and Zustand. Chat history and image
 
 ## Run locally
 
+For 1.0.7, place the matching `haohanyh-community-market` checkout beside this repository, or point `ENHANCE_MARKET` at it for the host build. Include the checked-in `haohanyh-harness-enhance/dist/page-1.0.7.json` and the current plugin entry. Both local and static builds verify the page against an embedded digest. The local service also serves a pinned plugin fixture. A standalone build environment needs those market files available before compilation.
+
 Install Node.js 22.12 or newer and pnpm. On Windows, double-click [start.cmd](start.cmd). It installs missing dependencies on first use. Keep the window open while using the app.
 
 You can also run the following commands in the repository root. After installation, `pnpm start` builds the local app and starts the Node.js server with API forwarding in one step. Use `pnpm build` for a separate static deployment.
@@ -98,9 +100,11 @@ Browsing fetches the [public index](https://raw.githubusercontent.com/XinYiGou-D
 
 ### Harness Enhance
 
-**Haohanyh Harness Enhance** is at 1.0.6. The host verifies each supported release by exact ID, source, permission set and SHA-256, then caps features to the installed plugin version. Reviewed older releases keep only their versioned capabilities. See the [versioning and recovery guide](docs/HARNESS_ENHANCE_VERSIONING.md). Update the host before installing. Open **Plugins → Discover**, search for `Haohanyh Harness` and review the permissions before installing. For offline installation, import the original `plugins/haohanyh-harness-enhance.plugin.js` from the matching market checkout through **Add plugin**. Select **Harness Enhancements** in the sidebar to manage MCP servers, skills, extensions, userscripts, chats, usage and settings.
+**Haohanyh Harness Enhance** is at 1.0.7. The host verifies each supported release by exact ID, source, permission set and SHA-256, then caps features to the installed plugin version. Reviewed older releases keep only their versioned capabilities. See the [versioning and recovery guide](docs/HARNESS_ENHANCE_VERSIONING.md). Update the host before installing. Open **Plugins → Discover**, search for `Haohanyh Harness` and review the permissions before installing. For offline installation, import the original `plugins/haohanyh-harness-enhance.plugin.js` from the matching market checkout through **Add plugin**. Select **Harness Enhancements** in the sidebar to manage MCP servers, skills, extensions, userscripts, chats, usage and settings.
 
-See the [browser assistant guide](browser-extension/README.md#english) for Chrome and Edge setup, page permissions, the nine userscript channels and AI review. Local scripts can be edited and exported without the assistant or a model. Upgrades through 1.0.6 preserve existing skills, chat selections and browser data. Older plugin versions receive only their reviewed host capabilities. The assistant is versioned separately at 1.0.6. Disabling or uninstalling preserves them unless you explicitly delete private plugin data during uninstall. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness%E5%A2%9E%E5%BC%BA).
+The market maintains the seven tabs under `haohanyh-harness-enhance/src/`. Harness verifies the full archive and each internal file, runs it in an opaque iframe, and exposes host API 1.0.0 through a dedicated port. Install the updated host first, then approve the 1.0.6 → 1.0.7 update. The host keeps IndexedDB version 3 and Enhance schema 1. No reinstall or cache reset is needed. Chat, project and workspace identities remain authoritative in Harness. After initial verification, cached pages work without the market. Source changes and compatible downgrades require explicit consent.
+
+See the [browser assistant guide](browser-extension/README.md#english) for Chrome and Edge setup, page permissions, the nine userscript channels and AI review. Local scripts can be edited and exported without the assistant or a model. Upgrades through 1.0.7 preserve existing skills, chat selections and browser data. Older plugin versions receive only their reviewed host capabilities. The assistant is versioned separately at 1.0.6. Disabling or uninstalling preserves them unless you explicitly delete private plugin data during uninstall. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness%E5%A2%9E%E5%BC%BA).
 
 ### Optional list sync
 

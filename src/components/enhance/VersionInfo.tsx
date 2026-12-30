@@ -1,18 +1,11 @@
 import { useTranslate } from '../../i18n/index.js'
 import type { Installed } from '../../services/plugins/db.js'
 import { compareVersions } from '../../services/plugins/version.js'
-import {
-  enhanceVersion,
-  reviewed,
-  dataVersion,
-  browserProtocol,
-  supports,
-} from '../../services/enhance/versions.js'
+import { enhanceVersion, reviewed } from '../../services/enhance/versions.js'
 import { useEnhance } from '../../services/enhance/state.js'
 import { usePlugins } from '../../services/plugins/manager.js'
-import { openPluginManager } from '../plugins/PluginView.js'
 
-export function VersionInfo({ item, settings = false }: { item: Installed; settings?: boolean }) {
+export function VersionInfo({ item }: { item: Installed }) {
   const t = useTranslate()
   const reason = useEnhance((s) => s.reason)
   const live = usePlugins((s) => s.items.find((i) => i.id === item.id)) ?? item
@@ -50,25 +43,6 @@ export function VersionInfo({ item, settings = false }: { item: Installed; setti
             {t('enhanceNewer')} {enhanceVersion} · {t('enhanceChanges')}
           </small>
         </div>
-      )}
-      {settings && (
-        <p>
-          {live.version === enhanceVersion && t('enhanceChanges') + ' · '}
-          {supports(live.version, 'versioning') && (
-            <small>
-              {t('enhanceFormat')} {dataVersion} · {t('enhanceProtocol')} {browserProtocol} ·{' '}
-            </small>
-          )}
-          <a
-            href="#plugins"
-            onClick={(event) => {
-              event.preventDefault()
-              openPluginManager(event.currentTarget, item.id)
-            }}
-          >
-            {t('pluginUpdate')}
-          </a>
-        </p>
       )}
     </div>
   )

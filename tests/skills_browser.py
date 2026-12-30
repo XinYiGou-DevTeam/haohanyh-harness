@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
-from enhance_browser import SCRIPT
+from enhance_browser import SCRIPT, enhance_frame, enhance_view
 from plugins_browser import button, install, manager, setup, URL
 
 
@@ -39,13 +39,13 @@ allowed-tools: Read
         path = Path(tmp) / 'SKILL.md'
         path.write_text(text, encoding='utf8')
         with page.expect_file_chooser() as picker:
-            button(page, '导入 SKILL.md').click()
+            button(enhance_frame(page), '导入 SKILL.md').click()
         picker.value.set_files(path)
-        dialog = page.get_by_role('dialog', name='新建技能')
+        dialog = enhance_frame(page).get_by_role('dialog', name='新建技能')
         expect(dialog.locator('textarea')).to_have_value(text)
         button(dialog, '保存').click()
         expect(dialog).to_have_count(0)
-        expect(page.get_by_role('checkbox', name=name)).to_be_checked()
+        expect(enhance_frame(page).get_by_role('checkbox', name=name)).to_be_checked()
 
 
 def check(browser):
@@ -59,7 +59,7 @@ def check(browser):
     insert = p.keyboard.insert_text
     def skills():
         button(p, 'Harness增强').click()
-        button(p, 'Skills').click()
+        button(enhance_frame(p), 'Skills').click()
 
     def content(text):
         assert e.text_content() == text, (text, e.inner_html())
@@ -83,11 +83,12 @@ def check(browser):
         expect(e).to_have_attribute('aria-autocomplete', 'list')
         e.press('/')
         options.filter(has_text='管理技能').click()
-        expect(button(p, 'Skills')).to_have_attribute('aria-pressed', 'true')
+        expect(button(enhance_frame(p), 'Skills')).to_have_attribute('aria-pressed', 'true')
         expect(p.get_by_role('dialog')).to_have_count(0)
+        expect(enhance_frame(p).get_by_role('dialog')).to_have_count(0)
         add(p, 'notes', 'skill-creator 会议纪要', 'NOTES_17')
         add(p, NAME, '创建技能' * 40, BODY)
-        enabled = p.get_by_role('checkbox', name=NAME)
+        enabled = enhance_frame(p).get_by_role('checkbox', name=NAME)
         enabled.uncheck()
         enabled.check()
         button(p, '返回对话').click()
@@ -160,7 +161,7 @@ def check(browser):
         press('Control+a')
         press('Delete')
         skills()
-        notes = p.get_by_role('checkbox', name='notes')
+        notes = enhance_frame(p).get_by_role('checkbox', name='notes')
         notes.uncheck()
         press('Escape')
         e.focus()
@@ -302,9 +303,9 @@ def check(browser):
         insert('保留这段正文')
         p.set_viewport_size({'width': 1320, 'height': 980})
         skills()
-        card = p.locator('[data-plugin-view] article').filter(has=enabled)
+        card = enhance_view(p).locator('article').filter(has=enabled)
         button(card, '编辑').click()
-        edit = p.get_by_role('dialog', name=NAME)
+        edit = enhance_frame(p).get_by_role('dialog', name=NAME)
         source = edit.locator('textarea')
         source.fill(source.input_value().replace('name: ' + NAME, 'name: renamed'))
         button(edit, '保存').click()
@@ -312,9 +313,9 @@ def check(browser):
         content('/renamed 保留这段正文')
         expect(tokens).to_have_attribute('data-skill-id', skill_id)
         assert selected() == [skill_id]
-        button(p.locator('[data-plugin-view] article').filter(has_text='renamed'), '删除').click()
-        button(p.get_by_role('dialog', name='删除技能'), '删除').click()
-        expect(p.get_by_role('dialog', name='删除技能')).to_have_count(0)
+        button(enhance_view(p).locator('article').filter(has_text='renamed'), '删除').click()
+        button(enhance_frame(p).get_by_role('dialog', name='删除技能'), '删除').click()
+        expect(enhance_frame(p).get_by_role('dialog', name='删除技能')).to_have_count(0)
         press('Escape')
         content('保留这段正文')
         assert not tokens.count() and not selected()
@@ -326,7 +327,7 @@ def check(browser):
 
 def slash_settings(browser):
     p, posts, network, errors = setup(browser)
-    view = p.locator('[data-plugin-view]')
+    view = enhance_view(p)
     editor = p.locator('#chat-input')
     token = editor.locator('[data-skill-id]')
     options = p.locator('#skill-options [role=option]')
@@ -341,7 +342,7 @@ def slash_settings(browser):
         expect(master).to_be_visible()
 
     def back(from_editor=False):
-        button(view, '返回对话').click()
+        button(p, '返回对话').click()
         expect(editor if from_editor else button(p, 'Harness增强')).to_be_focused()
 
     def switch(name):
@@ -366,7 +367,7 @@ def slash_settings(browser):
         button(view, 'Skills').click()
         add(p, NAME, '创建技能', BODY)
         # Focus the composer before the next frame restores the previous sidebar button.
-        button(view, '返回对话').evaluate('''button => {
+        button(p, '返回对话').evaluate('''button => {
             button.click()
             queueMicrotask(() => document.querySelector('#chat-input').focus())
         }''')
@@ -462,7 +463,7 @@ def lifecycle(browser):
         manager(p)
         install(p, SCRIPT)
         button(p, 'Harness增强').click()
-        button(p, 'Skills').click()
+        button(enhance_frame(p), 'Skills').click()
         add(p, NAME, '创建技能', BODY)
         button(p, '返回对话').click()
         expect(button(p, 'Harness增强')).to_be_focused()

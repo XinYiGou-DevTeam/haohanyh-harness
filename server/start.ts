@@ -9,6 +9,8 @@ const port = 8091
 const address = 'http://127.0.0.1:' + port + '/'
 const gateway = createGateway()
 const types: Record<string, string> = {
+  '.json': 'application/json; charset=utf-8',
+  '.zip': 'application/zip',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
   '.css': 'text/css',

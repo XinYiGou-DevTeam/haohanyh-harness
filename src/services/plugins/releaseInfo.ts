@@ -35,7 +35,7 @@ export function releaseInfo(bytes: Uint8Array, id: string) {
           : prop.key.type === 'Literal'
             ? prop.key.value
             : undefined
-      if (key !== 'id' && key !== 'version' && key !== 'minVersion') {
+      if (key !== 'id' && key !== 'version' && key !== 'minVersion' && key !== 'enhancePage') {
         continue
       }
       if (
@@ -50,7 +50,11 @@ export function releaseInfo(bytes: Uint8Array, id: string) {
   }
   const version = fields.get('version')
   if (fields.get('id') === id && version && versionId.test(version)) {
-    return { version, minVersion: fields.get('minVersion') }
+    return {
+      version,
+      minVersion: fields.get('minVersion'),
+      ...(fields.has('enhancePage') ? { enhancePage: fields.get('enhancePage') } : {}),
+    }
   }
   return undefined
 }

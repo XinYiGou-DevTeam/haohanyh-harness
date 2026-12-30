@@ -1,41 +1,29 @@
-import { createContext, useContext, useState } from 'react'
+import { useState } from 'react'
 import { can, useEnhance, saveBrowser, state } from '../../services/enhance/state.js'
 import { enhanceId } from '../../services/enhance/release.js'
 import { useWorkspace } from '../../services/workspace/store.js'
-import { useText } from './common.js'
-import s from './Browser.module.css'
-export const ScriptSource = createContext<string | undefined>(undefined)
-export function SaveCode({ code, className }: { code: string; className: string }) {
-  const l = useText(),
-    session = useContext(ScriptSource),
-    access = useEnhance((x) => x.access),
-    [saved, set] = useState('')
-  if (!session || !access || !can('integration', access) || !code || code.length > 262144) {
-    return null
-  }
-  return (
-    <button
-      type="button"
-      className={className}
-      disabled={saved === code}
-      onClick={async () => {
-        const { newScript } = await import('../../services/enhance/scripts/library.js')
-        if (!can('integration', access)) {
-          return
-        }
-        const { scripts, manager } = state().browser
-        const item = newScript(code, manager, l('会话代码', 'Chat snippet'), 'chat', session)
-        if (await saveBrowser({ scripts: [item, ...scripts] })) {
-          set(code)
-        }
-      }}
-    >
-      {saved === code
-        ? l('已保存到脚本库', 'Saved in library')
-        : l('保存为脚本草稿', 'Save script draft')}
-    </button>
-  )
+import { useSettings } from '../../services/settings.js'
+function useText() {
+  const en = useSettings((s) => s.locale === 'en-US')
+  return (zh: string, english: string) => (en ? english : zh)
 }
+import s from './Browser.module.css'
+export { ScriptSource } from './SaveCode.js'
+import { createSaveCode } from './SaveCode.js'
+export const SaveCode = createSaveCode(useText, () => {
+  const access = useEnhance((x) => x.access)
+  if (!access || !can('integration', access)) {
+    return
+  }
+  return async (code, session, label) => {
+    const { newScript } = await import('../../services/enhance/scripts/library.js')
+    if (!can('integration', access)) {
+      return false
+    }
+    const { scripts, manager } = state().browser
+    return saveBrowser({ scripts: [newScript(code, manager, label, 'chat', session), ...scripts] })
+  }
+})
 export function ProjectPrompt() {
   const l = useText(),
     id = useWorkspace((x) => x.activeId),

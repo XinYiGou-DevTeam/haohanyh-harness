@@ -298,12 +298,20 @@ def shot(p, name):
     p.screenshot(path=OUT / (name + ".png"), animations="disabled")
 
 
+def enhance_frame(p):
+    return p.frame_locator('iframe[data-enhance-page]')
+
+
+def enhance_view(p):
+    return enhance_frame(p).locator('[data-plugin-view]')
+
+
 def skill_drop(p):
     # Use Chrome's native file drag so names are hidden until drop, as in Explorer.
     client = p.context.new_cdp_session(p)
-    view = p.locator("[data-plugin-view]")
-    dialog = p.get_by_role("dialog")
-    hint = p.get_by_text("松开以导入技能", exact=True)
+    view = enhance_view(p)
+    dialog = enhance_frame(p).get_by_role("dialog")
+    hint = enhance_frame(p).get_by_text("松开以导入技能", exact=True)
     with tempfile.TemporaryDirectory() as tmp:
         skill = Path(tmp) / "Skills.md"
         skill.write_bytes(SKILL.encode())
@@ -322,7 +330,7 @@ def skill_drop(p):
         drag("dragEnter")
         drag("dragOver")
         expect(hint).to_be_visible()
-        icon = p.get_by_role("status").filter(has=hint).locator("svg")
+        icon = enhance_frame(p).get_by_role("status").filter(has=hint).locator("svg")
         expect(icon).not_to_have_css("animation-name", "none")
         p.emulate_media(reduced_motion="reduce")
         expect(icon).to_have_css("animation-name", "none")
@@ -335,13 +343,13 @@ def skill_drop(p):
         expect(hint).to_have_count(0)
 
         for tab in ("MCP", "会话管理", "用量统计", "设置"):
-            button(p.locator("[data-plugin-view]"), tab).click()
+            button(enhance_view(p), tab).click()
             drag("dragEnter")
             drag("dragOver")
             expect(hint).to_have_count(0)
             drag("drop")
             expect(dialog).to_have_count(0)
-        button(p, "Skills").click()
+        button(enhance_frame(p), "Skills").click()
 
         for name, data, message in (
             ("SKILL.md", bytes([255]), "UTF-8"),
@@ -391,20 +399,20 @@ def local(browser):
         manager(p)
         install(p, SCRIPT)
         button(p, "Harness增强").click()
-        v = p.locator("[data-plugin-view]")
+        v = enhance_view(p)
         for tab in ("MCP", "Skills", "会话管理", "用量统计", "设置"):
             button(v, tab).click()
             if tab == "设置":
                 for name in ["斜杠命令", "浏览器与自动化", "项目浏览器配置"]:
                     expect(v.get_by_role("heading", name=name, exact=True)).to_be_visible()
             else:
-                expect(p.locator("main h2")).to_be_visible()
+                expect(enhance_frame(p).locator("main h2")).to_be_visible()
             expect(v).to_have_css("scrollbar-width", "none")
         assert not errors and not posts and not rpc, errors
-        dialog = p.get_by_role("dialog")
+        dialog = enhance_frame(p).get_by_role("dialog")
 
         def click(title):
-            button(p, title).last.click()
+            button(enhance_frame(p) if title not in ("详情", "卸载", "添加插件") else p, title).last.click()
 
         click("MCP")
         config = {
@@ -464,6 +472,7 @@ def local(browser):
         button(dialog, "删除").click()
         expect(v).not_to_contain_text("local-guide")
         manager(p)
+        dialog = p.get_by_role("dialog")
         click("详情")
         click("卸载")
         dialog.get_by_role("checkbox").check()
@@ -499,13 +508,13 @@ def history(browser):
         manager(p)
         install(p, SCRIPT)
         button(p, "Harness增强").click()
-        button(p, "用量统计").click()
-        v = p.locator("[data-plugin-view]")
+        button(enhance_frame(p), "用量统计").click()
+        v = enhance_view(p)
         metrics = v.locator("section small + strong")
         expect(metrics.nth(1)).to_have_text("0")
         v.get_by_text("补录历史用量", exact=True).click()
         for added in [1, 0]:
-            button(p, "扫描本机会话").click()
+            button(enhance_frame(p), "扫描本机会话").click()
             expect(v).to_contain_text("已补录请求 · " + str(added))
             expect(metrics.nth(1)).to_have_text("1")
             expect(metrics.nth(2)).to_have_text("180")
@@ -556,8 +565,8 @@ def usage_dashboard(browser):
           db.close()
         }""")
         button(p, "Harness增强").click()
-        button(p, "用量统计").click()
-        v = p.locator("[data-plugin-view]")
+        button(enhance_frame(p), "用量统计").click()
+        v = enhance_view(p)
         expect(v).to_contain_text("America/Los_Angeles")
         expect(v.locator("tbody tr").first).to_contain_text("23:59:45")
         expect(v.locator("tbody tr").first).to_contain_text("硅基流动")
@@ -605,7 +614,7 @@ def usage_dashboard(browser):
         expect(v.locator("tbody tr")).to_have_count(25)
         v.get_by_role("button",name="模型 ").last.click()
         expect(v.locator("tbody tr")).to_have_count(6)
-        p.locator("[data-plugin-view]").evaluate("e=>e.scrollTop=0")
+        enhance_view(p).evaluate("e=>e.scrollTop=0")
         shot(p,"usage-ranking")
         v.get_by_role("button",name="请求日志 ").click()
         v.get_by_label("全部状态").select_option("failed")
@@ -619,7 +628,7 @@ def usage_dashboard(browser):
 
 
 def check_tab_widths(p):
-    view = p.locator("[data-plugin-view]")
+    view = enhance_view(p)
     original = p.viewport_size
     for width, expected in [(2560, 1160), (390, 370)]:
         p.set_viewport_size({"width": width, "height": 900})
@@ -645,7 +654,8 @@ def combined(browser):
     dialog = p.get_by_role("dialog")
 
     def click(title):
-        button(p, title).last.click()
+        host = title in ("插件", "发送", "开启新对话", "Harness增强", "Harness Enhancements", "返回对话", "确认允许", "拒绝", "已安装", "发现", "确认安装", "文字统计")
+        button(p if host or p.get_by_role("dialog").count() else enhance_frame(p), title).last.click()
 
     def send(prompt):
         p.locator("#chat-input").fill(prompt)
@@ -654,11 +664,13 @@ def combined(browser):
     def download(title):
         with p.expect_download() as event:
             click(title)
+            if title == "导出选中":
+                button(p.get_by_role("dialog"), "导出").click()
         return event.value.path()
 
     def switch(on):
         manager(p)
-        row = v.get_by_role("article").filter(has_text=NAME)
+        row = p.locator("[data-plugin-view]").get_by_role("article").filter(has_text=NAME)
         button(row, "启用插件" if on else "停用插件").click()
         expect(button(row, "停用插件" if on else "启用插件")).to_be_visible()
         p.keyboard.press("Escape")
@@ -687,8 +699,10 @@ def combined(browser):
         expect(frame.locator("output")).to_have_text("3 个字符 · 1 行")
         click("Harness增强")
         expect(v.locator("header")).to_contain_text("Harness增强")
-        expect(v.locator("header")).to_contain_text("1.0.6")
+        expect(v.locator("header")).to_contain_text("1.0.7")
         assert p.title().startswith("Harness增强")
+        v = enhance_view(p)
+        dialog = enhance_frame(p).get_by_role("dialog")
         check_tab_widths(p)
         click("添加服务器")
         dialog.get_by_label("名称").fill("城市天气")
@@ -731,6 +745,7 @@ def combined(browser):
         expect(v).to_contain_text("已连接")
         click("Skills")
         expect(v).to_contain_text("travel-guide")
+        dialog = p.get_by_role("dialog")
         click("返回对话")
         expect(button(p, "Harness增强")).to_be_focused()
         editor = p.locator("#chat-input")
@@ -946,7 +961,7 @@ def combined(browser):
         expect(button(dialog, "确认更新")).to_have_count(0)
         button(dialog, "稍后再说").click()
         manager(p)
-        row = v.get_by_role("article").filter(has_text=NAME)
+        row = p.locator("[data-plugin-view]").get_by_role("article").filter(has_text=NAME)
         expect(row).to_contain_text("来源内容已变更")
         expect(button(sidebar, "Harness增强")).to_be_visible()
         button(row, "详情").click()
@@ -968,7 +983,7 @@ def combined(browser):
           db.close()
           return result
         }""") == 0
-        click("设置")
+        button(p, "设置").click()
         expect(p.get_by_role("tab", name="技能")).to_have_count(0)
         p.keyboard.press("Escape")
         editor.press_sequentially("/travel-guide")
@@ -1038,7 +1053,7 @@ def session_browser(browser):
         }""")
         p.reload()
         button(p, "Harness增强").click()
-        v = p.locator("[data-plugin-view]")
+        v = enhance_view(p)
 
         def click(name):
             button(v, name).click()

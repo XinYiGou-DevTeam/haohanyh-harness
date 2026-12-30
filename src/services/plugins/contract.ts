@@ -26,6 +26,7 @@ export type Manifest = {
   id: string
   name: string
   pageTitle?: string
+  enhancePage?: string
   version: string
   minVersion?: string
   description: string
@@ -65,6 +66,7 @@ export function validateManifest(m: unknown): Manifest {
     'id',
     'name',
     'pageTitle',
+    'enhancePage',
     'version',
     'minVersion',
     'description',
@@ -105,6 +107,14 @@ export function validateManifest(m: unknown): Manifest {
       const url = publicUrl(origin)
       check(url.origin === origin && url.origin !== globalThis.location?.origin, 'pluginURL')
     }
+  }
+  if ('enhancePage' in m) {
+    check(
+      p.enhance &&
+        typeof m.enhancePage === 'string' &&
+        /^\d+\.\d+\.\d+(?:\.\d+)?$/.test(m.enhancePage),
+      'enhanceVersion'
+    )
   }
   if (p.enhance) {
     check(m.renderPage && !!m.pageTitle && Object.keys(p).length === 1)

@@ -1,5 +1,6 @@
 import { subscribeOwnership, isPageCurrent } from '../pageOwnership.js'
 import { active, lease, usePlugins, verifiedSource } from '../plugins/manager.js'
+import { openPage } from './pageArtifact.js'
 import { enhanceId } from './release.js'
 import { watchServers } from './mcp.js'
 import {
@@ -39,6 +40,7 @@ export function startEnhance() {
     const access: Access = { item, current: lease(item), controller: new AbortController() }
     loading = access
     const task = verifiedSource(item, access.current, access.controller.signal)
+      .then(() => openPage(item, access.controller.signal))
       .then(() => activate(access))
       .catch((error) => {
         if (!access.controller.signal.aborted && access.current()) {

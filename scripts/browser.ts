@@ -3,7 +3,10 @@ import { assistantVersion } from '../src/services/enhance/versions.js'
 import { zipSync, type Zippable } from 'fflate'
 export function packBrowser() {
   const files: Zippable = {}
-  for (const file of readdirSync('browser-extension', { recursive: true, encoding: 'utf8' })) {
+  for (const file of readdirSync('browser-extension', {
+    recursive: true,
+    encoding: 'utf8',
+  }).sort()) {
     if (/\.(js|json|html|css|png)$/.test(file)) {
       files[file.replaceAll('\\', '/')] = new Uint8Array(readFileSync('browser-extension/' + file))
     }

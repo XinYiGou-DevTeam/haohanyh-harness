@@ -2,7 +2,7 @@
 
 [English](#english) · [脚本管理器](#脚本管理器) · [宿主安装与数据](../RUNTIME_CONTEXT.md#harness增强) · [实际验收](../VERIFICATION.md)
 
-这是独立的 Manifest V3 扩展。当前目录含 `manifest.json`，可以直接加载。配套的市场单文件负责登记官方增强插件，页面、存储和模型调用由 Harness 主程序提供。此版本用于本地验证，尚未上架商店。
+这是独立的 Manifest V3 扩展。当前目录含 `manifest.json`，可以直接加载。配套的市场单文件负责登记官方增强插件，1.0.7 七个页面在社区市场仓库维护，宿主审核产物、代理专用 API、管理存储与模型调用。此版本用于本地验证，尚未上架商店。
 
 ## 安装与连接
 
@@ -67,9 +67,15 @@
 - 本地增强数据保存在宿主 IndexedDB。停用或默认卸载保留数据，卸载时主动删除私有数据会清除这些记录。已导出的文件、网页上已完成的操作和通过第三方管理器安装的脚本独立于宿主。
 - 从主仓根目录运行 `pnpm browser:pack`。构建脚本只包含扩展运行文件，`pnpm build` 同时将 ZIP 放入 `dist/static`。代码入口为 [bridge.js](bridge.js)、[worker.js](worker.js)、[session.js](session.js)、[plan.js](plan.js) 和 [page.js](page.js)。[浏览器测试](../tests/enhance_web_browser.py)使用临时配置和回环测试页。
 
+### 与插件 1.0.7 配合
+
+宿主 API 1.0.0 增加隔离页面到宿主的接口，助手的消息格式、权限和操作能力均无变更，保留 Manifest 1.0.6、协议 1。握手后按 `extensions` 与 `automation` 分别检查，设置页显示已装版本和不兼容提示。无协议字段的 1.0.5 至 1.0.5.2 仅支持扩展管理，1.0.5.3 支持两类。更新页面不迁移来源授权或临时许可。页面只能申请操作，宿主与助手继续校验目标、时限和确认结果。
+
+本次两个 ZIP 均含 21 个文件，SHA-256 为 `c21db0e3319cde1f261c57dc0c9da7f8e3316fe0def71e236300067e629f9b53`。运行 `pnpm browser:pack` 后用 `pnpm enhance:check` 检查清单、握手、文件集合、逐文件字节和两个下载名。
+
 ## English
 
-Update the host, then install Harness Enhance 1.0.6 through **Plugins → Discover** or import the original market file through **Plugins → Add plugin**. Keep private data if switching installation sources. Unzip the assistant or load this directory directly. In `chrome://extensions` or `edge://extensions` enable Developer mode, choose **Load unpacked**, select the directory containing `manifest.json` and reload Harness. Use **Extensions → Assistant settings** to grant reading and optionally management. Confirm changes in the extension window. Assistant 1.0.6 uses protocol 1 and declares operation capabilities. The host checks each operation and preserves verified legacy assistant scope. Unknown protocols and undeclared operations are unavailable.  The assistant only accepts top-level Harness pages at `http://127.0.0.1:8091` and `https://chat.567890123.xyz` on `/` or `/index.html`.
+Update the host, then install Harness Enhance 1.0.7 through **Plugins → Discover** or import the original market file through **Plugins → Add plugin**. Keep private data if switching installation sources. Unzip the assistant or load this directory directly. In `chrome://extensions` or `edge://extensions` enable Developer mode, choose **Load unpacked**, select the directory containing `manifest.json` and reload Harness. Use **Extensions → Assistant settings** to grant reading and optionally management. Confirm changes in the extension window. Assistant 1.0.6 uses protocol 1 and declares operation capabilities. The host checks each operation and preserves verified legacy assistant scope. Unknown protocols and undeclared operations are unavailable.  The assistant only accepts top-level Harness pages at `http://127.0.0.1:8091` and `https://chat.567890123.xyz` on `/` or `/index.html`.
 
 On the target page, click the toolbar icon, select the Harness origin and share picker and automation separately. In **Userscripts → Automation** choose the target, pick an element or press Esc, verify the match, try one highlight step, then review the entire plan. Confirm interactions individually. Stop cancels pending actions. Reauthorize after navigation. Earlier external changes cannot be undone. Logs retain up to 200 runs. Disconnect and revoke in Settings.
 

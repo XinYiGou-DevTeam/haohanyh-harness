@@ -76,36 +76,43 @@ test('page title is optional, page-only and independently validated. Name and id
   checkRelease({
     ...item,
     version: '1.0.0',
+    manifest: { ...item.manifest, version: '1.0.0' },
     sha256: 'a399cd4d4ca66970fb6a5934a4fb12225ec553061001ed2f0c15c445e5c103df',
   })
   checkRelease({
     ...item,
     version: '1.0.1',
+    manifest: { ...item.manifest, version: '1.0.1' },
     sha256: '7b0f9fc4e748b9e2b8d8f0fbabedc05247ddff4683fe229bedcbeaff5ced5eea',
   })
   checkRelease({
     ...item,
     version: '1.0.2',
+    manifest: { ...item.manifest, version: '1.0.2' },
     sha256: 'ed162d626015bc6238c7db20f6a7cdb24af95da1d506ed8067fdcbe4bafbb52c',
   })
   checkRelease({
     ...item,
     version: '1.0.2.1',
+    manifest: { ...item.manifest, version: '1.0.2.1' },
     sha256: 'aa3d4d714f4a9f25dcd4ec36e03e2c9480d565d07779e230052533cda9f72ae3',
   })
   checkRelease({
     ...item,
     version: '1.0.3',
+    manifest: { ...item.manifest, version: '1.0.3' },
     sha256: 'b0d9f2e6e9a08c5d320162b8f52f3435451fb136023064e0d4471b5e4f57b12c',
   })
   checkRelease({
     ...item,
     version: '1.0.3.1',
+    manifest: { ...item.manifest, version: '1.0.3.1' },
     sha256: 'cb5379a769b205bf522171a641bc73dd86f63aca9815b9fd8b7921fa60c4892b',
   })
   checkRelease({
     ...item,
     version: '1.0.4',
+    manifest: { ...item.manifest, version: '1.0.4' },
     sha256: '3cd9722d47e7408e8eae7d3660f31ff5bc141bdb35556c7c024d5cad46aba35f',
   })
   checkRelease({
@@ -689,15 +696,9 @@ test('legacy snapshots require one attempt, a provider count and no tools', asyn
   assert.equal(historicalRequest(message, 50), undefined)
 })
 
-const {
-  sessionTurns,
-  preview,
-  conversationMarkdown,
-  matchesTurn,
-  editLines,
-  filterSessions,
-  sessionSections,
-} = await import('../src/components/enhance/sessionView.ts')
+const { sessionTurns, preview } = await import('../src/services/enhance/sessionProjection.ts')
+const { conversationMarkdown, matchesTurn, editLines, filterSessions, sessionSections } =
+  await import('../src/services/enhance/sessionView.ts')
 
 test('session previews and Markdown follow the selected branch and exclude tool data', () => {
   const reply: AssistantMessage = {
@@ -841,6 +842,7 @@ test('reviewed Enhance upgrades preserve MCP, selections, requests and browser r
     ['1.0.5.2', 'aa7e319375dd8db553cddc28e27d8a027d41ee4e1db2753ed2f7147ef36f3b16'],
     ['1.0.5.3', 'd8af5b1be29c067741a5e95c52f86b74df2efcef3d91f27a2f5a60222950a620'],
     ['1.0.6', '7608ab328ef18eaee2940be096c1b2708e2e00df62935ad8be005aa497b63f66'],
+    ['1.0.7', '8e6701e7baa814d0084f2174614933c31397cb6c6143752def3983d0fa6d820e'],
   ]
   const db = await pluginDB()
   let skillId = ''
@@ -850,7 +852,16 @@ test('reviewed Enhance upgrades preserve MCP, selections, requests and browser r
     { name: 'Test', site: 'https://example.org', id: 'task', steps: [step('highlight', 'h1')] },
   ]
   for (const [i, [version, sha256]] of versions.entries()) {
-    const release = { ...item, version, sha256, manifest: { ...item.manifest, version } }
+    const release = {
+      ...item,
+      version,
+      sha256,
+      manifest: {
+        ...item.manifest,
+        version,
+        enhancePage: version === '1.0.7' ? version : undefined,
+      },
+    }
     checkRelease(release)
     if (i) {
       const [prior, hash] = versions[i - 1]
@@ -899,6 +910,38 @@ test('reviewed Enhance upgrades preserve MCP, selections, requests and browser r
     if (i === 1) assert.ok(await saveBrowser({ groups: ['Work'], scenes }))
     if (i === 2) assert.ok(await saveBrowser({ scripts }))
     if (i === 3) assert.ok(await saveBrowser({ tasks }))
+    if (i === 4) {
+      scripts[0] = {
+        ...scripts[0],
+        session: 'upgrade',
+        history: [{ time: 1, code: 'draft', source: 'chat', session: 'upgrade' }],
+      }
+      const logs = [
+        {
+          name: 'Test',
+          site: 'https://example.org',
+          status: 'ok' as const,
+          steps: [],
+          progress: [],
+          rows: 1,
+          start: 1,
+          end: 2,
+          error: '',
+        },
+      ]
+      assert.ok(
+        await saveBrowser({
+          scripts,
+          logs,
+          projects: { folder: { scene: 'Code', scripts: [scripts[0].id] } },
+        })
+      )
+    }
+    if (i >= 4) {
+      assert.deepEqual(state().browser.projects.folder, { scene: 'Code', scripts: [scripts[0].id] })
+      assert.equal(state().browser.logs[0].rows, 1)
+      assert.equal(state().browser.scripts[0].history[0].session, 'upgrade')
+    }
     assert.equal(state().servers[0].name, 'demo')
     assert.deepEqual(state().selected.upgrade, [skillId])
     assert.equal((await db.get('requests', 'upgrade'))?.total, 23)
@@ -932,14 +975,14 @@ test('release capability gates and four-part ordering stay tied to reviewed byte
     assert.equal(compareVersions(higher, lower), 1)
   }
   assert.equal(compareVersions('1.0.6', '1.0.6.0'), 0)
-  assert.equal(releases.at(-1)?.version, '1.0.6')
+  assert.equal(releases.at(-1)?.version, '1.0.7')
   assert.equal(supports('1.0.5.2', 'extensions'), true)
   assert.equal(supports('1.0.5.2', 'automation'), true)
   assert.equal(supports('1.0.5.2', 'integration'), false)
   assert.equal(supports('1.0.5.3', 'integration'), true)
   assert.equal(supports('1.0.5.3', 'versioning'), false)
   assert.equal(supports('1.0.6', 'versioning'), true)
-  assert.equal(supports('1.0.7', 'versioning' as never), false)
+  assert.equal(supports('1.0.7.1', 'versioning' as never), false)
   assert.equal(assistantSupports({ version: '1.0.5.3' }, 'automation'), true)
   assert.equal(assistantSupports({ version: '1.0.5.2' }, 'automation'), false)
   assert.equal(assistantSupports({ version: '1.0.5.2' }, 'extensions'), true)
@@ -960,4 +1003,198 @@ test('release capability gates and four-part ordering stay tied to reviewed byte
   assert.equal(browserOperation('run'), 'automation')
   assert.equal(browserOperation('toggle'), 'extensions')
   assert.equal(browserOperation('unknown'), undefined)
+})
+
+test('isolated page pins release, compatibility, paths, ordered membership and UTF-8 lengths', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { pageFile, enhanceVersion, hostApi, pageVersion, pageDigest, releases } =
+    await import('../src/services/enhance/versions.ts')
+  const { decodePage, verifyPage } = await import('../src/services/enhance/pageArtifact.ts')
+  const { digest } = await import('../src/services/plugins/network.ts')
+  const { join } = await import('node:path')
+  const raw = new Uint8Array(
+    readFileSync(
+      join(
+        process.env.ENHANCE_MARKET ?? '../haohanyh-community-market',
+        enhanceId,
+        'dist',
+        pageFile
+      )
+    )
+  )
+  assert.equal(pageDigest, '072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42')
+  assert.equal(await digest(raw), pageDigest)
+  assert.ok((await verifyPage(raw))['page.js'])
+  const altered = raw.slice()
+  altered[altered.length - 1] = 32
+  await assert.rejects(verifyPage(altered))
+  const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+  const files = await Promise.all(
+    ['page.js', 'page.css'].map(async (path) => ({
+      path,
+      content: '中',
+      size: 3,
+      sha256: await digest(new TextEncoder().encode('中')),
+    }))
+  )
+  const valid = {
+    id: enhanceId,
+    release: enhanceVersion,
+    page: pageVersion,
+    apiMin: hostApi,
+    apiMax: '2.0.0',
+    entry: 'page.js',
+    schema: 1,
+    protocol: 1,
+    count: 2,
+    size: 6,
+    files,
+  }
+  assert.equal((await decodePage(encode(valid)))['page.css'], '中')
+  for (const invalid of [
+    { page: '1.0.7.1' },
+    { id: 'fake' },
+    { release: '1.0.8' },
+    { apiMin: '1.0.0.1' },
+    { apiMax: hostApi },
+    { entry: 'missing' },
+    { schema: 2 },
+    { protocol: 2 },
+    { count: 3 },
+    { size: 2 },
+    { extra: true },
+    { files: files.slice(1) },
+    { files: [...files, files[0]] },
+    ...['../page.js', '/page.js', 'https://example.org/page.js', 'page.css'].map((path) => ({
+      files: [{ ...files[0], path }, files[1]],
+    })),
+    { files: [{ ...files[0], content: '改' }, files[1]] },
+    { files: [{ ...files[0], size: 1 }, files[1]] },
+  ]) {
+    await assert.rejects(decodePage(encode({ ...valid, ...invalid })))
+  }
+  const release = {
+    ...item,
+    version: enhanceVersion,
+    sha256: releases.at(-1)!.sha256,
+    manifest: { ...item.manifest, version: enhanceVersion, enhancePage: pageVersion },
+  }
+  checkRelease(release)
+  for (const bad of [
+    { id: 'x' },
+    { version: '1.0.6' },
+    { enhancePage: '1.0.7.1' },
+    { enhancePage: undefined },
+    { permissions: { enhance: true, model: true } },
+    { permissions: {} },
+  ]) {
+    assert.throws(() =>
+      checkRelease({ ...release, manifest: { ...release.manifest, ...bad } } as Installed)
+    )
+  }
+  assert.throws(() => checkRelease({ ...release, sha256: '0'.repeat(64) }))
+  assert.throws(() =>
+    checkRelease({ ...release, source: 'https://example.org/' + enhanceId + '.plugin.js' })
+  )
+})
+
+test('page API rejects undeclared methods, stale sequence, unknown fields, wrong capability and oversized input', async () => {
+  const { parseCall, checkResult, limits } = await import('../src/services/enhance/pageApi.ts')
+  const request = { id: 1, api: '1.0.0', method: 'config.patch', params: { logging: true } }
+  assert.deepEqual(parseCall(request, 1, () => true).params, { logging: true })
+  for (const bad of [
+    { method: 'db.read' },
+    { method: '__proto__' },
+    { method: 'fetch' },
+    { api: '1.0.1' },
+    { unknown: true },
+    { id: 0 },
+    { params: { logging: 'false' } },
+    { params: { db: 'chat-demo' } },
+    { method: 'browser.patch', params: { token: 'no' } },
+    { method: 'assistant.settings', params: { command: 'x' } },
+    { method: 'session.rename', params: { id: 'demo', title: 'bypass' } },
+    { method: 'skill.save', params: { text: 'x'.repeat(1048577), source: 'test' } },
+  ]) {
+    assert.throws(() => parseCall({ ...request, ...bad }, 1, () => true))
+  }
+  for (const [method, params] of [
+    ['browser.patch', { tasks: [] }],
+    ['session.turns', { id: 'one' }],
+    ['assistant.settings', {}],
+    ['mcp.call', { name: 'test', input: '{}', session: 's' }],
+    ['model.review', { session: 's', kind: 'automation', system: '', prompt: '' }],
+  ] as const) {
+    assert.throws(() => parseCall({ ...request, method, params }, 1, (k) => k === 'base'))
+  }
+  assert.throws(() => checkResult('a'.repeat(limits.output)))
+})
+
+test('nested storage metadata stays private and request pagination keeps identical timestamps', async () => {
+  const { browserData, usagePage } = await import('../src/services/enhance/pageData.ts')
+  const { library } = await import('../src/services/enhance/browser/library.ts')
+  const { newScript } = await import('../src/services/enhance/scripts/library.ts')
+  const old = {
+    ...library(),
+    scripts: [
+      {
+        ...newScript('a', 'x', 'demo'),
+        extra: true,
+        history: [{ code: 'b', source: 'chat', time: 1, future: 'secret' }],
+      },
+    ],
+  }
+  const page = browserData(old)
+  assert.equal('extra' in page.scripts![0], false)
+  assert.equal('future' in page.scripts![0].history[0], false)
+  assert.deepEqual(browserData(page, old), old)
+  await grant()
+  const db = await pluginDB()
+  const tx = db.transaction('requests', 'readwrite')
+  for (let i = 0; i < 515; i++) {
+    const id = 'pagination' + i
+    await tx.store.put(
+      {
+        id,
+        time: 123456,
+        model: 'demo',
+        kind: 'chat',
+        protocol: 'demo',
+        images: 0,
+        mcp: 0,
+        tools: [],
+        status: 'done',
+        extra: 'private',
+      } as UsageRow,
+      id
+    )
+  }
+  await tx.done
+  const query = { start: 123456, end: 123456 }
+  const first = await usagePage(query)
+  assert.equal(first.rows.length, 512)
+  const last = await usagePage({ ...query, after: first.next })
+  assert.equal(last.next, undefined)
+  assert.equal(new Set([...first.rows, ...last.rows].map((row) => row.id)).size, 515)
+  assert.ok(!('extra' in first.rows[0]))
+})
+
+test('stale revision and future schema stop writes while extra fields and migration marker survive', async () => {
+  const db = await pluginDB()
+  await grant()
+  const marker = await db.get('enhance', 'historyBefore')
+  const data = (await db.get('enhance', 'config')) as object
+  await db.put('enhance', { ...data, custom: 7 }, 'config')
+  assert.ok(await change({ logging: true }))
+  const saved = (await db.get('enhance', 'config')) as { custom: number }
+  assert.equal(saved.custom, 7)
+  await db.put('enhance', state().access!.revision! + 1, 'revision')
+  assert.equal(await change({ logging: false }), false)
+  assert.deepEqual(await db.get('enhance', 'config'), saved)
+  await grant()
+  assert.equal(await db.get('enhance', 'historyBefore'), marker)
+  await db.put('enhance', 2, 'schemaVersion')
+  assert.equal(await change({ logging: false }), false)
+  assert.deepEqual(await db.get('enhance', 'config'), saved)
+  assert.equal(await db.get('enhance', 'schemaVersion'), 2)
 })

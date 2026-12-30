@@ -3,8 +3,12 @@ import { compareVersions } from '../plugins/version.js'
 // Independent of the application package and the browser companion manifest.
 export const enhanceId = 'haohanyh-harness-enhance'
 export const dataVersion = 1
+export const hostApi = '1.0.0'
+export const pageVersion = '1.0.7'
+export const pageDigest = '072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42'
+export const pageFile = 'page-' + pageVersion + '.json'
 export const assistantVersion = '1.0.6'
-export const browserProtocol = 1
+export * from './companion.js'
 
 // Host-reviewed bytes only. The market never populates this table at runtime.
 // Each row inherits the previous capabilities. An empty delta is a presentation fix.
@@ -87,6 +91,12 @@ export const releases = [
     adds: ['versioning'],
     schema: 1,
   },
+  {
+    version: '1.0.7',
+    sha256: '8e6701e7baa814d0084f2174614933c31397cb6c6143752def3983d0fa6d820e',
+    adds: ['isolatedPage'],
+    schema: 1,
+  },
 ] as const
 export const enhanceVersion = releases[releases.length - 1].version
 export type Capability = (typeof releases)[number]['adds'][number]
@@ -100,43 +110,4 @@ export function supports(version: string, capability: Capability) {
       (compareVersions(version, row.version) ?? -1) >= 0 &&
       row.adds.some((key) => key === capability)
   )
-}
-
-export type Companion = { version: string; protocol?: number; capabilities?: string[] }
-export function assistantSupports(
-  status: Companion | undefined,
-  capability: 'extensions' | 'automation'
-) {
-  if (
-    !status ||
-    typeof status.version !== 'string' ||
-    !/^\d{1,5}(?:\.\d{1,5}){2,3}$/.test(status.version)
-  ) {
-    return false
-  }
-  // The previous companion sent no protocol number. Only known legacy shapes qualify.
-  if (status.protocol === undefined) {
-    if (status.capabilities !== undefined) {
-      return false
-    }
-    if (status.version === '1.0.5.3') {
-      return true
-    }
-    return capability === 'extensions' && ['1.0.5', '1.0.5.1', '1.0.5.2'].includes(status.version)
-  }
-  return (
-    status.protocol === browserProtocol &&
-    Array.isArray(status.capabilities) &&
-    status.capabilities.includes(capability)
-  )
-}
-
-export function browserOperation(type: string) {
-  if (['list', 'settings', 'disconnect', 'options', 'toggle', 'uninstall'].includes(type)) {
-    return 'extensions'
-  }
-  if (['pick', 'check', 'run', 'trial', 'revoke', 'stop'].includes(type)) {
-    return 'automation'
-  }
-  return undefined
 }

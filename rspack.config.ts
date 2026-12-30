@@ -1,4 +1,12 @@
-import { assistantVersion } from './src/services/enhance/versions.ts'
+import { createHash } from 'node:crypto'
+import {
+  assistantVersion,
+  enhanceId,
+  enhanceVersion,
+  pageFile,
+  pageDigest,
+  reviewed,
+} from './src/services/enhance/versions.ts'
 import { packBrowser } from './scripts/browser.ts'
 import { createGateway } from './server/gateway.ts'
 import { legalPages } from './scripts/legalPages.ts'
@@ -17,6 +25,15 @@ const { version } = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8')
 ) as { version: string }
 
+// Copy exactly the bytes checked here. Never execute market build scripts in the host build.
+const market = path.resolve(root, process.env.ENHANCE_MARKET || '../haohanyh-community-market')
+function approvedAsset(file: string, expected: string | undefined) {
+  const bytes = readFileSync(path.join(market, file))
+  if (createHash('sha256').update(new Uint8Array(bytes)).digest('hex') !== expected) {
+    throw Error('Unreviewed Harness Enhance asset: ' + file)
+  }
+  return () => bytes
+}
 const cssLoader = {
   loader: 'builtin:lightningcss-loader',
   options: { targets },
@@ -111,6 +128,25 @@ export const createConfig = ({
     ...legalPages(root),
     new rspack.CopyRspackPlugin({
       patterns: [
+        {
+          from: path.join(market, enhanceId, 'dist', pageFile),
+          to: 'static/enhance/' + pageFile,
+          transform: approvedAsset(enhanceId + '/dist/' + pageFile, pageDigest),
+        },
+        ...(local
+          ? [
+              {
+                from: path.join(market, 'plugins', enhanceId + '.plugin.js'),
+                to: 'static/market/plugins/' + enhanceId + '.plugin.js',
+                // The reviewed fixture must bypass SWC, including comment and LF removal.
+                info: { minimized: true },
+                transform: approvedAsset(
+                  'plugins/' + enhanceId + '.plugin.js',
+                  reviewed(enhanceVersion)?.sha256
+                ),
+              },
+            ]
+          : []),
         { from: path.resolve(root, 'build/harness-browser.zip'), to: 'static/harness-browser.zip' },
         {
           from: path.resolve(root, 'build/harness-browser-' + assistantVersion + '.zip'),

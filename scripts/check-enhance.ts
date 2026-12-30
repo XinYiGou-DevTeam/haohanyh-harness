@@ -3,11 +3,16 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
+import { verifyPage } from '../src/services/enhance/pageArtifact.js'
 import { unzipSync, strFromU8 } from 'fflate'
 import { compareVersions } from '../src/services/plugins/version.js'
 import {
   assistantVersion,
   browserProtocol,
+  hostApi,
+  pageVersion,
+  pageFile,
+  pageDigest,
   dataVersion,
   enhanceId,
   enhanceVersion,
@@ -15,7 +20,9 @@ import {
   supports,
 } from '../src/services/enhance/versions.js'
 
-const root = resolve(process.argv[2] ?? '../haohanyh-community-market')
+const root = resolve(
+  process.argv[2] ?? process.env.ENHANCE_MARKET ?? '../haohanyh-community-market'
+)
 const read = (path: string) => readFileSync(join(root, path))
 const json = (path: string) => JSON.parse(read(path).toString('utf8'))
 const catalog = json('releases/enhance.json')
@@ -69,11 +76,35 @@ for (const [i, row] of releases.entries()) {
         : null
   )
 }
+const auditPage = catalog.releases.at(-1).page
+assert.equal(auditPage.file, enhanceId + '/dist/' + pageFile)
+assert.equal(auditPage.page, pageVersion)
+assert.equal(auditPage.apiMin, hostApi)
+assert.equal(auditPage.sha256, pageDigest)
+const archive = read(auditPage.file)
+await verifyPage(new Uint8Array(archive))
+const { files: bundled, ...header } = JSON.parse(archive.toString())
+assert.deepEqual(auditPage, {
+  ...header,
+  files: bundled.map(({ path, size, sha256 }: { path: string; size: number; sha256: string }) => ({
+    path,
+    size,
+    sha256,
+  })),
+  sha256: pageDigest,
+  file: auditPage.file,
+})
+assert.ok(
+  read('plugins/' + file)
+    .toString()
+    .includes("enhancePage: '" + pageVersion + "'")
+)
 const zip = readFileSync('build/harness-browser-' + assistantVersion + '.zip')
 assert.deepEqual(zip, readFileSync('build/harness-browser.zip'))
 const files = unzipSync(new Uint8Array(zip))
 assert.equal(JSON.parse(strFromU8(files['manifest.json'])).version, assistantVersion)
 assert.ok(strFromU8(files['worker.js']).includes('protocol: ' + browserProtocol + ','))
+assert.match(strFromU8(files['worker.js']), /capabilities: .*'extensions', 'automation'/)
 const paths = readdirSync('browser-extension', { recursive: true, encoding: 'utf8' })
   .filter((x) => /\.(js|json|html|css|png)$/.test(x))
   .map((x) => x.replaceAll('\\', '/'))

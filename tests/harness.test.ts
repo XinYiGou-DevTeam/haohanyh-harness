@@ -1026,7 +1026,7 @@ test('confirmed skills are frozen per send, user-level and deduplicated across p
     const { releases } = await import('../src/services/enhance/versions.ts')
     const { validateManifest } = await import('../src/services/plugins/contract.ts')
     const {version,sha256} = releases.at(-1)!
-    const manifest = validateManifest({id:enhanceId,version,name:'Harness',description:'test',renderPage:true,renderCard:false,pageTitle:'Harness',permissions:{enhance:true}})
+    const manifest = validateManifest({id:enhanceId,version,enhancePage:version,name:'Harness',description:'test',renderPage:true,renderCard:false,pageTitle:'Harness',permissions:{enhance:true}})
     const item = {id:enhanceId,name:manifest.name,source:'file',version,sha256,manifest,config:{},enabled:true,generation:crypto.randomUUID(),approval:''}
     item.approval=approval(item)
     await (await pluginDB()).put('installed',item,enhanceId)

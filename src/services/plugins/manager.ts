@@ -1,8 +1,9 @@
 import { translateCurrentMessage } from '../../i18n/messages.js'
+import { preparePage, pageKey } from '../enhance/pageArtifact.js'
 import { releases } from '../enhance/versions.js'
 import { checkRelease, enhanceId, enhanceSource } from '../enhance/release.js'
 import type { EnhanceTab } from '../enhance/slash.js'
-import { revokeEnhance } from '../enhance/state.js'
+import { revokeEnhance, readSnapshots } from '../enhance/state.js'
 import { create } from 'zustand'
 import { isPageCurrent } from '../pageOwnership.js'
 import { readStorage, writeStorage } from '../storage.js'
@@ -255,12 +256,15 @@ export async function probe(
     checkRelease(item)
     check(source !== enhanceSource || item.id === enhanceId, 'enhanceVersion')
     if (id === enhanceId) {
-      await transaction((tx) => checkEnhanceData(tx, version))
+      await transaction(async (tx) => {
+        await checkEnhanceData(tx, version)
+        await readSnapshots(tx)
+      })
+      await preparePage(item, signal)
     }
     noConflict(item, undefined, true)
     // A direct link, catalog entry or pending review can also reveal an update.
     if (known) {
-      checkRelease({ ...known, version, sha256 })
       const update =
         known.sha256 !== sha256 ? availableUpdate(known.version, sha256, manifest) : undefined
       await mark(known, {
@@ -329,10 +333,12 @@ export async function approve(
   check(!risks.sourceChange || consent.sourceChange === true, 'enhanceSwitch')
   check(item.manifest.id === item.id && item.manifest.version === item.version, 'pluginInvalid')
   check(item.approval === approval(item) && (await digest(bytes)) === item.sha256, 'pluginHash')
+  const page = item.id === enhanceId ? await preparePage(item) : undefined
   await transaction(async (tx) => {
     const store = tx.objectStore('installed')
     if (item.id === enhanceId) {
       await checkEnhanceData(tx, item.version)
+      await readSnapshots(tx)
     }
     if (previous) {
       const live = await same(tx, previous)
@@ -363,6 +369,9 @@ export async function approve(
     await configs.put(item.config, key)
     await store.put(item, item.id)
     await tx.objectStore('code').put(bytes, item.id)
+    if (page) {
+      await tx.objectStore('code').put(page.bytes, pageKey)
+    }
     const reviews = tx.objectStore('pending')
     if (pending) {
       await reviews.delete(pendingKey(pending))
@@ -403,12 +412,14 @@ export async function uninstall(item: Installed, removeData: boolean, remote = f
     await same(tx, item)
     if (item.id === enhanceId && removeData) {
       await checkEnhanceData(tx, item.version)
+      await readSnapshots(tx)
     }
     await tx.objectStore('installed').delete(item.id)
     await tx.objectStore('code').delete(item.id)
     if (removeData) {
       await tx.objectStore('data').delete(identity(item))
       if (item.manifest.permissions.enhance) {
+        await tx.objectStore('code').delete(pageKey)
         await tx.objectStore('enhance').clear()
         await tx.objectStore('skills').clear()
         await tx.objectStore('requests').clear()
@@ -466,7 +477,12 @@ async function readUpdate(item: Installed, bytes: Uint8Array, sha256: string) {
     return item.update?.required ? item.update : availableUpdate(item.version, sha256)
   }
   try {
-    checkRelease({ ...item, version: release.version, sha256 })
+    checkRelease({
+      ...item,
+      version: release.version,
+      sha256,
+      manifest: { ...item.manifest, version: release.version, enhancePage: release.enhancePage },
+    })
   } catch {
     // An unpinned release can be announced but cannot impose a minimum on Enhance.
     return item.update?.required

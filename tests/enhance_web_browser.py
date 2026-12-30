@@ -1,12 +1,11 @@
 """Use a throwaway Chromium profile. Never load into a personal profile."""
 
 from pathlib import Path
-import json, shutil, tempfile, os, re
+import json, shutil, tempfile, re
 from playwright.sync_api import sync_playwright, expect
-from enhance_browser import button, install, manager, URL, SCRIPT, shot, setup
+from enhance_browser import button, install, manager, URL, SCRIPT, shot, setup, enhance_frame, enhance_view
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = Path(os.environ.get("ENHANCE_BUILD", ROOT / "build/local-8091"))
 
 
 def fixture_model(p, posts, out):
@@ -278,7 +277,7 @@ def extensions(pw, pregrant):
             def route(r):
                 u = r.request.url
                 if u == URL or u.startswith(URL + "static/"):
-                    r.fulfill(path=BUILD / (u[len(URL) :] or "index.html"))
+                    r.continue_()
                 elif u == URL + "_hm/profiles":
                     r.fulfill(
                         json=(
@@ -311,7 +310,7 @@ def extensions(pw, pregrant):
             manager(p)
             install(p, SCRIPT)
             button(p, "Harness增强").click()
-            v = p.locator("[data-plugin-view]")
+            v = enhance_view(p)
             click = lambda name: button(v, name).click()
             click("扩展接入")
             expect(v).to_contain_text("未授权读取扩展")
@@ -334,7 +333,7 @@ def extensions(pw, pregrant):
             settings.click("#apply")
             expect(v).to_contain_text("只读")
             click("Sample A")
-            readonly = p.get_by_role("dialog")
+            readonly = enhance_frame(p).get_by_role("dialog")
             expect(button(readonly, "停用")).to_be_disabled()
             expect(button(readonly, "卸载")).to_be_disabled()
             p.keyboard.press("Escape")
@@ -364,9 +363,9 @@ def extensions(pw, pregrant):
             expect(v).to_contain_text("已停用 · 0")
             p.set_viewport_size({"width": 320, "height": 640})
             click("详情 Sample B")
-            box = p.get_by_role("dialog")
+            box = enhance_frame(p).get_by_role("dialog")
             expect(box).to_be_visible()
-            p.wait_for_function(
+            p.locator('iframe[data-enhance-page]').element_handle().content_frame().wait_for_function(
                 """() => {
                 const dialog = document.querySelector('[role=dialog], dialog[open]');
                 if (!dialog) return false;
@@ -407,7 +406,7 @@ def extensions(pw, pregrant):
             expect(button(v, "Sample group")).to_be_visible()
             expect(button(v, "场景 · 1")).to_be_visible()
             # Reload lands on the welcome screen. Reopen the existing chat for AI requests.
-            click("返回对话")
+            button(p,"返回对话").click()
             p.get_by_text("Plan", exact=True).first.click()
             expect(p.get_by_text("Ready", exact=True)).to_be_visible()
             button(p, "Harness增强").click()
@@ -435,7 +434,8 @@ def extensions(pw, pregrant):
                 preview = v.locator("pre").filter(has_text=ext_id)
                 expect(preview).to_contain_text("Sample A")
                 expect(preview).not_to_contain_text("Sample B")
-                click("确认发送")
+                click("请宿主确认发送")
+                button(p.get_by_role("dialog"), "确认发送").click()
                 expect(v).to_contain_text(expected)
                 assert ext_id in str(posts[-1]) and "Sample B" not in str(posts[-1])
                 if mode == "智能分组":
@@ -490,7 +490,7 @@ def integration(pw):
         out = ["```js\nconst example = 1\n```"]
 
         fixture_model(p, posts, out)
-        v = p.locator("[data-plugin-view]")
+        v = enhance_view(p)
         click = lambda name: button(v, name).click()
         try:
             p.locator("#chat-input").fill("script")
@@ -500,13 +500,13 @@ def integration(pw):
             install(p, SCRIPT)
             button(p, "Harness增强").click()
             click("添加服务器")
-            d = p.get_by_role("dialog")
+            d = enhance_frame(p).get_by_role("dialog")
             d.get_by_label("名称").fill("weather")
             d.get_by_label("地址").fill(base.MCP)
             d.get_by_label("Bearer Token").fill("fixture-token")
             button(d, "保存").click()
             expect(v).to_contain_text("已连接")
-            click("返回对话")
+            button(p,"返回对话").click()
             button(p, "保存为脚本草稿").click()
             expect(button(p, "已保存到脚本库")).to_be_visible()
             button(p, "Harness增强").click()
@@ -524,7 +524,8 @@ def integration(pw):
             click("取消")
             assert len(posts) == 1
             click("预览 AI 请求")
-            click("确认发送")
+            click("请宿主确认发送")
+            button(p.get_by_role("dialog"), "确认发送").click()
             expect(v).to_contain_text("候选版本")
             assert editor.input_value() == original
             shot(p, "ai-preview")
@@ -533,20 +534,23 @@ def integration(pw):
             v.get_by_label("操作", exact=True).select_option("modify")
             out[0] = code.replace("blue", "red")
             click("预览 AI 请求")
-            click("确认发送")
+            click("请宿主确认发送")
+            button(p.get_by_role("dialog"), "确认发送").click()
             expect(v).to_contain_text("候选版本")
             click("放弃")
             assert editor.input_value() == code
             out[0] = "partial"
             click("预览 AI 请求")
-            click("确认发送")
+            click("请宿主确认发送")
+            button(p.get_by_role("dialog"), "确认发送").click()
             expect(v).to_contain_text("输出被截断")
             assert editor.input_value() == code
             for mode in ("explain", "review"):
                 v.get_by_label("操作", exact=True).select_option(mode)
                 out[0] = "Analysis of permissions for " + mode
                 click("预览 AI 请求")
-                click("确认发送")
+                click("请宿主确认发送")
+                button(p.get_by_role("dialog"), "确认发送").click()
                 expect(v).to_contain_text(out[0])
                 expect(button(v, "采纳到草稿")).to_have_count(0)
                 assert editor.input_value() == code
@@ -572,7 +576,8 @@ def integration(pw):
                 }
             )
             click("预览 AI 请求")
-            click("确认发送")
+            click("请宿主确认发送")
+            button(p.get_by_role("dialog"), "确认发送").click()
             expect(button(v, "作为新任务编辑")).to_be_visible()
             expect(v.get_by_placeholder("任务名称")).to_have_value("")
             click("作为新任务编辑")
@@ -598,12 +603,14 @@ def integration(pw):
             v.locator("details").filter(has_text="选择数据").get_by_role(
                 "button", name="预览 AI 请求"
             ).click()
-            click("确认发送")
+            click("请宿主确认发送")
+            button(p.get_by_role("dialog"), "确认发送").click()
             expect(v.get_by_label("整理结果")).to_have_value("苏州")
             assert "do-not-send" not in str(posts) and "fixture-token" not in str(posts)
             v.get_by_label("目标 MCP 工具").select_option(index=1)
             click("city")
             click("预览并请求 MCP 确认")
+            d = p.get_by_role("dialog")
             expect(d).to_contain_text("苏州")
             button(d, "拒绝").click()
             expect(v).to_contain_text("rejected")
@@ -640,7 +647,7 @@ def layout(pw):
         manager(p)
         install(p, SCRIPT)
         button(p, "Harness增强").click()
-        v = p.locator("[data-plugin-view]")
+        v = enhance_view(p)
         click = lambda name: button(v, name).click()
         click("脚本接入")
         click("+ 新建脚本")
@@ -704,7 +711,7 @@ def upgrades(pw):
         p, posts, _, errors = setup(browser, True)
         source = MARKET + "plugins/" + SCRIPT.name
         releases = SCRIPT.parents[1] / "releases"
-        versions = ["1.0.4.1", "1.0.5", "1.0.5.1", "1.0.5.2", "1.0.5.3", "1.0.6"]
+        versions = ["1.0.4.1", "1.0.5", "1.0.5.1", "1.0.5.2", "1.0.5.3", "1.0.6", "1.0.7"]
         current = (releases / versions[0] / SCRIPT.name).read_bytes()
         p.route(
             source,
@@ -715,7 +722,7 @@ def upgrades(pw):
         manager(p)
         install(p, source)
         p.keyboard.press("Escape")
-        v = p.locator("[data-plugin-view]")
+        v = enhance_view(p)
         d = p.get_by_role("dialog", name="插件更新")
         for i, version in enumerate(versions):
             if i:
@@ -729,7 +736,7 @@ def upgrades(pw):
                 button(d, "确认更新").click()
                 expect(d).to_have_count(0)
             button(p, "Harness增强").click()
-            expect(v.locator("header")).to_contain_text(version)
+            expect(p.locator("[data-plugin-view] header")).to_contain_text(version)
             expect(button(v, "扩展接入")).to_have_count(int(i >= 1))
             expect(button(v, "脚本接入")).to_have_count(int(i >= 2))
             button(v, "设置").click()
@@ -752,10 +759,10 @@ def upgrades(pw):
                     button(v, "保存版本").click()
                     button(v, "← 脚本库").click()
                 expect(v).to_contain_text("Upgrade")
-            button(v, "返回对话").click()
+            button(p, "返回对话").click()
         assert not errors and not posts, errors
         print(
-            "Five reviewed updates from local market files, retained slash settings and JS library OK"
+            "Six reviewed updates from local market files, retained slash settings and JS library OK"
         )
 
 
@@ -765,7 +772,7 @@ def scripts(pw):
         manager(p)
         install(p, SCRIPT)
         button(p, "Harness增强").click()
-        v = p.locator("[data-plugin-view]")
+        v = enhance_view(p)
         click = lambda name: button(v, name).click()
         click("扩展接入")
         expect(v).to_contain_text("助手未连接")
@@ -799,7 +806,7 @@ def scripts(pw):
         v.locator("summary").filter(has_text="版本历史").click()
         v.get_by_label("历史版本").select_option("1")
         click("恢复历史版本")
-        button(p.get_by_role("dialog"), "确认").click()
+        button(enhance_frame(p).get_by_role("dialog"), "确认").click()
         expect(editor).to_have_value(code.replace("\r", ""))
         p.reload()
         click("脚本接入")
@@ -822,7 +829,7 @@ def scripts(pw):
         expect(box).not_to_be_checked()
         project.select_option("folder-a")
         expect(box).to_be_checked()
-        click("返回对话")
+        button(p,"返回对话").click()
         p.reload()
         p.get_by_role("button", name="项目浏览器配置", exact=False).click()
         expect(v).to_contain_text("项目常用")

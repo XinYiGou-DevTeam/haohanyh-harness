@@ -1,5 +1,5 @@
 import type { Range } from './state.js'
-import { dayKey, reportedTokens, summarize, type UsageRow } from './usage.js'
+import { dayKey, reportedTokens, summarize, type UsageRow } from './usageView.js'
 
 // The supplier dimension is the API connection configured by the user. Model
 // brands belong to the model column and must not replace a connection name.

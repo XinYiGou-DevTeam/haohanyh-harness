@@ -59,20 +59,7 @@ export function serverConfig(raw: unknown, previous?: Server): Server {
     disabled: (raw.disabled as string[] | undefined) ?? [],
   }
 }
-export function exportServers(servers: Server[]) {
-  return JSON.stringify(
-    {
-      servers: servers.map(({ name, url, enabled, disabled }) => ({
-        name,
-        url,
-        enabled,
-        disabled,
-      })),
-    },
-    null,
-    2
-  )
-}
+export { exportServers } from './serverExport.js'
 export function importServers(text: string, existing: Server[]) {
   const data: unknown = JSON.parse(text)
   record(data, ['mcpServers', 'servers'])

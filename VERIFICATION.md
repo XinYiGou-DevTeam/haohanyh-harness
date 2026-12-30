@@ -1,5 +1,45 @@
 # Haohanyh Harness 验收报告
 
+## Harness增强 1.0.7 本地联合验收
+
+主程序基线 `034973f`，市场基线 `1df1831`。两仓均为 main。以下结果来自提交前的本地联合验收，未进行线上部署或创建 GitHub Release。主程序 0.1.0，入口及页面 1.0.7，宿主 API 1.0.0，增强结构 1，插件数据库版本 3，助手 1.0.6，协议 1。架构、兼容表和复现步骤见[发行指南](docs/HARNESS_ENHANCE_VERSIONING.md)。
+
+| 复核项 | 最终结果 |
+| --- | --- |
+| `pnpm browser:pack`、`pnpm enhance:check` | 通过。14 版审核值匹配。两个助手 ZIP 文件集合一致，逐一比对了 21 个来源文件、清单、协议和能力。 |
+| `pnpm type`、`pnpm lint`、`pnpm test`、`pnpm build` | 通过。lint 无警告、无错误。275 项测试通过，0 跳过。静态产物位于 `dist/`。 |
+| `npm run page:build`、`npm run page:type`、`npm run page:check` | 通过。联合测试另行重建两次，逐字节一致。 |
+| `npm run index`、`node scripts/enhance.mjs`、`npm test` | 通过。索引 5 项，增强 ID 只有 1 项。8 项测试通过，0 跳过。 |
+| 历史归档 | 原 1.0.6 先核验摘要再以 `wx` 排他写入，原文 964 字节。13 份归档均与基线 Git 原始字节一致，UTF-8、LF。 |
+| 工作树 | 两仓 `git diff --check` 通过。 |
+
+### 本机生产 HTTP
+
+核对监听进程属于本仓的生产启动链后重启 `pnpm start`。`http://127.0.0.1:8091/` 返回 200，四个静态地址也返回 200。逐字节比对了下载、市场原件和适用的静态构建文件。生产静态部署包不含本机插件映射。
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `/static/market/plugins/haohanyh-harness-enhance.plugin.js` | 815 | `8e6701e7baa814d0084f2174614933c31397cb6c6143752def3983d0fa6d820e` |
+| `/static/enhance/page-1.0.7.json` | 6,297,599 | `072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42` |
+| `/static/harness-browser.zip`、`/static/harness-browser-1.0.6.zip` | 各 26,318 | `c21db0e3319cde1f261c57dc0c9da7f8e3316fe0def71e236300067e629f9b53` |
+| 市场 `releases/1.0.6/haohanyh-harness-enhance.plugin.js` | 964 | `7608ab328ef18eaee2940be096c1b2708e2e00df62935ad8be005aa497b63f66` |
+
+### 隔离 Chromium 回归
+
+以下命令在 8091 最终生产构建上逐项运行，退出码均为 0。使用临时隔离上下文、合成 IndexedDB 和测试工作区，助手使用独立临时配置。模型请求使用模拟响应，MCP 使用本机合成 HTTPS 服务。没有检验真实用户数据、付费模型、外部 MCP 或线上市场的实际可用性。
+
+| 命令 | 覆盖 |
+| --- | --- |
+| `python -X utf8 tests/enhance_browser.py` | 七页联合流程、MCP 确认、技能拖放、历史计量、会话分支与批量操作、导出、卸载保护、移动布局 |
+| `python -X utf8 tests/enhance_web_browser.py` | 1.0.4.1 起六次连续更新含 1.0.6 → 1.0.7、真实临时助手授权与拒绝、脚本历史、一次性试用、项目引用、任务、AI 预览、两种语言和主题、六种宽度 |
+| `python -X utf8 tests/plugin_lifecycle_browser.py` | 许可、吊销、工作区、并发、失去所有权、存储不可用及结构变化 |
+| `python -X utf8 tests/plugin_manager_browser.py` | 来源、安装、缓存、切换、版本审核和移动端 |
+| `python -X utf8 tests/enhance_versions_browser.py` | 静态入口精确字节、伪造页面、CSP、沙箱存储拒绝、1.0.0 直升、缓存离线升级、替换失败、显式降级、schema 冲突和第二标签页 |
+| `python -X utf8 tests/page_ownership_browser.py` | 新页取得所有权后旧页必须刷新 |
+| `python -X utf8 tests/skills_browser.py` | 七条快捷命令、草稿、禁用和重启、旧版技能迁移、移动操作 |
+
+复测前修复了页面构建偶发 4 字节差异、弹窗 Escape 传播、异步开关回显、沙箱禁用表单后的确认按钮、删除时并发预览失效和本地入口被压缩的问题。下方为历次版本记录。
+
 ## Harness增强 1.0.6 发行摘要
 
 本地变更在 D:/flow-mythos 与 D:/haohanyh-community-market 完成，并已发布到本机 8091 测试服务，未推送或线上发布。市场入口当前为 1.0.6，SHA-256 7608ab328ef18eaee2940be096c1b2708e2e00df62935ad8be005aa497b63f66。原 1.0.5.3 文件逐字节归档，SHA-256 d8af5b1be29c067741a5e95c52f86b74df2efcef3d91f27a2f5a60222950a620。助手 1.0.6，通信协议 1，增强 schema 1。

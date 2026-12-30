@@ -22,7 +22,7 @@ import { PluginConfig } from './PluginConfig.js'
 import styles from './Plugins.module.css'
 
 const Enhance = lazy(() =>
-  import('../enhance/Enhance.js').then(({ Enhance }) => ({ default: Enhance }))
+  import('../enhance/IsolatedPage.js').then(({ IsolatedPage }) => ({ default: IsolatedPage }))
 )
 export function Permissions({ item }: { item: Installed }) {
   const t = useTranslate(),
@@ -191,6 +191,12 @@ export function PageLinks() {
     </section>
   ) : null
 }
+function enhanceUpdates() {
+  openPluginManager(
+    document.querySelector<HTMLElement>('[data-plugin-view] [data-initial-focus]') ?? document.body,
+    enhanceId
+  )
+}
 export function closePlugin() {
   if (location.hash === managerHash || pluginRoute.test(location.hash)) {
     setPluginHash('', true)
@@ -296,7 +302,12 @@ export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: 
       )}
       {item.manifest.permissions.enhance ? (
         <Suspense fallback={<p role="status">…</p>}>
-          <Enhance close={closePlugin} initialTab={initialTab} />
+          <Enhance
+            key={item.generation}
+            close={closePlugin}
+            updates={enhanceUpdates}
+            initialTab={initialTab}
+          />
         </Suspense>
       ) : (
         <Frame

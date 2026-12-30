@@ -17,6 +17,8 @@ Haohanyh Harness 基于 [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat
 
 安装 Node.js 22.12 或以上版本和 pnpm。Windows 用户可双击 [start.cmd](start.cmd)，首次缺少依赖时脚本会自动安装。看到启动完成提示后保持窗口开启。
 
+本机和静态构建均需配套的社区市场文件。将 `haohanyh-community-market` 放在本仓库的同级目录，也可用 `ENHANCE_MARKET` 指定市场根目录。需保留已构建的 `haohanyh-harness-enhance/dist/page-1.0.7.json` 和当前插件入口。构建时校验宿主内置的摘要，缺少文件或摘要不符时会停止。远程构建环境也应预先准备这些文件。
+
 也可以在仓库根目录运行以下命令。首次安装后，每次只需 `pnpm start`。该命令自动构建本机页面并启动同源 API 转发，`pnpm build` 用于单独发布静态版。
 
     pnpm install --frozen-lockfile
@@ -92,9 +94,11 @@ Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`�
 
 ### Harness增强
 
-当前 Haohanyh Harness增强为 1.0.6。宿主按精确 ID、来源、权限集和 SHA-256 核验发行文件，获批旧版只获得对应能力。请先升级主程序，并参阅[版本管理与恢复指南](docs/HARNESS_ENHANCE_VERSIONING.md)。在 **插件 → 发现** 中搜索 **Haohanyh Harness增强**，核对权限后确认安装。离线安装时，可从「添加插件」导入配套市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。安装并启用后，点击侧栏 **Harness增强**，即可打开 MCP、Skills、扩展接入、脚本接入、会话管理、用量统计和设置。
+当前 Haohanyh Harness增强为 1.0.7。宿主按精确 ID、来源、权限集和 SHA-256 核验发行文件，获批旧版只获得对应能力。请先升级主程序，并参阅[版本管理与恢复指南](docs/HARNESS_ENHANCE_VERSIONING.md)。在 **插件 → 发现** 中搜索 **Haohanyh Harness增强**，核对权限后确认安装。离线安装时，可从「添加插件」导入配套市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。安装并启用后，点击侧栏 **Harness增强**，即可打开 MCP、Skills、扩展接入、脚本接入、会话管理、用量统计和设置。
 
-[浏览器助手指南](browser-extension/README.md)介绍 Chrome 和 Edge 安装、按页授权、九个脚本渠道与 AI 审阅。未安装助手或未配置模型也可编辑、导出本地脚本。升级至 1.0.6 会保留已有 Skills、会话选择和增强数据。获批的旧插件仅能使用对应版本已审核的宿主能力。浏览器助手单独按 1.0.6 管理。停用或默认卸载会保留这些数据，卸载时勾选删除插件私有数据会一并清除它们。详见[安装与升级说明](RUNTIME_CONTEXT.md#harness增强)及[增强版本管理指南](docs/HARNESS_ENHANCE_VERSIONING.md)。
+市场在 `haohanyh-harness-enhance/src/` 维护七个标签页。宿主校验整包与内部文件，使用独立来源沙箱和专用消息端口提供 API 1.0.0。从 1.0.6 升级时先更新宿主，再确认插件更新。继续使用原来源的 IndexedDB 版本 3、增强结构 1，保留会话和工作区引用，首次校验通过的页面可离线使用。无需重装或清理缓存。切换来源、兼容降级均需明确确认。
+
+[浏览器助手指南](browser-extension/README.md)介绍 Chrome 和 Edge 安装、按页授权、九个脚本渠道与 AI 审阅。未安装助手或未配置模型也可编辑、导出本地脚本。升级至 1.0.7 会保留已有 Skills、会话选择和增强数据。获批的旧插件仅能使用对应版本已审核的宿主能力。浏览器助手单独按 1.0.6 管理。停用或默认卸载会保留这些数据，卸载时勾选删除插件私有数据会一并清除它们。详见[安装与升级说明](RUNTIME_CONTEXT.md#harness增强)及[增强版本管理指南](docs/HARNESS_ENHANCE_VERSIONING.md)。
 
 ### 可选的列表同步
 

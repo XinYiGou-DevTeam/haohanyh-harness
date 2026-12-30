@@ -29,7 +29,7 @@ export type Preferences = {
   sort: 'updatedAt' | 'createdAt'
   ascending: boolean
 }
-type Config = {
+export type Config = {
   slash: SlashPreferences
   servers: Server[]
   logging: boolean
@@ -66,7 +66,7 @@ const defaults = (): Config & Library & { browser: BrowserLibrary } => ({
     ascending: false,
   },
 })
-type State = Config &
+export type State = Config &
   Library & {
     browser: BrowserLibrary
     access?: Access
@@ -158,6 +158,23 @@ function validateSnapshots(config?: Config, library?: Library, browser?: Browser
     }
   }
 }
+export async function readSnapshots(tx: Transaction) {
+  const store = tx.objectStore('enhance')
+  const [config, library, browser, before, revision] = await Promise.all([
+    store.get('config') as Promise<Config | undefined>,
+    tx.objectStore('skills').get('config') as Promise<Library | undefined>,
+    store.get('browser') as Promise<BrowserLibrary | undefined>,
+    store.get('historyBefore'),
+    store.get('revision'),
+  ])
+  check(
+    revision === undefined ||
+      (typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0),
+    'enhanceSchema'
+  )
+  validateSnapshots(config, library, browser)
+  return { config, library, browser, before, revision }
+}
 export async function activate(access: Access) {
   const { item } = access
   checkRelease(item)
@@ -171,23 +188,12 @@ export async function activate(access: Access) {
   }
   const { config, library, browser, revision } = await transaction(async (tx) => {
     const marker = await checkEnhanceWriter(tx, item)
+    const { config, library, browser, before, revision } = await readSnapshots(tx)
     const store = tx.objectStore('enhance')
-    const [config, library, browser, before, revision] = await Promise.all([
-      store.get('config') as Promise<Config | undefined>,
-      tx.objectStore('skills').get('config') as Promise<Library | undefined>,
-      store.get('browser') as Promise<BrowserLibrary | undefined>,
-      store.get('historyBefore'),
-      store.get('revision'),
-    ])
-    check(
-      revision === undefined ||
-        (typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0),
-      'enhanceSchema'
-    )
     if (!current()) {
       return { config, library, browser, revision: 0 }
     }
-    validateSnapshots(config, library, browser)
+
     if (marker === undefined) {
       await store.add(dataVersion, 'schemaVersion')
     }
