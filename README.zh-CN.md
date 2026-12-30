@@ -5,9 +5,13 @@
   </picture>
 </h1>
 
-[English](README.md) | 简体中文 · [Goal 提示词](GOAL.md) · [提供商指南](MODEL_PROVIDERS.md) · [模型能力](MODEL_CAPABILITIES.md) · [验收记录](VERIFICATION.md)
+[English](README.md) | 简体中文 · [插件开发](examples/plugins/README.md) · [提供商指南](MODEL_PROVIDERS.md) · [模型能力](MODEL_CAPABILITIES.md) · [验收记录](VERIFICATION.md)
 
-基于 [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo) 开发。界面用 React、TypeScript、Rspack 和 Zustand 构建。会话历史和图片保存在当前浏览器的 IndexedDB。
+Haohanyh Harness 基于 [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo) 和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）开发，支持流式对话、图片生成和对话中按需配图。
+
+插件系统借鉴了 [DSH 的插件开发模式](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/index.zh.md)。开发者用一个 JavaScript 文件就能为智能体注册工具、添加独立页面。模型管理参考了 [Qoder 的自定义模型设置](https://docs.qoder.com/zh/qoder/custom-models)，提供商切换和配置迁移则受到 [CC Switch](https://github.com/farion1231/cc-switch) 等 Agent 工具的启发。
+
+界面使用 React、TypeScript、Rspack 和 Zustand 构建。会话历史和图片保存在当前浏览器的 IndexedDB。
 
 ## 本机启动
 
@@ -145,4 +149,4 @@ Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`�
 
 ## 致谢
 
-特别感谢 [DeepSeek Harness 原始仓库](https://github.com/deepseek-ai/deepseek-harness) 和 [DeepSeek 网页聊天开源仓库](https://github.com/deepseek-ai/chat-demo) 的贡献者，以及 DeepSeek AI 团队（杭州深度求索人工智能基础技术研究有限公司）。Haohanyh Harness 的大多数功能都基于 DeepSeek Harness（DSH）和 ChatDemo 的上游源码构建。
+特别感谢 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 和 [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo) 的贡献者，以及 DeepSeek AI 团队（杭州深度求索人工智能基础技术研究有限公司）。也感谢 [Qoder](https://qoder.com/) 和 [CC Switch](https://github.com/farion1231/cc-switch) 团队为模型和提供商管理提供的设计灵感。

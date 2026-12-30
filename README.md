@@ -5,9 +5,13 @@
   </picture>
 </h1>
 
-English | [简体中文](README.zh-CN.md) · [Goal](GOAL.md) · [Providers](MODEL_PROVIDERS.md) · [Model capabilities](MODEL_CAPABILITIES.md) · [Verification](VERIFICATION.md)
+English | [简体中文](README.zh-CN.md) · [Plugin development](examples/plugins/README.md) · [Providers](MODEL_PROVIDERS.md) · [Model capabilities](MODEL_CAPABILITIES.md) · [Verification](VERIFICATION.md)
 
-This fork of [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo) supports streaming chat, image generation and model-directed illustration. It uses React, TypeScript, Rspack, Zustand and IndexedDB.
+Haohanyh Harness builds on [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo) and [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH). It supports streaming chat, image generation and model-directed illustration during conversations.
+
+Inspired by [DSH’s approach to plugin development](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/index.md), our plugin system lets developers register tools for the agent and add standalone pages in a single JavaScript file. [Qoder’s custom model settings](https://docs.qoder.com/qoder/custom-models) informed our model management interface. [CC Switch](https://github.com/farion1231/cc-switch) and other agent tools inspired how we handle provider switching and configuration transfers.
+
+The interface uses React, TypeScript, Rspack and Zustand. Chat history and images are stored in the current browser’s IndexedDB.
 
 ## Run locally
 
@@ -151,4 +155,4 @@ Open **Settings → Terms & Privacy** for the English and Chinese documents. The
 
 ## Acknowledgments
 
-Special thanks to the contributors to the [original DeepSeek Harness repository](https://github.com/deepseek-ai/deepseek-harness) and the [open-source DeepSeek web chat repository](https://github.com/deepseek-ai/chat-demo), and to the DeepSeek AI team (Hangzhou DeepSeek Artificial Intelligence Basic Technology Research Co., Ltd.). Most features in Haohanyh Harness build on the upstream source code from DeepSeek Harness (DSH) and ChatDemo.
+Special thanks to the contributors to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat-demo), and to the DeepSeek AI team (Hangzhou DeepSeek Artificial Intelligence Basic Technology Research Co., Ltd.). We also thank the [Qoder](https://qoder.com/) and [CC Switch](https://github.com/farion1231/cc-switch) teams for inspiring the design of our model and provider settings.
