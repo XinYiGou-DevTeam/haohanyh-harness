@@ -20,7 +20,7 @@ export const Welcome = () => {
       <div className={styles.welcome}>
         <div key={mode} className={styles.intro}>
           <div className={styles.logo}>
-            <BrandMark size={50} />
+            <BrandMark size={50} alt={t('appName')} />
           </div>
           <h1 className={styles.greeting}>{title}</h1>
         </div>

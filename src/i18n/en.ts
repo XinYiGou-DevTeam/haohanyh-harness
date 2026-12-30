@@ -296,7 +296,7 @@ export const en = {
   workDetailsNoResult: 'No result returned',
   modelsAndApi: 'Models & API',
   passkeyUnlocked: 'Passkey verified. Your saved API keys are ready to use!',
-  appName: 'Haohanyh AI',
+  appName: 'Haohanyh Harness',
   deleteSessionModalContentTitle: 'Delete chat?',
   deleteSessionWithFilesDescription:
     'This chat and its uploaded files will be permanently deleted and cannot be recovered. Delete this chat?',
@@ -882,7 +882,7 @@ export const en = {
   uiImageCountOption: '{count}',
   uiModelContextTrimmed: 'Earlier conversation history was trimmed to fit the estimated context budget.',
   uiSystemPromptForNewChat: 'Haohanyh - Everything Boundless',
-  uiTabTitleApp: 'Haohanyh AI - Everything Boundless',
+  uiTabTitleApp: 'Haohanyh Harness - Everything Boundless',
   uiTabTitleChat: '{title} - Haohanyh',
   uiImageHistoryReadFailed: 'Could not read image history.',
   uiBrowserKeyStorageOff: 'Turn off browser key storage?',

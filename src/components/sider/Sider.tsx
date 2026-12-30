@@ -1,6 +1,6 @@
 import { usePlugins } from '../../services/plugins/manager.js'
 import { PageLinks, closePlugin, openPlugin, PLUGIN_MANAGER } from '../plugins/PluginView.js'
-import { BrandMark } from '../base/Brand.js'
+import { Brand } from '../base/Brand.js'
 import clsx from 'clsx'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
@@ -155,10 +155,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
   return (
     <div className={clsx(styles.sider, mobile && styles.mobile)}>
       <div className={styles.top}>
-        <div className={styles.appName}>
-          <BrandMark />
-          {t('appName')}
-        </div>
+        <Brand />
         <IconButton
           size="m"
           icon={<IconPanelLeftOutline16 />}

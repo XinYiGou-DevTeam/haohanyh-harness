@@ -35,23 +35,8 @@
   box-sizing: border-box;
   height: 48px;
   margin-bottom: 16px;
-  padding: 15px 0 10px 4px;
+  padding: 15px 0 10px 8px;
   flex-shrink: 0;
-}
-
-.appName {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  padding-left: 4px;
-  overflow: hidden;
-  font-size: 20px;
-  line-height: 22px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--dsw-alias-brand-primary);
 }
 
 .newChat {

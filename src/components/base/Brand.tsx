@@ -1,19 +1,17 @@
-export const BrandMark = ({ size = 30 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    role="img"
-    aria-label="Haohanyh AI"
-    viewBox="0 0 40 40"
-    fill="none"
-  >
-    <rect width="40" height="40" rx="13" fill="currentColor" />
-    <path
-      d="M10 29 15 11m10 18 5-18M10 23q4-7 10-3t10-3"
-      stroke="white"
-      strokeWidth="3.8"
-      strokeLinecap="round"
-    />
-    <circle fill="white" cx="22" cy="10" r="2" />
-  </svg>
+import logo from '../../assets/haohanyh.png'
+import { useTranslate } from '../../i18n/index.js'
+import styles from './Brand.module.css'
+
+export const BrandMark = ({ size = 32, alt = '' }: { size?: number; alt?: string }) => (
+  <img className={styles.mark} src={logo} width={size} height={size} alt={alt} draggable={false} />
 )
+
+export const Brand = () => {
+  const t = useTranslate()
+  return (
+    <span className={styles.brand} role="img" aria-label={t('appName')}>
+      <BrandMark />
+      <span>Haohanyh</span> <span className={styles.badge}>Harness</span>
+    </span>
+  )
+}
