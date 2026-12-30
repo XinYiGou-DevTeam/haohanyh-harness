@@ -132,7 +132,6 @@ export function PageLinks() {
     )
   return pages.length ? (
     <section className={styles.pages} aria-label={t('pluginPages')}>
-      <span>{t('pluginPages')}</span>
       {pages.map((item) => (
         <button
           key={item.id}

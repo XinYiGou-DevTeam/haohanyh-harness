@@ -8,9 +8,12 @@ def check(browser):
     p, posts, network, errors = setup(browser)
     view = p.locator('main [data-plugin-view]')
     nav = button(p, '插件')
+    sidebar = p.locator('#chat-sider')
+    pages = sidebar.get_by_role('region', name='插件页面', exact=True)
     editor = p.locator('#chat-input')
     try:
         assert nav.evaluate("e => e.previousElementSibling.textContent.trim() === '开启新对话'")
+        expect(pages).to_have_count(0)
         button(p, '设置').click()
         expect(p.get_by_role('dialog').get_by_role('tablist')).to_be_visible()
         expect(p.get_by_role('dialog').get_by_role('tablist')).not_to_contain_text('插件')
@@ -71,6 +74,10 @@ def check(browser):
             button(review, '确认安装').click()
             expect(review).to_have_count(0)
             expect(button(row, '停用插件')).to_have_attribute('aria-checked', 'true')
+        expect(button(pages, '文字统计')).to_be_visible()
+        expect(button(sidebar, '代码行数统计')).to_have_count(0)
+        expect(sidebar.get_by_text('插件页面', exact=True)).to_have_count(0)
+        assert nav.evaluate("e => e.nextElementSibling.getAttribute('aria-label') === '插件页面'")
         expect(view.get_by_role('switch')).to_have_count(len(catalog))
         expect(p.locator('iframe')).to_have_count(0)
         assert not errors and not network and not posts, errors

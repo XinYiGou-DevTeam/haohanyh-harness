@@ -192,6 +192,7 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
         <PluginIcon />
         {t('plugins')}
       </button>
+      <PageLinks />
       {canPickDirectory() ? (
         <>
           <div className={styles.workspaceHeader}>
@@ -210,7 +211,6 @@ const SiderContent = ({ mobile }: { mobile: boolean }) => {
       ) : null}
       <div className={styles.listWrap}>
         <div className={styles.list} ref={listRef}>
-          <PageLinks />
           {groups.map((group) => {
             const { workspaceId } = group
             const collapsed = collapsedGroups.has(group.key)

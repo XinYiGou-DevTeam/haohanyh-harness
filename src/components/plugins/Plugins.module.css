@@ -107,20 +107,18 @@
 }
 .pages {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 2px;
-  padding: 6px 0;
-  span {
-    font-size: 12px;
-    color: var(--dsw-alias-label-secondary);
-    padding: 4px 12px;
-  }
+  max-height: min(25vh, 216px);
+  overflow-y: auto;
+  scrollbar-color: var(--scroll-color) transparent;
   button {
     cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     text-align: left;
-    padding: 8px 12px;
+    padding: 8px 12px 8px 40px;
     border: 0;
     border-radius: 10px;
     background: none;

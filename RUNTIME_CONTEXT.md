@@ -116,7 +116,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 ## Harness 增强的技能
 
-安装、启用并通过验证后，在 **插件页面 → Harness增强 → Skills** 新建技能或导入 Markdown 文件，也可拖入单个 `SKILL.md` 或 `Skills.md`（文件名不区分大小写）。导入文件须为 UTF-8 且不超过 256 KiB。保存时[校验 YAML、名称和非空正文](src/services/harness/skillMarkdown.ts)，拒绝重名。普通设置中没有技能入口。
+安装、启用并通过验证后，从侧栏打开 **Harness增强 → Skills**，新建技能或导入 Markdown 文件，也可拖入单个 `SKILL.md` 或 `Skills.md`（文件名不区分大小写）。导入文件须为 UTF-8 且不超过 256 KiB。保存时[校验 YAML、名称和非空正文](src/services/harness/skillMarkdown.ts)，拒绝重名。普通设置中没有技能入口。
 
 在对话或进阶输入框中键入 `/`，确认技能候选项后才会绑定技能 ID。选择 `/skills` 可进入插件的 Skills 页。插件不可用或关闭斜杠命令时，`/` 作为普通文字输入。停用或撤权后立即移除草稿中的技能引用并保留正文，发送请求前会再次检查本次授权。按会话保存选择，下一轮显示可删除的行内引用。发送时按 ID 去重并重新检查启用状态，只把有效技能的正文加入当前请求的用户消息，计入上下文预算。检索记忆使用提问正文，历史保留可读的技能名。技能正文不写入系统提示或历史，不会自动执行脚本或按 `allowed-tools` 授权。
 
@@ -132,7 +132,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 桌面端五个标签页的内容区共用 1160 像素的宽度上限，切换时左右边缘对齐。移动端沿用原有自适应布局。页面右侧的滚动条保持隐藏，仍可用滚轮或触控板滚动。
 
-先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，在「插件页面 → Harness增强」使用五个标签页。两个来源间切换需先卸载原来源。
+先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，点击侧栏「插件」下方的「Harness增强」即可使用五个标签页。两个来源间切换需先卸载原来源。
 
 清单的可选 `pageTitle` 仅用于独立页面及侧栏，缺省沿用 `name`。增强发行文件只申请 `enhance`。宿主校验发行 ID、版本、来源和 [预置摘要](src/services/enhance/release.ts)，并核验缓存字节、安装授权、安装代次与当前页面所有权。市场更新时先用 `npm run index` 和 `npm test` 生成并检查索引，核对实际文件后同步更新宿主支持的版本、摘要和测试。官方和第三方插件的远程脚本变更默认每天提醒一次，继续使用已批准的缓存。后台[静态读取](src/services/plugins/releaseInfo.ts)同 ID 的版本声明，只有当前版本不满足[最低版本](examples/plugins/README.md#发布更新与最低版本)时才因版本限制暂停。增强插件还须先通过预置摘要校验，新要求才生效。点击「查看更新」后才在沙箱中检查新脚本，核对权限后点击「确认更新」即可保留增强数据并恢复使用。离线时仅沿用已验证且未暂停的本地副本。
 
