@@ -1,3 +1,4 @@
+import { can } from '../../services/enhance/state.js'
 import { useState } from 'react'
 import { saveSkill } from '../../services/harness/skills.js'
 import { useText } from './common.js'
@@ -7,6 +8,9 @@ export function SkillTemplate({ title, description }: { title: string; descripti
     [name, rename] = useState(''),
     [note, edit] = useState(''),
     [msg, report] = useState('')
+  if (!can('integration')) {
+    return null
+  }
   const text = [
     '---',
     'name: ' + JSON.stringify(name),
@@ -43,7 +47,7 @@ export function SkillTemplate({ title, description }: { title: string; descripti
         disabled={!name || !title.trim()}
         onClick={async () => {
           try {
-            if (!(await saveSkill(text, 'SKILL.md'))) {
+            if (!can('integration') || !(await saveSkill(text, 'SKILL.md'))) {
               throw Error()
             }
             report(l('已保存到 Skills', 'Saved in Skills'))

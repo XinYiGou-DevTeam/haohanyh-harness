@@ -1,6 +1,8 @@
 import clsx from 'clsx'
 import { useState } from 'react'
-import { useEnhance } from '../../services/enhance/state.js'
+import { VersionInfo } from './VersionInfo.js'
+import { Connection } from './Connection.js'
+import { can, canOpen, useEnhance } from '../../services/enhance/state.js'
 import type { EnhanceTab } from '../../services/enhance/slash.js'
 import { useTranslate } from '../../i18n/index.js'
 import { useText } from './common.js'
@@ -19,9 +21,11 @@ import manager from '../plugins/PluginManager.module.css'
 export function Enhance({ close, initialTab }: { close: () => void; initialTab?: EnhanceTab }) {
   const t = useTranslate()
   const l = useText()
-  const [tab, set] = useState<EnhanceTab>(initialTab ?? 'mcp')
+  const [requested, set] = useState<EnhanceTab>(initialTab ?? 'mcp')
   const access = useEnhance((s) => s.access),
     error = useEnhance((s) => s.error)
+  const reason = useEnhance((s) => s.reason)
+  const tab = canOpen(requested, access) ? requested : 'mcp'
   const tabs: [EnhanceTab, string][] = [
     ['mcp', 'MCP'],
     ['skills', 'Skills'],
@@ -34,13 +38,15 @@ export function Enhance({ close, initialTab }: { close: () => void; initialTab?:
   return (
     <div className={clsx(css.content, tab === 'sessions' && css.sessions)}>
       <nav className={manager.tabs + ' ' + css.tabs} aria-label={t('enhanceTitle')}>
-        {tabs.map(([id, label]) => (
-          <button key={id} aria-pressed={tab === id} onClick={() => set(id)}>
-            {label}
-          </button>
-        ))}
+        {tabs
+          .filter(([id]) => canOpen(id, access))
+          .map(([id, label]) => (
+            <button key={id} aria-pressed={tab === id} onClick={() => set(id)}>
+              {label}
+            </button>
+          ))}
       </nav>
-      {error && <p role="alert">{t('pluginStore')}</p>}
+      {error && <p role="alert">{reason ?? t('pluginStore')}</p>}
       {!access ? (
         !error && <p role="status">{l('正在验证插件…', 'Verifying plugin…')}</p>
       ) : tab === 'mcp' ? (
@@ -57,9 +63,10 @@ export function Enhance({ close, initialTab }: { close: () => void; initialTab?:
         <Usage />
       ) : (
         <>
+          <VersionInfo item={access.item} settings />
           <SlashSettings />
-          <BrowserSettings />
-          <ProjectSettings />
+          {can('automation') ? <BrowserSettings /> : can('extensions') && <Connection />}
+          {can('integration') && <ProjectSettings />}
         </>
       )}
     </div>

@@ -11,7 +11,7 @@ import {
   setSkillEnabled,
   type Skill,
 } from '../../services/harness/skills.js'
-import { useEnhance } from '../../services/enhance/state.js'
+import { can, useEnhance } from '../../services/enhance/state.js'
 import { skillsEnabled } from '../../services/enhance/slash.js'
 import { parseSkill } from '../../services/harness/skillMarkdown.js'
 import { useTranslate } from '../../i18n/index.js'
@@ -257,7 +257,9 @@ export function Skills({ openSettings }: { openSettings: () => void }) {
         </Button>
       </div>
       <p>
-        {enabled ? (
+        {enabled && !can('slash') ? (
+          l('在聊天输入框旁选择技能。', 'Select skills beside the chat input.')
+        ) : enabled ? (
           l(
             '在对话或进阶模式中输入 / 选择已启用的技能。每个会话单独记住选择。',
             'Type / in Chat or Advanced to choose enabled skills. Each chat remembers its own selection.'
@@ -265,9 +267,11 @@ export function Skills({ openSettings }: { openSettings: () => void }) {
         ) : (
           <>
             {l('技能调用已关闭。', 'Skill invocation is off. ')}
-            <button className={css.link} onClick={openSettings}>
-              {l('打开斜杠命令设置', 'Open slash command settings')}
-            </button>
+            {can('settings') && (
+              <button className={css.link} onClick={openSettings}>
+                {l('打开斜杠命令设置', 'Open slash command settings')}
+              </button>
+            )}
           </>
         )}
       </p>

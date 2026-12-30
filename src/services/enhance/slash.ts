@@ -43,14 +43,17 @@ export function slashOptions(
   slash: SlashPreferences,
   skills: Skill[],
   input: string,
-  refs: SkillReference[]
+  refs: SkillReference[],
+  available: (tab: EnhanceTab) => boolean = () => true
 ): SlashOption[] {
   if (!slash.enabled) {
     return []
   }
   const query = input.toLowerCase()
   const matches = slash.invokeSkills ? candidates(skills, query, refs) : []
-  const pages = pageCommands.filter((page) => slash[page.name] && page.name.startsWith(query))
+  const pages = pageCommands.filter(
+    (page) => available(page.name) && slash[page.name] && page.name.startsWith(query)
+  )
   // An exact command outranks a partial match. An existing skill wins ties with a page.
   const exact = matches.find((skill) => skill.name === query)
   const page = pages.find((item) => item.name === query)

@@ -44,6 +44,7 @@ tests/*
 !tests/skills.test.ts
 !tests/skills_browser.py
 !tests/plugin*_browser.py
+!tests/enhance_versions_browser.py
 !tests/harness.test.ts
 !tests/harness_browser.py
 !tests/work_details_browser.py

@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb'
 import { storageKey } from '../storage.js'
-import { isPageCurrent } from '../pageOwnership.js'
+import { dataVersion, enhanceId, reviewed } from '../enhance/versions.js'
+import { ownsStorage } from '../pageOwnership.js'
 import type { PluginRef } from './catalog.js'
 import type { Config, Manifest } from './contract.js'
 import type { PluginUpdate } from './version.js'
@@ -12,6 +13,7 @@ export type Installed = PluginRef & {
   approval: string
   generation: string
   checked?: number
+  marketVersion?: string
   update?: PluginUpdate
   blocked?: 'pluginHash' | 'pluginChanged'
   offline?: boolean
@@ -118,19 +120,49 @@ export function pluginDB() {
     throw e
   }))
 }
+// An absent marker is the original v3 storage layout. No payload conversion in schema 1.
+export async function checkEnhanceData(tx: Transaction, target?: string) {
+  const version = await tx.objectStore('enhance').get('schemaVersion')
+  check(
+    (version === undefined || version === dataVersion) &&
+      (!target || reviewed(target)?.schema === dataVersion),
+    'enhanceSchema'
+  )
+  return version
+}
+export async function checkEnhanceWriter(tx: Transaction, item: Installed) {
+  const live = await tx.objectStore('installed').get(enhanceId)
+  check(
+    live?.enabled === true &&
+      live.id === item.id &&
+      live.source === item.source &&
+      live.manifest.id === item.id &&
+      live.manifest.version === item.version &&
+      live.manifest.permissions.enhance === true &&
+      live.generation === item.generation &&
+      live.approval === item.approval &&
+      live.approval === approval(live) &&
+      live.version === item.version &&
+      live.sha256 === item.sha256 &&
+      live.blocked !== 'pluginHash' &&
+      !live.update?.required,
+    'pluginStale'
+  )
+  return checkEnhanceData(tx, item.version)
+}
 export async function clearPluginStorage() {
-  const db = await pluginDB()
-  check(isPageCurrent(), 'pluginStale')
-  const tx = db.transaction(tables, 'readwrite')
-  await Promise.all([...tables.map((name) => tx.objectStore(name).clear()), tx.done])
+  await transaction(async (tx) => {
+    await checkEnhanceData(tx)
+    await Promise.all(tables.map((name) => tx.objectStore(name).clear()))
+  })
 }
 export async function transaction<T>(run: (tx: Transaction) => Promise<T>) {
   const db = await pluginDB()
-  check(isPageCurrent(), 'pluginStale')
+  check(ownsStorage(), 'pluginStale')
   const tx = db.transaction(tables, 'readwrite')
   try {
     const result = await run(tx)
-    check(isPageCurrent(), 'pluginStale')
+    check(ownsStorage(), 'pluginStale')
     await tx.done
     return result
   } catch (e) {

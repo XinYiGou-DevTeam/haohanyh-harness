@@ -1,10 +1,13 @@
-import { checkRelease } from '../enhance/release.js'
+import { translateCurrentMessage } from '../../i18n/messages.js'
+import { releases } from '../enhance/versions.js'
+import { checkRelease, enhanceId, enhanceSource } from '../enhance/release.js'
 import type { EnhanceTab } from '../enhance/slash.js'
 import { revokeEnhance } from '../enhance/state.js'
 import { create } from 'zustand'
 import { isPageCurrent } from '../pageOwnership.js'
 import { readStorage, writeStorage } from '../storage.js'
 import {
+  checkEnhanceData,
   approval,
   identity,
   pluginDB,
@@ -17,7 +20,7 @@ import {
 import { configFor, configValue, validateManifest, type Config } from './contract.js'
 import { check, PluginError } from './schema.js'
 import { digest, download, publicUrl, script, scriptLimit } from './network.js'
-import { availableUpdate, meetsMinimum } from './version.js'
+import { availableUpdate, meetsMinimum, compareVersions } from './version.js'
 import { revokeInstances, Sandbox } from './sandbox.js'
 import { listKey, matches, pendingKey, visiblePending } from './list.js'
 
@@ -32,8 +35,10 @@ export const usePlugins = create<{
   pending: Pending[]
   updates: Installed[]
   page?: string
+  expandId?: string
   initialTab?: EnhanceTab
   error?: boolean
+  issue?: string
   ready: boolean
 }>(() => ({ items: [], pending: [], updates: [], ready: false }))
 const today = () => new Date().toDateString()
@@ -104,9 +109,18 @@ export function lease(item: Installed) {
     )
   }
 }
-export function noConflict(item: Installed, items = usePlugins.getState().items) {
+export function noConflict(
+  item: Installed,
+  items = usePlugins.getState().items,
+  switchReviewed = false
+) {
   for (const other of items) {
     if (other.id === item.id) {
+      if (switchReviewed && item.id === enhanceId && other.source !== item.source) {
+        checkRelease(item)
+        checkRelease(other)
+        continue
+      }
       check(other.source === item.source, 'pluginConflict', other.name + ' · ' + other.source)
       continue
     }
@@ -134,6 +148,7 @@ export async function reloadPlugins() {
     const pending = visiblePending(reviews, (list as { device?: string } | undefined)?.device)
     const valid: Installed[] = []
     let error = false
+    let issue: string | undefined
     for (const item of items) {
       try {
         const manifest = validateManifest(item.manifest)
@@ -148,7 +163,10 @@ export async function reloadPlugins() {
           noConflict(item, valid)
         }
         valid.push({ ...item, config: configFor(manifest, item.config) })
-      } catch {
+      } catch (e) {
+        if (item.id === enhanceId && e instanceof PluginError) {
+          issue = e.message
+        }
         error = true
       }
     }
@@ -173,12 +191,16 @@ export async function reloadPlugins() {
           needsUpdate(i)
       )
     )
-    usePlugins.setState({ items: valid, pending, updates, ready: true, error })
-  } catch {
+    usePlugins.setState({ items: valid, pending, updates, ready: true, error, issue })
+  } catch (error) {
+    const issue =
+      error instanceof DOMException && error.name === 'VersionError'
+        ? translateCurrentMessage('enhanceSchema')
+        : undefined
     for (const item of usePlugins.getState().items) {
       invalidate(item.id)
     }
-    usePlugins.setState({ error: true, ready: true, items: [], pending: [], updates: [] })
+    usePlugins.setState({ error: true, issue, ready: true, items: [], pending: [], updates: [] })
   }
 }
 export async function initPlugins() {
@@ -228,15 +250,25 @@ export async function probe(
       approval: '',
       config: {},
       checked: Date.now(),
+      ...(id === enhanceId && source === enhanceSource ? { marketVersion: version } : {}),
     }
     checkRelease(item)
-    noConflict(item)
+    check(source !== enhanceSource || item.id === enhanceId, 'enhanceVersion')
+    if (id === enhanceId) {
+      await transaction((tx) => checkEnhanceData(tx, version))
+    }
+    noConflict(item, undefined, true)
     // A direct link, catalog entry or pending review can also reveal an update.
     if (known) {
       checkRelease({ ...known, version, sha256 })
       const update =
         known.sha256 !== sha256 ? availableUpdate(known.version, sha256, manifest) : undefined
-      await mark(known, { update, checked: Date.now(), offline: false })
+      await mark(known, {
+        update,
+        checked: Date.now(),
+        offline: false,
+        ...(id === enhanceId ? { marketVersion: version } : {}),
+      })
       previous = installed(id)
       check(
         previous && previous.generation === known.generation && previous.enabled === known.enabled,
@@ -279,17 +311,37 @@ async function same(tx: Transaction, item: Installed) {
   )
   return live
 }
-export async function approve(candidate: Candidate) {
+export function reviewRisks({ item, previous }: Candidate) {
+  return {
+    downgrade:
+      !!previous && item.id === enhanceId && compareVersions(item.version, previous.version) === -1,
+    sourceChange: !!previous && item.id === enhanceId && item.source !== previous.source,
+  }
+}
+export async function approve(
+  candidate: Candidate,
+  consent: Partial<ReturnType<typeof reviewRisks>> = {}
+) {
   const { item, bytes, previous, pending } = candidate
   checkRelease(item)
+  const risks = reviewRisks(candidate)
+  check(!risks.downgrade || consent.downgrade === true, 'enhanceDowngrade')
+  check(!risks.sourceChange || consent.sourceChange === true, 'enhanceSwitch')
+  check(item.manifest.id === item.id && item.manifest.version === item.version, 'pluginInvalid')
   check(item.approval === approval(item) && (await digest(bytes)) === item.sha256, 'pluginHash')
   await transaction(async (tx) => {
     const store = tx.objectStore('installed')
+    if (item.id === enhanceId) {
+      await checkEnhanceData(tx, item.version)
+    }
     if (previous) {
       const live = await same(tx, previous)
       // A remote switch or a new source check may have invalidated the open review.
       check(
-        live.enabled === previous.enabled &&
+        live.id === item.id &&
+          live.source === previous.source &&
+          live.version === previous.version &&
+          live.enabled === previous.enabled &&
           live.blocked === previous.blocked &&
           live.update?.sha256 === previous.update?.sha256,
         'pluginStale'
@@ -297,7 +349,7 @@ export async function approve(candidate: Candidate) {
     } else {
       check(!(await store.get(item.id)), 'pluginConflict')
     }
-    noConflict(item, await store.getAll())
+    noConflict(item, await store.getAll(), !!consent.sourceChange)
     const configs = tx.objectStore('config')
     const key = identity(item)
     item.config = configFor(item.manifest, await configs.get(key))
@@ -327,9 +379,11 @@ export async function approve(candidate: Candidate) {
   checked.set(item.id, today())
 }
 export async function toggle(item: Installed, enabled: boolean, remote = false) {
-  invalidate(item.id)
   await transaction(async (tx) => {
     const live = await same(tx, item)
+    if (enabled && live.id === enhanceId) {
+      await checkEnhanceData(tx, live.version)
+    }
     live.enabled = enabled
     if (enabled) {
       noConflict(live, await tx.objectStore('installed').getAll())
@@ -345,9 +399,11 @@ export async function toggle(item: Installed, enabled: boolean, remote = false) 
   }
 }
 export async function uninstall(item: Installed, removeData: boolean, remote = false) {
-  invalidate(item.id)
   await transaction(async (tx) => {
     await same(tx, item)
+    if (item.id === enhanceId && removeData) {
+      await checkEnhanceData(tx, item.version)
+    }
     await tx.objectStore('installed').delete(item.id)
     await tx.objectStore('code').delete(item.id)
     if (removeData) {
@@ -375,7 +431,9 @@ export async function configure(item: Installed, key: string, value: Config[stri
   })
   await reloadPlugins()
 }
-type SourcePatch = Pick<Installed, 'checked' | 'offline' | 'update'> | { blocked: 'pluginHash' }
+type SourcePatch =
+  | Pick<Installed, 'checked' | 'offline' | 'update' | 'marketVersion'>
+  | { blocked: 'pluginHash' }
 async function mark(item: Installed, patch: SourcePatch, background = false) {
   await transaction(async (tx) => {
     const live = await same(tx, item)
@@ -439,7 +497,22 @@ async function remote(item: Installed, manual: boolean, signal?: AbortSignal) {
   if (manual && (update || item.blocked === 'pluginHash')) {
     return probe(item.source, bytes, { id: item.id }, undefined, signal)
   }
-  await mark(item, { checked: Date.now(), offline: false, update }, !manual)
+  await mark(
+    item,
+    {
+      checked: Date.now(),
+      offline: false,
+      update,
+      ...(item.id === enhanceId
+        ? {
+            marketVersion: changed
+              ? releases.find((r) => r.sha256 === sha256)?.version
+              : item.version,
+          }
+        : {}),
+    },
+    !manual
+  )
   return undefined
 }
 export function checkUpdate(item: Installed, signal?: AbortSignal) {
@@ -478,6 +551,7 @@ export async function verifiedSource(
     await mark(item, { blocked: 'pluginHash' })
     check(false, 'pluginHash')
   }
+  checkRelease(item)
   await checkSource(item, current, signal)
   check(current() && !signal.aborted, 'pluginStale')
   return script(bytes)

@@ -1,6 +1,5 @@
 import { safeLabel } from '../harness/types.js'
-import { pluginDB } from '../plugins/db.js'
-import { allowed, state, storageError, useEnhance } from './state.js'
+import { allowed, can, state, storageError, useEnhance, writeEnhance } from './state.js'
 import type { ResponseMetadata } from '../api/responseMetadata.js'
 import type { ChatDelta } from '../api/openai.js'
 import type { MessageStreamEvent } from '../api/types.js'
@@ -16,6 +15,17 @@ export type BrowserKind =
   | 'review'
   | 'automation'
 export type Kind = BrowserKind | 'chat' | 'summary' | 'plugin' | 'image' | 'test'
+export const isBrowserKind = (kind: Kind): kind is BrowserKind =>
+  !['chat', 'summary', 'plugin', 'image', 'test'].includes(kind)
+export function canRequest(kind: BrowserKind) {
+  if (kind === 'automation') {
+    return can('automation')
+  }
+  if (['extensions', 'grouping', 'scene'].includes(kind)) {
+    return can('extensions')
+  }
+  return ['generate', 'modify', 'explain', 'review'].includes(kind) && can('scripts')
+}
 export type UsageContext = {
   kind: Kind
   sessionId?: string
@@ -144,7 +154,12 @@ export function summarize(rows: UsageRow[]) {
 }
 export function usageMeter(info: UsageContext, model: string, protocol: string, key: string) {
   const access = state().access
-  if (!access || !state().logging || !allowed(access)) {
+  if (
+    !access ||
+    !state().logging ||
+    !allowed(access) ||
+    (isBrowserKind(info.kind) && !can('integration', access))
+  ) {
     return
   }
   const row: UsageRow = {
@@ -152,7 +167,7 @@ export function usageMeter(info: UsageContext, model: string, protocol: string, 
     time: Date.now(),
     kind: info.kind,
     sessionId: info.sessionId,
-    provider: safeLabel(info.provider, key),
+    provider: can('provider', access) ? safeLabel(info.provider, key) : undefined,
     model: safeLabel(model, key) ?? '?',
     protocol,
     estimatedInput: info.estimatedInput,
@@ -168,14 +183,20 @@ export function usageMeter(info: UsageContext, model: string, protocol: string, 
       return
     }
     try {
-      const db = await pluginDB()
-      if (!allowed(access) || !state().logging) {
-        return
-      }
-      await db.put('requests', row, row.id)
+      await writeEnhance(
+        access,
+        async (tx) => {
+          if (state().logging) {
+            await tx.objectStore('requests').put(row, row.id)
+          }
+        },
+        false
+      )
       useEnhance.setState((s) => ({ revision: s.revision + 1 }))
-    } catch {
-      storageError()
+    } catch (error) {
+      if (allowed(access)) {
+        storageError(error)
+      }
     }
   }
   const recordTool = (name: string, mcp = false) => {
@@ -267,34 +288,101 @@ export function dayKey(date: Date) {
     String(date.getDate()).padStart(2, '0'),
   ].join('-')
 }
-export function reportCSV(rows: UsageRow[], supplier?: (row: UsageRow) => string) {
-  const keys = [
-    'time',
-    'kind',
-    'historical',
-    'provider',
-    'supplier',
-    'model',
-    'protocol',
-    'sessionId',
-    'status',
-    'httpStatus',
-    'input',
-    'newInput',
-    'cacheWrite',
-    'cacheRead',
-    'hitRate',
-    'output',
-    'total',
-    'estimatedCny',
-    'durationMs',
-    'firstTokenMs',
-    'tokensPerSecond',
-    'estimatedInput',
-    'tools',
-    'mcp',
-    'images',
-  ] as const
+export function visibleRequests(rows: UsageRow[]): UsageRow[] {
+  if (!can('base')) {
+    return []
+  }
+  const visible = can('integration') ? rows : rows.filter((r) => !isBrowserKind(r.kind))
+  if (!can('analytics')) {
+    return visible.map(
+      ({
+        id,
+        time,
+        kind,
+        historical,
+        model,
+        protocol,
+        sessionId,
+        status,
+        input,
+        output,
+        total,
+        estimatedInput,
+        tools,
+        mcp,
+        images,
+      }) => ({
+        id,
+        time,
+        kind,
+        historical,
+        model,
+        protocol,
+        provider: protocol,
+        sessionId,
+        status,
+        input,
+        output,
+        total,
+        estimatedInput,
+        tools,
+        mcp,
+        images,
+      })
+    )
+  }
+  return can('provider') ? visible : visible.map((r) => ({ ...r, provider: r.protocol }))
+}
+export function reportCSV(
+  rows: UsageRow[],
+  supplier?: (row: UsageRow) => string,
+  analytics = true
+) {
+  const keys = analytics
+    ? ([
+        'time',
+        'kind',
+        'historical',
+        'provider',
+        'supplier',
+        'model',
+        'protocol',
+        'sessionId',
+        'status',
+        'httpStatus',
+        'input',
+        'newInput',
+        'cacheWrite',
+        'cacheRead',
+        'hitRate',
+        'output',
+        'total',
+        'estimatedCny',
+        'durationMs',
+        'firstTokenMs',
+        'tokensPerSecond',
+        'estimatedInput',
+        'tools',
+        'mcp',
+        'images',
+      ] as const)
+    : ([
+        'time',
+        'kind',
+        'historical',
+        'provider',
+        'model',
+        'protocol',
+        'sessionId',
+        'status',
+        'input',
+        'output',
+        'total',
+        'estimatedInput',
+        'tools',
+        'mcp',
+        'images',
+      ] as const)
   const quote = (value: unknown) =>
     '"' +
     String(value ?? '')

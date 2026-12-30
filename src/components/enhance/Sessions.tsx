@@ -21,7 +21,7 @@ import { exportHistory } from '../../services/chat/backup.js'
 import { sessionImageModels, sessionWorkspaceLookup } from '../../services/chat/sessionGroups.js'
 import { useWorkspace } from '../../services/workspace/store.js'
 import { useImageStore } from '../../services/images/store.js'
-import { allowed, change, useEnhance, type Preferences } from '../../services/enhance/state.js'
+import { can, allowed, change, useEnhance, type Preferences } from '../../services/enhance/state.js'
 import { dayKey } from '../../services/enhance/usage.js'
 import { filterSessions, sessionSections, type SessionRow } from './sessionView.js'
 import { relativeTime } from '../../utils/format.js'
@@ -90,9 +90,13 @@ function SessionBrowser({ close }: { close: () => void }) {
       }
     })
   }, [tasks, sessions, workspaces, t])
-  const matches = useMemo(() => filterSessions(all, filter, index), [all, filter, index])
+  const advanced = can('review', access)
+  const matches = useMemo(
+    () => filterSessions(all, filter, index, advanced),
+    [all, filter, index, advanced]
+  )
   const groups = useMemo(() => sessionSections(matches, filter), [matches, filter])
-  const projects = filter.groupBy === 'project'
+  const projects = advanced && filter.groupBy === 'project'
   const expanded = new Set(filter.expandedProjects)
   const picked = new Set(ids),
     selected = matches.filter((s) => picked.has(s.id)).map((s) => s.id)
@@ -161,6 +165,9 @@ function SessionBrowser({ close }: { close: () => void }) {
           className={s.open}
           aria-label={title}
           onClick={(e) => {
+            if (!advanced) {
+              return resume(id)
+            }
             opener.current = e.currentTarget
             open(id)
           }}
@@ -173,8 +180,12 @@ function SessionBrowser({ close }: { close: () => void }) {
               {title}
             </span>
             <span className={s.sub}>
-              <IconFolderCloseOutline16 />
-              <span>{project}</span>
+              {advanced && (
+                <>
+                  <IconFolderCloseOutline16 />
+                  <span>{project}</span>
+                </>
+              )}
               {snippet && snippet !== title && (
                 <span>
                   {' '}
@@ -277,10 +288,14 @@ function SessionBrowser({ close }: { close: () => void }) {
             <input
               type="search"
               aria-label={l('搜索会话', 'Search sessions')}
-              placeholder={l(
-                '搜索标题、项目、首末消息或会话 ID',
-                'Search title, project, first or last message, or ID'
-              )}
+              placeholder={
+                !advanced
+                  ? l('搜索标题', 'Search titles')
+                  : l(
+                      '搜索标题、项目、首末消息或会话 ID',
+                      'Search title, project, first or last message, or ID'
+                    )
+              }
               value={filter.search}
               onChange={(e) => patch({ search: e.target.value })}
             />
@@ -293,14 +308,16 @@ function SessionBrowser({ close }: { close: () => void }) {
           >
             <FilterIcon />
           </Action>
-          <Segments
-            choices={[
-              ['time', l('按时间', 'By time')],
-              ['project', l('按项目', 'By project')],
-            ]}
-            value={filter.groupBy ?? 'time'}
-            set={(groupBy) => patch({ groupBy })}
-          />
+          {advanced && (
+            <Segments
+              choices={[
+                ['time', l('按时间', 'By time')],
+                ['project', l('按项目', 'By project')],
+              ]}
+              value={filter.groupBy ?? 'time'}
+              set={(groupBy) => patch({ groupBy })}
+            />
+          )}
         </div>
         {filters && (
           <div className={s.filters}>
@@ -406,30 +423,38 @@ function SessionBrowser({ close }: { close: () => void }) {
                   : l('暂无会话', 'No chats yet')}
             </Empty>
           )}
-          {groups.map(({ key, items }) => {
-            const first = items[0]
-            const counts = modes
-              .map((mode) => {
-                const count = items.filter((item) => (item.sessionMode ?? 'chat') === mode).length
-                return count ? t(mode) + ' ' + count : ''
-              })
-              .filter(Boolean)
-            const show = !projects || expanded.has(key)
-            return (
-              <div key={key}>
-                {projects ? (
-                  <button className={s.project} aria-expanded={show} onClick={() => toggle(key)}>
-                    <IconChevronRightOutline14 />
-                    <strong>{first.project}</strong>
-                    <span>{counts.join(' · ')}</span>
-                  </button>
-                ) : (
-                  <div className={s.day}>{dateLabel(key)}</div>
-                )}
-                {show && items.map(row)}
-              </div>
-            )
-          })}
+          {!advanced
+            ? matches.map(row)
+            : groups.map(({ key, items }) => {
+                const first = items[0]
+                const counts = modes
+                  .map((mode) => {
+                    const count = items.filter(
+                      (item) => (item.sessionMode ?? 'chat') === mode
+                    ).length
+                    return count ? t(mode) + ' ' + count : ''
+                  })
+                  .filter(Boolean)
+                const show = !projects || expanded.has(key)
+                return (
+                  <div key={key}>
+                    {projects ? (
+                      <button
+                        className={s.project}
+                        aria-expanded={show}
+                        onClick={() => toggle(key)}
+                      >
+                        <IconChevronRightOutline14 />
+                        <strong>{first.project}</strong>
+                        <span>{counts.join(' · ')}</span>
+                      </button>
+                    ) : (
+                      <div className={s.day}>{dateLabel(key)}</div>
+                    )}
+                    {show && items.map(row)}
+                  </div>
+                )
+              })}
         </div>
       </div>
       {edit && (

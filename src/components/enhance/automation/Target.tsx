@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { rpc, useBrowser, type Site } from '../../../services/enhance/browser/client.js'
-import { saveBrowser, allowed, state } from '../../../services/enhance/state.js'
+import { saveBrowser, can, state } from '../../../services/enhance/state.js'
 import {
   type ElementInfo,
   type Log,
@@ -34,7 +34,7 @@ export function useTarget() {
   }, [target?.id])
   async function perform(type: string, params: Record<string, unknown>, plan?: Plan) {
     const access = state().access
-    if (!target || busy || !access || !allowed(access)) {
+    if (!target || busy || !access || !can('automation', access)) {
       return
     }
     const c = new AbortController()
@@ -126,7 +126,7 @@ export function useTarget() {
       window.removeEventListener('message', progress)
       set(false)
       log.end = Date.now()
-      if (plan && allowed(access) && state().browser.record) {
+      if (plan && can('automation', access) && state().browser.record) {
         void saveBrowser({ logs: [log, ...state().browser.logs].slice(0, 200) })
       }
     }

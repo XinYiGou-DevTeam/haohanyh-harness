@@ -3,6 +3,7 @@ import {
   canInvokeSkills,
   state,
   storageError,
+  writeEnhance,
   useEnhance,
   validSelections,
 } from '../enhance/state.js'
@@ -23,32 +24,32 @@ export type Library = { skills: Skill[]; selected: Record<string, string[]> }
 // Publish synchronously so confirming and submitting on consecutive keystrokes cannot race IDB.
 function commit(library: Library, body?: { id: string; text?: string }) {
   const { access, skills, selected } = state()
-  if (!allowed(access)) {
+  if (!access || !allowed(access)) {
     return Promise.resolve(false)
   }
   useEnhance.setState(library)
-  return pluginDB()
-    .then(async (db) => {
-      check(allowed(access), 'pluginStale')
-      const tx = db.transaction('skills', 'readwrite')
-      await Promise.all([
-        tx.store.put(library, 'config'),
-        body &&
-          (body.text === undefined ? tx.store.delete(body.id) : tx.store.put(body.text, body.id)),
-        tx.done,
-      ])
-      return true
-    })
-    .catch(() => {
-      if (!allowed(access)) {
-        return false
+  return writeEnhance(access, async (tx) => {
+    const store = tx.objectStore('skills')
+    const old = (await store.get('config')) as Partial<Library> | undefined
+    await store.put({ ...old, ...library }, 'config')
+    if (body) {
+      if (body.text === undefined) {
+        await store.delete(body.id)
+      } else {
+        await store.put(body.text, body.id)
       }
-      if (state().skills === library.skills && state().selected === library.selected) {
-        useEnhance.setState({ skills, selected })
-      }
-      storageError()
+    }
+    return true
+  }).catch((error) => {
+    if (!access || !allowed(access)) {
       return false
-    })
+    }
+    if (state().skills === library.skills && state().selected === library.selected) {
+      useEnhance.setState({ skills, selected })
+    }
+    storageError(error)
+    return false
+  })
 }
 
 export function choose(session: string | null, ids: string[]) {
@@ -95,6 +96,7 @@ export function saveSkill(text: string, source: string, previous?: Skill) {
     throw Error('duplicate')
   }
   const skill = {
+    ...previous,
     id: previous?.id ?? crypto.randomUUID(),
     name,
     description,

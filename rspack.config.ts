@@ -1,3 +1,4 @@
+import { assistantVersion } from './src/services/enhance/versions.ts'
 import { packBrowser } from './scripts/browser.ts'
 import { createGateway } from './server/gateway.ts'
 import { legalPages } from './scripts/legalPages.ts'
@@ -111,6 +112,10 @@ export const createConfig = ({
     new rspack.CopyRspackPlugin({
       patterns: [
         { from: path.resolve(root, 'build/harness-browser.zip'), to: 'static/harness-browser.zip' },
+        {
+          from: path.resolve(root, 'build/harness-browser-' + assistantVersion + '.zip'),
+          to: 'static/[name][ext]',
+        },
         { from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' },
         { from: path.resolve(root, 'legal/reader.css'), to: 'static/legal/reader.css' },
       ],

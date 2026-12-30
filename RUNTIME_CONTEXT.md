@@ -128,13 +128,13 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 ### 安装和升级
 
-本地配套发行文件为 **Haohanyh Harness增强** 1.0.5.3，线上版本以实际索引为准。安装后，中文侧栏和页面标题显示 **Harness增强**。宿主仍能识别原版 1.0.0、1.0.1、1.0.2、1.0.2.1、1.0.3、1.0.3.1、1.0.4、1.0.4.1、1.0.5、1.0.5.1 和 1.0.5.2 的审核摘要，升级时可以保留增强数据。
+本地配套发行文件为 **Haohanyh Harness增强** 1.0.6。主应用、增强模块、插件发行版、浏览器助手和数据结构分别管理版本。安装后，中文侧栏和页面标题显示 **Harness增强**。宿主仍能识别1.0.0 至 1.0.6 的全部十三个发行版审核摘要，升级时可以保留增强数据。
 
 桌面端七个标签页的内容区共用 1160 像素的宽度上限，切换时左右边缘对齐。小屏幕上的七个标签分两行，保持原有圆角分段样式。页面右侧的滚动条保持隐藏，仍可用滚轮或触控板滚动。
 
-先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，点击侧栏「插件」下方的「Harness增强」即可使用七个标签页。两个来源间切换需先卸载原来源。要保留数据，请不要勾选删除私有数据。
+先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，点击侧栏「插件」下方的「Harness增强」即可使用七个标签页。在插件管理器明确确认后可在官方市场与已审核本地来源之间切换同一个安装实例。保留数据时不要勾选删除私有数据。
 
-扩展管理、网页选取和运行需另行[安装浏览器助手](browser-extension/README.md)。执行 `pnpm browser:pack` 生成 `build/harness-browser.zip`。生产构建提供 [ZIP 下载](http://127.0.0.1:8091/static/harness-browser.zip)。解压或直接加载主仓的 `browser-extension`，更新后重载扩展并刷新 Harness。浏览器助手仅与 `http://127.0.0.1:8091` 和 `https://chat.567890123.xyz` 的顶层 `/`、`/index.html` 页面通信。
+扩展管理、网页选取和运行需另行[安装浏览器助手](browser-extension/README.md)。执行 `pnpm browser:pack` 生成 `build/harness-browser-1.0.6.zip` 与兼容下载名 `build/harness-browser.zip`。生产构建提供 [版本 ZIP 下载](http://127.0.0.1:8091/static/harness-browser-1.0.6.zip) 和兼容地址 `http://127.0.0.1:8091/static/harness-browser.zip`。解压或直接加载主仓的 `browser-extension`，更新后重载扩展并刷新 Harness。浏览器助手仅与 `http://127.0.0.1:8091` 和 `https://chat.567890123.xyz` 的顶层 `/`、`/index.html` 页面通信。
 
 清单的可选 `pageTitle` 仅用于独立页面及侧栏，缺省沿用 `name`。增强发行文件只申请 `enhance`。宿主校验发行 ID、版本、来源和 [预置摘要](src/services/enhance/release.ts)，并核验缓存字节、安装授权、安装代次与当前页面所有权。市场更新时先用 `npm run index` 和 `npm test` 生成并检查索引，核对实际文件后同步更新宿主支持的版本、摘要和测试。官方和第三方插件的远程脚本变更默认每天提醒一次，继续使用已批准的缓存。后台[静态读取](src/services/plugins/releaseInfo.ts)同 ID 的版本声明，只有当前版本不满足[最低版本](examples/plugins/README.md#发布更新与最低版本)时才因版本限制暂停。增强插件还须先通过预置摘要校验，新要求才生效。点击「查看更新」后才在沙箱中检查新脚本，核对权限后点击「确认更新」即可保留增强数据并恢复使用。离线时仅沿用已验证且未暂停的本地副本。
 

@@ -14,9 +14,8 @@ Object.assign(globalThis, {
 })
 const { validateManifest } = await import('../src/services/plugins/contract.ts')
 const { marketIndex } = await import('../src/services/plugins/indexList.ts')
-const { pluginDB } = await import('../src/services/plugins/db.ts')
-const { activate, change, revokeEnhance, state } =
-  await import('../src/services/enhance/state.ts')
+const { pluginDB, approval } = await import('../src/services/plugins/db.ts')
+const { activate, change, revokeEnhance, state } = await import('../src/services/enhance/state.ts')
 const { parseSkill } = await import('../src/services/harness/skillMarkdown.ts')
 const { saveSkill, removeSkill, setSkillEnabled, choose, loadSkills, skillSource, adoptSkills } =
   await import('../src/services/harness/skills.ts')
@@ -50,7 +49,16 @@ const item = {
   }),
   sha256: 'd8af5b1be29c067741a5e95c52f86b74df2efcef3d91f27a2f5a60222950a620',
 } as Installed
-const grant = () => activate({ item, current: () => true, controller: new AbortController() })
+async function grant(release = item) {
+  Object.assign(release, {
+    enabled: true,
+    config: {},
+    generation: crypto.randomUUID(),
+    approval: approval(release),
+  })
+  await (await pluginDB()).put('installed', release, enhanceId)
+  await activate({ item: release, current: () => true, controller: new AbortController() })
+}
 
 test('page title is optional, page-only and independently validated. Name and id cannot confer a grant', () => {
   assert.equal(validateManifest(manifest).pageTitle, undefined)
@@ -832,6 +840,7 @@ test('reviewed Enhance upgrades preserve MCP, selections, requests and browser r
     ['1.0.5.1', '72262cd99b72d321468e40a3aa5d79c588104f5f8e725a2854f097794d85eeeb'],
     ['1.0.5.2', 'aa7e319375dd8db553cddc28e27d8a027d41ee4e1db2753ed2f7147ef36f3b16'],
     ['1.0.5.3', 'd8af5b1be29c067741a5e95c52f86b74df2efcef3d91f27a2f5a60222950a620'],
+    ['1.0.6', '7608ab328ef18eaee2940be096c1b2708e2e00df62935ad8be005aa497b63f66'],
   ]
   const db = await pluginDB()
   let skillId = ''
@@ -851,7 +860,7 @@ test('reviewed Enhance upgrades preserve MCP, selections, requests and browser r
       assert.throws(() => checkRelease({ ...release, sha256: hash }))
     }
     revokeEnhance(enhanceId)
-    await activate({ item: release, current: () => true, controller: new AbortController() })
+    await grant(release)
     if (!i) {
       assert.ok(
         await change({
@@ -906,4 +915,49 @@ test('reviewed Enhance upgrades preserve MCP, selections, requests and browser r
   await saveBrowser({ scenes: [] })
   assert.deepEqual(state().browser.projects, {})
   revokeEnhance(enhanceId)
+})
+
+test('release capability gates and four-part ordering stay tied to reviewed bytes', async () => {
+  const { compareVersions } = await import('../src/services/plugins/version.ts')
+  const { releases, supports, assistantSupports, browserOperation } =
+    await import('../src/services/enhance/versions.ts')
+  for (const [lower, higher] of [
+    ['1.0.5.3', '1.0.6'],
+    ['1.0.6', '1.0.6.1'],
+    ['1.0.6.9', '1.0.6.10'],
+    ['1.0.9', '1.0.10'],
+    ['1.0.10', '1.1.0'],
+  ]) {
+    assert.equal(compareVersions(lower, higher), -1)
+    assert.equal(compareVersions(higher, lower), 1)
+  }
+  assert.equal(compareVersions('1.0.6', '1.0.6.0'), 0)
+  assert.equal(releases.at(-1)?.version, '1.0.6')
+  assert.equal(supports('1.0.5.2', 'extensions'), true)
+  assert.equal(supports('1.0.5.2', 'automation'), true)
+  assert.equal(supports('1.0.5.2', 'integration'), false)
+  assert.equal(supports('1.0.5.3', 'integration'), true)
+  assert.equal(supports('1.0.5.3', 'versioning'), false)
+  assert.equal(supports('1.0.6', 'versioning'), true)
+  assert.equal(supports('1.0.7', 'versioning' as never), false)
+  assert.equal(assistantSupports({ version: '1.0.5.3' }, 'automation'), true)
+  assert.equal(assistantSupports({ version: '1.0.5.2' }, 'automation'), false)
+  assert.equal(assistantSupports({ version: '1.0.5.2' }, 'extensions'), true)
+  assert.equal(
+    assistantSupports(
+      { version: '1.0.6', protocol: 1, capabilities: ['extensions'] },
+      'extensions'
+    ),
+    true
+  )
+  assert.equal(
+    assistantSupports(
+      { version: '9.0.0', protocol: 9, capabilities: ['automation'] },
+      'automation'
+    ),
+    false
+  )
+  assert.equal(browserOperation('run'), 'automation')
+  assert.equal(browserOperation('toggle'), 'extensions')
+  assert.equal(browserOperation('unknown'), undefined)
 })

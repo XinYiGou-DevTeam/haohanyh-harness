@@ -202,6 +202,8 @@ async function handle(port, origin, { type, data }) {
     return {
       sites: sites(origin),
       version: chrome.runtime.getManifest().version,
+      protocol: 1,
+      capabilities: ['extensions', 'automation'],
       read: !!read,
       manage: !!(read && grant.manage),
     }

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { allowed, state, saveBrowser } from '../state.js'
+import { assistantSupports, browserOperation, type Companion } from '../versions.js'
+import { can, allowed, state, saveBrowser } from '../state.js'
 import { changes, type Extension, type States } from './library.js'
 export type Site = {
   id: string
@@ -9,7 +10,7 @@ export type Site = {
   run: boolean
   trial: boolean
 }
-export type Status = { sites?: Site[]; version: string; read: boolean; manage: boolean }
+export type Status = Companion & { sites?: Site[]; read: boolean; manage: boolean }
 type Connection = {
   status?: Status
   items: Extension[]
@@ -31,8 +32,23 @@ export function rpc<T = void>(
   signal?: AbortSignal
 ) {
   const access = state().access
+  const permitted = () => {
+    if (!access || !can('extensions', access)) {
+      return false
+    }
+    if (type === 'status') {
+      return true
+    }
+    const operation = browserOperation(type)
+    return (
+      assistantSupports(useBrowser.getState().status, 'extensions') &&
+      !!operation &&
+      can(operation, access) &&
+      assistantSupports(useBrowser.getState().status, operation)
+    )
+  }
   return new Promise<T>((resolve, reject) => {
-    if (!access || !allowed(access) || signal?.aborted) {
+    if (!access || !permitted() || signal?.aborted) {
       return reject(Error('Expired'))
     }
     const id = crypto.randomUUID()
@@ -63,7 +79,7 @@ export function rpc<T = void>(
       window.removeEventListener('message', receive)
       access?.controller.signal.removeEventListener('abort', abort)
       signal?.removeEventListener('abort', abort)
-      if (error || !allowed(access)) {
+      if (error || !permitted()) {
         reject(Error(error || 'Expired'))
       } else {
         resolve(result as T)
@@ -77,10 +93,31 @@ export function rpc<T = void>(
 }
 let generation = 0
 export async function refresh() {
+  if (!can('extensions')) {
+    return
+  }
   const current = ++generation
   update({ checking: true })
   try {
-    const status = await rpc<Status>('status', undefined, 1200)
+    const reply = await rpc<Status>('status', undefined, 1200)
+    if (current !== generation || !can('extensions')) {
+      return
+    }
+    const compatible = assistantSupports(reply, 'extensions')
+    const status = {
+      ...reply,
+      version: typeof reply.version === 'string' ? reply.version : '?',
+      read: compatible && reply.read === true,
+      manage: compatible && reply.manage === true,
+      sites:
+        compatible &&
+        can('automation') &&
+        assistantSupports(reply, 'automation') &&
+        Array.isArray(reply.sites)
+          ? reply.sites
+          : [],
+    }
+    update({ status, items: [] })
     const items = status.read ? await rpc<Extension[]>('list', undefined, 12000) : []
     if (current === generation && allowed()) {
       update({ status, items, checking: false })
@@ -96,7 +133,7 @@ export async function refresh() {
 }
 export function connect() {
   const access = state().access
-  if (!access || !allowed(access)) {
+  if (!access || !can('extensions', access)) {
     return
   }
   function changed(e: MessageEvent) {
@@ -123,7 +160,12 @@ export function connect() {
   }, 20000)
   window.addEventListener('message', changed)
   void refresh()
+  let closed = false
   const dispose = () => {
+    if (closed) {
+      return
+    }
+    closed = true
     clearInterval(ping)
     generation++
     window.removeEventListener('message', changed)

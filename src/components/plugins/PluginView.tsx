@@ -1,3 +1,5 @@
+import { canOpen } from '../../services/enhance/state.js'
+import { enhanceId } from '../../services/enhance/versions.js'
 import clsx from 'clsx'
 import { dimensions, pluginId } from '../../services/plugins/contract.js'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -113,14 +115,27 @@ function setPluginHash(hash: string, replace = false) {
     return
   }
   const method = replace ? 'replaceState' : 'pushState'
-  history[method]({ ...history.state, pluginNavigation: true }, '', hash || location.href.split('#')[0])
+  history[method](
+    { ...history.state, pluginNavigation: true },
+    '',
+    hash || location.href.split('#')[0]
+  )
 }
 let opener: HTMLElement | undefined
 export function openPlugin(page: string, button: HTMLElement, initialTab?: EnhanceTab) {
+  if (initialTab && (page !== enhanceId || !canOpen(initialTab))) {
+    return
+  }
   setPluginHash(page === PLUGIN_MANAGER ? managerHash : '#plugins/' + page)
   opener = button
   closeMobileSider()
   usePlugins.setState({ page, initialTab })
+}
+export function openPluginManager(button: HTMLElement, expandId?: string) {
+  setPluginHash(managerHash)
+  opener = button
+  closeMobileSider()
+  usePlugins.setState({ page: PLUGIN_MANAGER, initialTab: undefined, expandId })
 }
 export function usePluginFocus(page?: string) {
   const header = useRef<HTMLElement>(null)

@@ -12,7 +12,7 @@ import {
   scriptName,
   type Script,
 } from '../../../services/enhance/scripts/library.js'
-import { useEnhance } from '../../../services/enhance/state.js'
+import { can, useEnhance } from '../../../services/enhance/state.js'
 import { Target, useTarget } from '../automation/Target.js'
 import { Assistant } from '../Assistant.js'
 import { download, Select, useText } from '../common.js'
@@ -47,10 +47,11 @@ export function Workbench({
     issue = syntax(code),
     past = history[index],
     current = history[0]?.code === code
+  const integrated = can('integration')
   const sessions = useChatStore((x) => x.sessions)
   const link = (id?: string) => {
     const row = sessions.find((x) => x.id === id)
-    return !id ? null : row ? (
+    return !integrated || !id ? null : row ? (
       <button className={s.chip} onClick={() => selectSession(row.id)}>
         {row.title || row.id} ·{' '}
         {active === id ? l('当前会话', 'Current chat') : l('在此会话继续', 'Continue here')}
@@ -73,6 +74,9 @@ export function Workbench({
     update({ ...item, ...patch })
   }
   function adopt(source: string, next: string, session?: string) {
+    if (!can('integration')) {
+      session = undefined
+    }
     const snapshot = code.trim() ? checkpoint(item) : item
     update({
       ...snapshot,
@@ -151,14 +155,16 @@ export function Workbench({
               onChange={(e) => report(e.target.value)}
             />
           </div>
-          <Target
-            t={t}
-            choose={(x) => {
-              if (!target) {
-                change({ target: x.site + '/*' })
-              }
-            }}
-          />
+          {can('automation') && (
+            <Target
+              t={t}
+              choose={(x) => {
+                if (!target) {
+                  change({ target: x.site + '/*' })
+                }
+              }}
+            />
+          )}
           {t.info && (
             <label>
               <input
@@ -244,7 +250,13 @@ export function Workbench({
           </div>
           <Editor
             code={code}
-            set={(code) => change({ code, session: active ?? undefined, source: 'local' })}
+            set={(code) =>
+              change({
+                code,
+                session: integrated ? (active ?? undefined) : undefined,
+                source: 'local',
+              })
+            }
           />
           <p>
             {info.sites.length} {l('条匹配', 'matches')} · {info.grants.length}{' '}
@@ -278,32 +290,36 @@ export function Workbench({
               {l('复制源码', 'Copy code')}
             </button>
           </div>
-          <button
-            className={s.chip}
-            disabled={!!issue || t.busy || !t.target?.trial || new Blob([code]).size > 262144}
-            onClick={async () => {
-              const blob = new Blob([code], { type: 'text/javascript' })
-              const hash = Array.from(
-                new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())),
-                (x) => x.toString(16).padStart(2, '0')
-              ).join('')
-              download(filename(item), blob)
-              change({ exported: code })
-              void t.perform(
-                'trial',
-                { hash, scriptId: item.id },
-                { name: scriptName(item), steps: [], site: t.target?.site ?? '' }
-              )
-            }}
-          >
-            {l('导出并试运行', 'Export and try once')}
-          </button>
-          <p>
-            {l(
-              '试用限 256 KiB。先在目标标签授权试用，Chrome 135+ 需允许用户脚本。在助手中选择导出的同一文件并核对源码。仅限本站 @match /*、@grant none，无依赖。刷新目标页可结束试用。',
-              'Trials are limited to 256 KiB. Grant a trial on the target tab. Enable user scripts in Chrome 135+. Re-select the exact export in the assistant and review the code. One site @match /*, @grant none, no dependencies. Reload the page to end the trial.'
-            )}
-          </p>
+          {can('automation') && (
+            <>
+              <button
+                className={s.chip}
+                disabled={!!issue || t.busy || !t.target?.trial || new Blob([code]).size > 262144}
+                onClick={async () => {
+                  const blob = new Blob([code], { type: 'text/javascript' })
+                  const hash = Array.from(
+                    new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())),
+                    (x) => x.toString(16).padStart(2, '0')
+                  ).join('')
+                  download(filename(item), blob)
+                  change({ exported: code })
+                  void t.perform(
+                    'trial',
+                    { hash, scriptId: item.id },
+                    { name: scriptName(item), steps: [], site: t.target?.site ?? '' }
+                  )
+                }}
+              >
+                {l('导出并试运行', 'Export and try once')}
+              </button>
+              <p>
+                {l(
+                  '试用限 256 KiB。先在目标标签授权试用，Chrome 135+ 需允许用户脚本。在助手中选择导出的同一文件并核对源码。仅限本站 @match /*、@grant none，无依赖。刷新目标页可结束试用。',
+                  'Trials are limited to 256 KiB. Grant a trial on the target tab. Enable user scripts in Chrome 135+. Re-select the exact export in the assistant and review the code. One site @match /*, @grant none, no dependencies. Reload the page to end the trial.'
+                )}
+              </p>
+            </>
+          )}
           {msg && <p role="status">{msg}</p>}
           {proposal && (
             <div className={s.panel}>

@@ -253,4 +253,6 @@ if __name__ == '__main__':
         check(browser)
         sources(browser)
         market(browser)
+        from enhance_versions_browser import version_reviews
+        version_reviews(browser)
         browser.close()

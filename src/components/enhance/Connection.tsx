@@ -1,3 +1,5 @@
+import { assistantVersion, assistantSupports } from '../../services/enhance/versions.js'
+import { can } from '../../services/enhance/state.js'
 import { useEffect } from 'react'
 import { command, connect, refresh, useBrowser } from '../../services/enhance/browser/client.js'
 import { useText } from './common.js'
@@ -6,6 +8,14 @@ export function Connection() {
   const l = useText(),
     { status, items, checking, message } = useBrowser()
   useEffect(connect, [])
+  const compatible = assistantSupports(status, 'extensions')
+  const limited =
+    status && (!compatible || (can('automation') && !assistantSupports(status, 'automation')))
+  const download = (
+    <a download href={'/static/harness-browser-' + assistantVersion + '.zip'}>
+      {l('下载助手 ZIP', 'Download ZIP')} · {assistantVersion}
+    </a>
+  )
   return (
     <section className={s.box}>
       <div className={s.row}>
@@ -16,18 +26,20 @@ export function Connection() {
               ? 'Harness Browser ' +
                 status.version +
                 ' · ' +
-                (status.read
-                  ? items.length +
-                    l(' 个扩展', ' extensions') +
-                    ' · ' +
-                    (status.manage ? l('可管理', 'Manage') : l('只读', 'Read only'))
-                  : l('未授权读取扩展', 'Extension list not granted'))
+                (!compatible
+                  ? l('协议不兼容', 'Incompatible protocol')
+                  : status.read
+                    ? items.length +
+                      l(' 个扩展', ' extensions') +
+                      ' · ' +
+                      (status.manage ? l('可管理', 'Manage') : l('只读', 'Read only'))
+                    : l('未授权读取扩展', 'Extension list not granted'))
               : l('浏览器助手未连接', 'Browser assistant disconnected')}
         </small>
         <button className={s.chip} disabled={checking} onClick={() => void refresh()}>
           {status ? l('刷新', 'Refresh') : l('检查连接', 'Reconnect')}
         </button>
-        {status && (
+        {compatible && (
           <>
             <button className={s.chip} onClick={() => void command('settings')}>
               {l('助手设置', 'Assistant settings')}
@@ -38,6 +50,20 @@ export function Connection() {
           </>
         )}
       </div>
+      {limited && (
+        <p role="status">
+          {compatible
+            ? l(
+                '仅可管理扩展，自动化需要更新浏览器助手。',
+                'Extensions only. Update the assistant for automation.'
+              )
+            : l(
+                '通信协议不兼容，请更新浏览器助手。',
+                'Incompatible protocol. Update the browser assistant.'
+              )}{' '}
+          {download}
+        </p>
+      )}
       {!status && !checking && (
         <div className={s.intro}>
           <svg
@@ -65,11 +91,7 @@ export function Connection() {
                 'For desktop Chrome, Edge and compatible Chromium browsers with Manifest V3. The local script library also works without the assistant.'
               )}
             </p>
-            <div className={s.row}>
-              <a download href="/static/harness-browser.zip">
-                {l('下载助手 ZIP', 'Download ZIP')}
-              </a>
-            </div>
+            <div className={s.row}>{download}</div>
             <p>
               {l(
                 '解压后打开 chrome://extensions 或 edge://extensions，开启开发者模式，加载包含 manifest.json 的文件夹。刷新本页，在助手设置中授权。',

@@ -2,10 +2,13 @@ import { backfillUsage } from '../../services/enhance/history.js'
 import { useEffect, useMemo, useState, useRef } from 'react'
 import { useChatStore } from '../../services/chat/store.js'
 import { pluginDB } from '../../services/plugins/db.js'
-import { change, useEnhance, type Range } from '../../services/enhance/state.js'
+import { can, change, useEnhance, type Range } from '../../services/enhance/state.js'
 import {
   breakdown,
   dayKey,
+  visibleRequests,
+  isBrowserKind,
+  totalTokens,
   reportCSV,
   summarize,
   type UsageRow,
@@ -124,6 +127,7 @@ export function Usage() {
     range = useEnhance((s) => s.range),
     from = useEnhance((s) => s.from),
     to = useEnhance((s) => s.to)
+  const analytics = can('analytics')
   const sessions = useChatStore((s) => s.sessions)
   const titles = useMemo(() => new Map(sessions.map((s) => [s.id, s.title])), [sessions])
   const title = (id: string) => titles.get(id) || id.slice(0, 8)
@@ -187,7 +191,7 @@ export function Usage() {
       .then((db) => db.getAllFromIndex('requests', 'time', IDBKeyRange.bound(start, limit)))
       .then((rows) => {
         if (current) {
-          setData({ start, end: limit, rows: rows.reverse() })
+          setData({ start, end: limit, rows: visibleRequests(rows.reverse()) })
           setError(false)
         }
       })
@@ -278,7 +282,7 @@ export function Usage() {
           onClick={() =>
             download(
               'usage.csv',
-              new Blob(['\uFEFF', reportCSV(rows, supplier)], { type: 'text/csv' })
+              new Blob(['\uFEFF', reportCSV(rows, supplier, analytics)], { type: 'text/csv' })
             )
           }
         >
@@ -295,8 +299,23 @@ export function Usage() {
                 [
                   JSON.stringify(
                     {
-                      summary: sums,
-                      requests: rows.map((r) => ({ ...r, ...breakdown(r), supplier: supplier(r) })),
+                      summary: analytics
+                        ? sums
+                        : {
+                            input: sums.input,
+                            output: sums.output,
+                            total: sums.total,
+                            requests: sums.requests,
+                            tools: sums.tools,
+                            mcp: sums.mcp,
+                            images: sums.images,
+                            sessions: sums.sessions,
+                            unknown: sums.unknown,
+                            estimate: sums.estimate,
+                          },
+                      requests: !analytics
+                        ? rows
+                        : rows.map((r) => ({ ...r, ...breakdown(r), supplier: supplier(r) })),
                     },
                     null,
                     2
@@ -352,7 +371,9 @@ export function Usage() {
           label={l('全部类型', 'All types')}
           value={kind}
           set={setKind}
-          values={Object.entries(kinds)}
+          values={Object.entries(kinds).filter(
+            ([k]) => can('integration') || !isBrowserKind(k as Kind)
+          )}
         />
       </div>
 
@@ -392,6 +413,74 @@ export function Usage() {
         </p>
       ) : !loaded ? (
         <Empty>{l('加载中…', 'Loading…')}</Empty>
+      ) : !analytics ? (
+        <div className={s.panel}>
+          <h3>
+            {l('请求', 'Requests')} {rows.length} · {number(sums.total)} Tokens
+          </h3>
+          <p>
+            {l('输入', 'Input')} {number(sums.input)} · {l('输出', 'Output')} {number(sums.output)}
+          </p>
+          <p>
+            {l('工具调用', 'Tools')} {sums.tools} · MCP {sums.mcp} · {l('图片', 'Images')}{' '}
+            {sums.images} · {l('活跃会话', 'Active chats')} {sums.sessions}
+          </p>
+          {sums.unknown > 0 && (
+            <p>
+              {sums.unknown} {l('条用量上报不完整', 'incomplete reports')}
+            </p>
+          )}
+          <h3>{l('每日趋势', 'Daily trend')}</h3>
+          {[
+            ...rows.reduce((days, r) => {
+              const d = dayKey(new Date(r.time))
+              return days.set(d, (days.get(d) ?? 0) + (totalTokens(r) ?? 0))
+            }, new Map<string, number>()),
+          ].map(([date, n]) => (
+            <p key={date}>
+              {date} · {number(n)} Tokens
+            </p>
+          ))}
+          <h3>{l('模型排行', 'Models')} · Tokens</h3>
+          {[
+            ...rows.reduce(
+              (map, r) => map.set(r.model, (map.get(r.model) ?? 0) + (totalTokens(r) ?? 0)),
+              new Map<string, number>()
+            ),
+          ]
+            .sort((a, b) => b[1] - a[1])
+            .map(([model, n]) => (
+              <p key={model}>
+                {model} · {number(n)}
+              </p>
+            ))}
+          <h3>
+            {l('提供商分布', 'Providers')} · {l('请求', 'Requests')}
+          </h3>
+          {[
+            ...rows.reduce(
+              (map, r) => map.set(supplier(r), (map.get(supplier(r)) ?? 0) + 1),
+              new Map<string, number>()
+            ),
+          ].map(([name, n]) => (
+            <p key={name}>
+              {name} · {n}
+            </p>
+          ))}
+          {tools.map(([name, n]) => (
+            <p key={name}>
+              {name} · {n}
+            </p>
+          ))}
+          <h3>{l('请求日志', 'Requests')}</h3>
+          {rows.map((r) => (
+            <p key={r.id}>
+              {new Date(r.time).toLocaleString()} · {r.model} · {kinds[r.kind]} · {r.status} ·{' '}
+              {r.protocol} · {r.input ?? '—'} / {r.output ?? '—'} · {totalTokens(r) ?? '—'} Tokens ·{' '}
+              {l('工具', 'Tools')} {r.tools.length} · MCP {r.mcp} · {l('图片', 'Images')} {r.images}
+            </p>
+          ))}
+        </div>
       ) : (
         <>
           {day && (

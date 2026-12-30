@@ -1,4 +1,4 @@
-# Haohanyh Harness 浏览器助手 1.0.5.3
+# Haohanyh Harness 浏览器助手 1.0.6
 
 [English](#english) · [脚本管理器](#脚本管理器) · [宿主安装与数据](../RUNTIME_CONTEXT.md#harness增强) · [实际验收](../VERIFICATION.md)
 
@@ -6,8 +6,8 @@
 
 ## 安装与连接
 
-1. 在新版主程序打开[插件管理](http://127.0.0.1:8091/#plugins)，从「发现」选择「Haohanyh Harness增强」，或通过「添加插件」导入同版本市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件，核对版本、来源、摘要和权限后确认。远程来源与本地文件间切换时先卸载原来源，保留私有数据。刷新使用旧客户端的标签页。
-2. 直接加载本目录，或将[本机 ZIP](http://127.0.0.1:8091/static/harness-browser.zip)解压到固定文件夹。Chrome 打开 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」。Edge 打开 `edge://extensions`，开启「开发人员模式」，选择「加载解压缩的扩展」。选中直接包含 `manifest.json` 的那一层。保留这个目录，更新后点击扩展的重新加载按钮。
+1. 在新版主程序打开[插件管理](http://127.0.0.1:8091/#plugins)，从「发现」选择「Haohanyh Harness增强」，或通过「添加插件」导入同版本市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件，核对版本、来源、摘要和权限后确认。官方市场和已审核本地来源在插件管理页通过确认切换单个实例。保留私有数据。刷新使用旧客户端的标签页。
+2. 直接加载本目录，或将[本机 ZIP](http://127.0.0.1:8091/static/harness-browser-1.0.6.zip)解压到固定文件夹。Chrome 打开 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」。Edge 打开 `edge://extensions`，开启「开发人员模式」，选择「加载解压缩的扩展」。选中直接包含 `manifest.json` 的那一层。保留这个目录，更新后点击扩展的重新加载按钮。
 3. 将助手固定到浏览器工具栏，刷新同一浏览器配置中的 Harness，进入 **Harness增强 → 扩展接入**，检查版本。未连接时先检查页面地址、扩展启用状态及站点访问权限。只支持顶层 `http://127.0.0.1:8091/`、`https://chat.567890123.xyz/` 及对应的 `/index.html`，含哈希路由。`localhost`、其他端口、嵌入框架和子路径无法连接。
 4. 点「助手设置」，只读时勾选读取，需启停时再勾选管理，保存并批准浏览器提示。浏览器把读取与管理合并为一个可选权限，助手按 Harness 来源进一步区分。可随时在 **设置 → 浏览器与自动化** 撤销单页授权或「断开并撤权」。浏览器重启后可能需要重新授权。
 
@@ -69,7 +69,7 @@
 
 ## English
 
-Update the host, then install Harness Enhance 1.0.5.3 through **Plugins → Discover** or import the original market file through **Plugins → Add plugin**. Keep private data if switching installation sources. Unzip the assistant or load this directory directly. In `chrome://extensions` or `edge://extensions` enable Developer mode, choose **Load unpacked**, select the directory containing `manifest.json` and reload Harness. Use **Extensions → Assistant settings** to grant reading and optionally management. Confirm changes in the extension window. The assistant only accepts top-level Harness pages at `http://127.0.0.1:8091` and `https://chat.567890123.xyz` on `/` or `/index.html`.
+Update the host, then install Harness Enhance 1.0.6 through **Plugins → Discover** or import the original market file through **Plugins → Add plugin**. Keep private data if switching installation sources. Unzip the assistant or load this directory directly. In `chrome://extensions` or `edge://extensions` enable Developer mode, choose **Load unpacked**, select the directory containing `manifest.json` and reload Harness. Use **Extensions → Assistant settings** to grant reading and optionally management. Confirm changes in the extension window. Assistant 1.0.6 uses protocol 1 and declares operation capabilities. The host checks each operation and preserves verified legacy assistant scope. Unknown protocols and undeclared operations are unavailable.  The assistant only accepts top-level Harness pages at `http://127.0.0.1:8091` and `https://chat.567890123.xyz` on `/` or `/index.html`.
 
 On the target page, click the toolbar icon, select the Harness origin and share picker and automation separately. In **Userscripts → Automation** choose the target, pick an element or press Esc, verify the match, try one highlight step, then review the entire plan. Confirm interactions individually. Stop cancels pending actions. Reauthorize after navigation. Earlier external changes cannot be undone. Logs retain up to 200 runs. Disconnect and revoke in Settings.
 

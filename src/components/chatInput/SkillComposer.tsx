@@ -8,7 +8,13 @@ import {
   type SkillText,
   type TextRange,
 } from '../../services/chat/skillText.js'
-import { allowed, state as enhanceState, useEnhance } from '../../services/enhance/state.js'
+import {
+  allowed,
+  can,
+  canNavigate,
+  state as enhanceState,
+  useEnhance,
+} from '../../services/enhance/state.js'
 import { enhanceId } from '../../services/enhance/release.js'
 import { skillsEnabled, slashOptions, type SlashOption } from '../../services/enhance/slash.js'
 import type { Skill } from '../../services/harness/skills.js'
@@ -46,13 +52,18 @@ export function SkillComposer({
   const access = useEnhance((s) => s.access)
   const skills = useEnhance((s) => s.skills)
   const slash = useEnhance((s) => s.slash)
-  const enabled = access && slash.enabled
+  const enabled = can('slash', access) && slash.enabled
   const invokeSkills = skillsEnabled(slash)
   const [query, setQuery] = useState<Query>()
   const [index, setIndex] = useState(0)
   const results = useMemo(
-    () => (query ? slashOptions(slash, skills, query.query, value.skillRefs) : []),
-    [query, slash, skills, value.skillRefs]
+    () =>
+      query
+        ? slashOptions(slash, skills, query.query, value.skillRefs, (tab) =>
+            canNavigate(tab, access)
+          )
+        : [],
+    [query, slash, skills, value.skillRefs, access]
   )
   const highlight = index < results.length ? index : 0
   const open = query && enabled && !disabled && results.length > 0
@@ -155,7 +166,7 @@ export function SkillComposer({
     }
     if ('id' in option) {
       replace(query, '', option)
-    } else if (editor.current) {
+    } else if (editor.current && canNavigate(option.name, access)) {
       replace(query, '')
       openPlugin(enhanceId, editor.current, option.name)
     }
@@ -254,6 +265,32 @@ export function SkillComposer({
 
   return (
     <>
+      {access &&
+        can('base', access) &&
+        !can('slash', access) &&
+        invokeSkills &&
+        skills.some((x) => x.enabled) && (
+          <select
+            aria-label="Skills"
+            disabled={disabled}
+            value=""
+            onChange={(e) => {
+              const skill = skills.find((x) => x.id === e.target.value && x.enabled)
+              if (skill && allowed(access) && skillsEnabled(enhanceState().slash)) {
+                replace(caret(value.text.length), '', skill)
+              }
+            }}
+          >
+            <option value="">Skills</option>
+            {skills
+              .filter((x) => x.enabled && !value.skillRefs.some((r) => r.id === x.id))
+              .map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+          </select>
+        )}
       <div
         id="chat-input"
         ref={editor}

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from 'react'
-import { allowed, useEnhance, saveBrowser, state } from '../../services/enhance/state.js'
+import { can, useEnhance, saveBrowser, state } from '../../services/enhance/state.js'
 import { enhanceId } from '../../services/enhance/release.js'
 import { useWorkspace } from '../../services/workspace/store.js'
 import { useText } from './common.js'
@@ -10,7 +10,7 @@ export function SaveCode({ code, className }: { code: string; className: string 
     session = useContext(ScriptSource),
     access = useEnhance((x) => x.access),
     [saved, set] = useState('')
-  if (!session || !access || !allowed(access) || !code || code.length > 262144) {
+  if (!session || !access || !can('integration', access) || !code || code.length > 262144) {
     return null
   }
   return (
@@ -20,7 +20,7 @@ export function SaveCode({ code, className }: { code: string; className: string 
       disabled={saved === code}
       onClick={async () => {
         const { newScript } = await import('../../services/enhance/scripts/library.js')
-        if (!allowed(access)) {
+        if (!can('integration', access)) {
           return
         }
         const { scripts, manager } = state().browser
@@ -41,7 +41,7 @@ export function ProjectPrompt() {
     id = useWorkspace((x) => x.activeId),
     binding = useEnhance((x) => (id ? x.browser.projects[id] : undefined)),
     [hidden, hide] = useState('')
-  if (!binding || !id || hidden === id || !allowed()) {
+  if (!binding || !id || hidden === id || !can('integration')) {
     return null
   }
   return (
@@ -51,7 +51,7 @@ export function ProjectPrompt() {
         onClick={async (e) => {
           const button = e.currentTarget
           const { openPlugin } = await import('../plugins/PluginView.js')
-          if (allowed()) {
+          if (can('integration')) {
             openPlugin(enhanceId, button, binding.scene ? 'extensions' : 'scripts')
           }
         }}

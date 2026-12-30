@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_name__",
   "default_locale": "en",
-  "version": "1.0.5.3",
+  "version": "1.0.6",
   "description": "Manage selected extensions and web tasks with Haohanyh Harness.",
   "minimum_chrome_version": "116",
   "permissions": [

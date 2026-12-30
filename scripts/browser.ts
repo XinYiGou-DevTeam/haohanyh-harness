@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
+import { assistantVersion } from '../src/services/enhance/versions.js'
 import { zipSync, type Zippable } from 'fflate'
 export function packBrowser() {
   const files: Zippable = {}
@@ -8,5 +9,11 @@ export function packBrowser() {
     }
   }
   mkdirSync('build', { recursive: true })
-  writeFileSync('build/harness-browser.zip', zipSync(files, { mtime: new Date(2020, 0, 1) }))
+  const manifest = JSON.parse(readFileSync('browser-extension/manifest.json', 'utf8'))
+  if (manifest.version !== assistantVersion) {
+    throw Error('Unexpected browser assistant version')
+  }
+  const zip = zipSync(files, { mtime: new Date(2020, 0, 1) })
+  writeFileSync('build/harness-browser.zip', zip)
+  writeFileSync('build/harness-browser-' + assistantVersion + '.zip', zip)
 }

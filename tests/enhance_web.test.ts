@@ -82,3 +82,25 @@ test('bounded structured plans, same-origin navigation and private exports', () 
   assert.match(serialize(rows, 'csv'), /"'=1"/)
   assert.throws(() => readResults('[{"index":1,"rows":[[{}]]}]'))
 })
+
+
+test('companion protocol negotiates command families independently of the host and release number', async () => {
+  const {assistantSupports,browserOperation,assistantVersion,browserProtocol}=await import('../src/services/enhance/versions.ts')
+  const {readFileSync}=await import('node:fs')
+  assert.equal(JSON.parse(readFileSync('browser-extension/manifest.json','utf8')).version,assistantVersion)
+  const current={version:assistantVersion,protocol:browserProtocol,capabilities:['extensions','automation']}
+  for (const status of [current,{version:'1.0.5.3'},{...current,version:'1.0.7'}]) {
+    assert.ok(assistantSupports(status,'extensions'))
+    assert.ok(assistantSupports(status,'automation'))
+  }
+  for(const status of [{version:'1.0.5.2'}, {...current,capabilities:['extensions']}]){
+    assert.ok(assistantSupports(status,'extensions'))
+    assert.ok(!assistantSupports(status,'automation'))
+  }
+  for(const status of [undefined,{version:'1.0.7'},{...current,protocol:2},{...current,version:'bad'}]){
+    assert.ok(!assistantSupports(status,'extensions'))
+  }
+  assert.equal(browserOperation('run'),'automation')
+  assert.equal(browserOperation('toggle'),'extensions')
+  assert.equal(browserOperation('unknown'),undefined)
+})

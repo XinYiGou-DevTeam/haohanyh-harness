@@ -12,7 +12,7 @@ import {
   type Step,
   type Plan,
 } from '../../../services/enhance/automation/library.js'
-import { saveBrowser, useEnhance } from '../../../services/enhance/state.js'
+import { can, saveBrowser, useEnhance } from '../../../services/enhance/state.js'
 import { download, ImportFile, useText } from '../common.js'
 import { Assistant } from '../Assistant.js'
 import { useQuestion } from '../Question.js'
@@ -380,7 +380,9 @@ export function Tasks({ add }: { add: (code: string, name: string) => void }) {
               #{out.index + 1} · {rows.length} {l('行', 'rows')}
             </strong>
             <pre>{serialize(rows.slice(0, 10), 'md')}</pre>
-            {!!rows.length && <Handoff key={t.revision + ':' + order} rows={rows} />}
+            {can('integration') && !!rows.length && (
+              <Handoff key={t.revision + ':' + order} rows={rows} />
+            )}
             {['csv', 'json', 'md'].map((f) => (
               <button
                 key={f}

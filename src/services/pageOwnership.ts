@@ -34,6 +34,19 @@ export const claimPageOwnership = () => {
 
 export const isPageCurrent = () => currentPage
 
+// A storage event may still be queued when the next tab has already claimed the origin.
+export function ownsStorage() {
+  if (!currentPage || !claimed) {
+    return currentPage
+  }
+  try {
+    const owner = getStorageArea('local')?.getItem(ownershipKey)
+    return !owner || owner === pageId
+  } catch {
+    return false
+  }
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     if (claimed && event.key === ownershipKey && event.newValue !== pageId && currentPage) {
@@ -57,4 +70,9 @@ export const subscribeOwnership = (listener: () => void) => {
   return () => listeners.delete(listener)
 }
 
-export const usePageOwnership = () => useSyncExternalStore(subscribeOwnership, () => currentPage, () => true)
+export const usePageOwnership = () =>
+  useSyncExternalStore(
+    subscribeOwnership,
+    () => currentPage,
+    () => true
+  )

@@ -1,4 +1,4 @@
-import { usageMeter, type Kind } from '../enhance/usage.js'
+import { usageMeter, canRequest, isBrowserKind, type Kind } from '../enhance/usage.js'
 import { streamMessage } from '../api/client.js'
 import type { ChatRequest } from '../api/openai.js'
 import { throwIfAborted } from '../../utils/abort.js'
@@ -36,6 +36,9 @@ export async function standaloneText(
 ) {
   const { baseUrl, apiKey, model, protocol, revision, capability, signal } = route
   throwIfAborted(signal)
+  if (route.kind && isBrowserKind(route.kind) && !canRequest(route.kind)) {
+    throw Error('Expired')
+  }
   const meter = usageMeter(
     {
       kind: route.kind ?? (instruction ? 'summary' : 'plugin'),

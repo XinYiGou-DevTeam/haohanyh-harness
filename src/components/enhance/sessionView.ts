@@ -53,7 +53,8 @@ export function preview(session: Session): Preview {
 export function filterSessions(
   rows: SessionRow[],
   filter: Preferences,
-  index: Map<string, Preview>
+  index: Map<string, Preview>,
+  advanced = true
 ) {
   const query = filter.search.trim().toLowerCase()
   return rows
@@ -69,6 +70,9 @@ export function filterSessions(
       }
       if (!query) {
         return true
+      }
+      if (!advanced) {
+        return s.title.toLowerCase().includes(query)
       }
       const snippet = index.get(s.id)
       return [

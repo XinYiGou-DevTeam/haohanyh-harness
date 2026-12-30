@@ -92,9 +92,9 @@ Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`�
 
 ### Harness增强
 
-安装 1.0.5.3 前请先更新主程序。在 **插件 → 发现** 中搜索 **Haohanyh Harness增强**，核对权限后确认安装。离线安装时，可从「添加插件」导入配套市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。安装并启用后，点击侧栏 **Harness增强**，即可打开 MCP、Skills、扩展接入、脚本接入、会话管理、用量统计和设置。
+当前 Haohanyh Harness增强为 1.0.6。宿主按精确 ID、来源、权限集和 SHA-256 核验发行文件，获批旧版只获得对应能力。请先升级主程序，并参阅[版本管理与恢复指南](docs/HARNESS_ENHANCE_VERSIONING.md)。在 **插件 → 发现** 中搜索 **Haohanyh Harness增强**，核对权限后确认安装。离线安装时，可从「添加插件」导入配套市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。安装并启用后，点击侧栏 **Harness增强**，即可打开 MCP、Skills、扩展接入、脚本接入、会话管理、用量统计和设置。
 
-[浏览器助手指南](browser-extension/README.md)介绍 Chrome 和 Edge 安装、按页授权、九个脚本渠道与 AI 审阅。未安装助手或未配置模型也可编辑、导出本地脚本。从 1.0.4.1 逐版升级至 1.0.5.3 会保留技能、会话选择和已有的增强数据。停用或默认卸载会保留这些数据，卸载时勾选删除插件私有数据会一并清除它们。详见[安装与升级说明](RUNTIME_CONTEXT.md#harness增强)。
+[浏览器助手指南](browser-extension/README.md)介绍 Chrome 和 Edge 安装、按页授权、九个脚本渠道与 AI 审阅。未安装助手或未配置模型也可编辑、导出本地脚本。升级至 1.0.6 会保留已有 Skills、会话选择和增强数据。获批的旧插件仅能使用对应版本已审核的宿主能力。浏览器助手单独按 1.0.6 管理。停用或默认卸载会保留这些数据，卸载时勾选删除插件私有数据会一并清除它们。详见[安装与升级说明](RUNTIME_CONTEXT.md#harness增强)及[增强版本管理指南](docs/HARNESS_ENHANCE_VERSIONING.md)。
 
 ### 可选的列表同步
 

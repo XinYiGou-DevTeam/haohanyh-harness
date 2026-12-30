@@ -556,4 +556,7 @@ if __name__=='__main__':
         browser=pw.chromium.launch(channel='chrome',headless=True)
         check(browser);updates(browser);automatic_updates(browser);minimum_versions(browser);isolation(browser);revoke(browser);timeouts(browser);tool_limits(browser)
         concurrent_sessions(browser);page_state(browser);unavailable_store(browser);paged_directory(browser)
-        attachment_state(browser);card_grants(browser);disabled_update(browser);card_workspace(browser);browser.close()
+        attachment_state(browser);card_grants(browser);disabled_update(browser);card_workspace(browser)
+        from enhance_versions_browser import shared_storage
+        shared_storage(browser)
+        browser.close()

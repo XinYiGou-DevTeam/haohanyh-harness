@@ -1,3 +1,5 @@
+import { enhanceId, enhanceSource } from '../../services/enhance/release.js'
+import { VersionInfo } from '../enhance/VersionInfo.js'
 import { ListSettings, PendingItems } from './ListSettings.js'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
@@ -46,11 +48,22 @@ type Section = (typeof sections)[number] | 'pluginSync'
 type Source = 'market' | 'custom' | 'offline'
 export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobile: boolean }) {
   const t = useTranslate()
-  const { items, pending, error, ready } = usePlugins()
+  const { items, pending, error, issue, ready } = usePlugins()
   const header = usePluginFocus(PLUGIN_MANAGER)
   const [section, select] = useState<Section>('pluginInstalled')
   const [adding, add] = useState(false)
-  const [expanded, expand] = useState<string>()
+  const requestedId = usePlugins((s) => s.expandId)
+  const [expanded, expand] = useState<string | undefined>()
+  useEffect(() => {
+    if (!requestedId) {
+      return
+    }
+    const requested = items.find((x) => x.id === requestedId)
+    if (requested) {
+      expand(requested.id + ':' + requested.generation)
+      usePlugins.setState({ expandId: undefined })
+    }
+  }, [items, requestedId])
   const [url, setUrl] = useState('')
   const [index, setIndex] = useState(() => readStorage('plugin-index') ?? '')
   const [source, setSource] = useState<Source>(index ? 'custom' : 'market')
@@ -305,7 +318,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
           </button>
         </div>
         <div role="region" aria-label={t(section)}>
-          {error && <p role="alert">{t('pluginStore')}</p>}
+          {error && <p role="alert">{issue ?? t('pluginStore')}</p>}
           {section === 'pluginSync' ? (
             <ListSettings />
           ) : (
@@ -430,6 +443,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                           <small>{item.version}</small>
                         </h3>
                         <p>{item.manifest.description}</p>
+                        {item.manifest.permissions.enhance && <VersionInfo item={item} />}
                         <small>
                           {item.source === 'file' ? t('pluginFilename') : item.source}
                           {!shareable(item.source) && ' · ' + t('pluginLocal')}
@@ -520,6 +534,11 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
           {discover &&
             catalog?.map((entry) => {
               const existing = installedById.get(entry.id)
+              const switchSource =
+                existing?.source === 'file' &&
+                entry.id === enhanceId &&
+                entry.source === enhanceSource &&
+                source === 'market'
               return (
                 <article key={entry.id} className={css.row}>
                   <div className={css.line}>
@@ -540,7 +559,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                         className={css.configure}
                         disabled={busy}
                         onClick={() => {
-                          if (existing) {
+                          if (existing && !switchSource) {
                             change('pluginInstalled')
                             expand(existing.id + ':' + existing.generation)
                           } else {
@@ -548,7 +567,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                           }
                         }}
                       >
-                        {t(existing ? 'pluginInfo' : 'pluginCheck')}
+                        {t(existing && !switchSource ? 'pluginInfo' : 'pluginCheck')}
                       </button>
                     </div>
                   </div>

@@ -7,7 +7,7 @@ import { modelRoute } from '../../services/plugins/model.js'
 import { useSettings } from '../../services/settings.js'
 import { isKeyVaultUnlocked } from '../../services/keyVault.js'
 import { allowed, state } from '../../services/enhance/state.js'
-import type { BrowserKind } from '../../services/enhance/usage.js'
+import { canRequest, type BrowserKind } from '../../services/enhance/usage.js'
 import { useText } from './common.js'
 import s from './Browser.module.css'
 export function Assistant({
@@ -62,6 +62,7 @@ export function Assistant({
     if (
       !access ||
       !allowed(access) ||
+      !canRequest(kind) ||
       !route ||
       !session ||
       disabled ||
@@ -77,6 +78,7 @@ export function Assistant({
       const live = modelRoute(session)
       return (
         allowed(access) &&
+        canRequest(kind) &&
         live?.apiKey === route?.apiKey &&
         live?.id === route?.id &&
         live?.revision === route?.revision &&

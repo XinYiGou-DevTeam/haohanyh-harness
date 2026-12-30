@@ -687,7 +687,7 @@ def combined(browser):
         expect(frame.locator("output")).to_have_text("3 个字符 · 1 行")
         click("Harness增强")
         expect(v.locator("header")).to_contain_text("Harness增强")
-        expect(v.locator("header")).to_contain_text("1.0.5.3")
+        expect(v.locator("header")).to_contain_text("1.0.6")
         assert p.title().startswith("Harness增强")
         check_tab_widths(p)
         click("添加服务器")

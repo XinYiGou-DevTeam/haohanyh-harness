@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { allowed, state, useEnhance } from './state.js'
+import { can, allowed, state, useEnhance } from './state.js'
 import { Expired, failure, McpClient, type RemoteTool, type Server } from './protocol.js'
 import { confirmToolUse } from '../tools/confirmation.js'
 import { PluginDenied } from '../tools/registry.js'
@@ -101,9 +101,12 @@ export async function discovery(signal: AbortSignal) {
     signal.removeEventListener('abort', stop)
   }
 }
-export function remoteBindings(used: Set<string>): Binding[] {
+export function remoteBindings(
+  used: Set<string>,
+  origin: 'chat' | 'automation' = 'chat'
+): Binding[] {
   const { access, servers } = state()
-  if (!access || !allowed(access)) {
+  if (!access || !allowed(access) || (origin === 'automation' && !can('integration', access))) {
     return []
   }
   const { id, name, source, version, sha256 } = access.item
@@ -121,6 +124,7 @@ export function remoteBindings(used: Set<string>): Binding[] {
       used.add(definition.name)
       const current = () =>
         allowed(access) &&
+        (origin === 'chat' || can('integration', access)) &&
         get(server.id) === link &&
         state().servers.includes(server) &&
         !link.controller.signal.aborted

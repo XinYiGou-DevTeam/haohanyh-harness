@@ -1,10 +1,10 @@
 import { loadSession, loadSessionSummaries } from '../chat/db.js'
 import type { AssistantMessage } from '../chat/types.js'
 import { readRuntime } from '../harness/types.js'
-import { pluginDB, transaction } from '../plugins/db.js'
+import { pluginDB } from '../plugins/db.js'
 import { digest } from '../plugins/network.js'
 import { check } from '../plugins/schema.js'
-import { allowed, state, useEnhance } from './state.js'
+import { allowed, state, useEnhance, writeEnhance, storageError } from './state.js'
 import type { UsageRow } from './usage.js'
 
 // prefix marks eligibility for continuation, even on a first reply. A continuation increments runtime.attempts.
@@ -49,6 +49,7 @@ export async function backfillUsage(signal: AbortSignal) {
     check(allowed(access) && state().logging, 'pluginStale')
   }
   verify()
+  check(access, 'pluginStale')
   const db = await pluginDB()
   const before = await db.get('enhance', 'historyBefore')
   check(typeof before === 'number')
@@ -79,16 +80,25 @@ export async function backfillUsage(signal: AbortSignal) {
     if (!rows.length) {
       continue
     }
-    await transaction(async (tx) => {
-      const store = tx.objectStore('requests')
-      for (const row of rows) {
-        verify()
-        if (!(await store.getKey(row.id))) {
-          await store.add(row, row.id)
-          count++
+    await writeEnhance(
+      access,
+      async (tx) => {
+        const store = tx.objectStore('requests')
+        for (const row of rows) {
+          verify()
+          if (!(await store.getKey(row.id))) {
+            await store.add(row, row.id)
+            count++
+          }
         }
+        verify()
+      },
+      false
+    ).catch((error) => {
+      if (allowed(access)) {
+        storageError(error)
       }
-      verify()
+      throw error
     })
     useEnhance.setState((s) => ({ revision: s.revision + 1 }))
   }

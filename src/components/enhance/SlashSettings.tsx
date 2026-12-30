@@ -1,6 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import { pageCommands, slashDefaults, type SlashPreferences } from '../../services/enhance/slash.js'
-import { change, useEnhance } from '../../services/enhance/state.js'
+import { canNavigate, change, useEnhance } from '../../services/enhance/state.js'
 import { Button } from '../base/Button.js'
 import manager from '../plugins/PluginManager.module.css'
 import { useText } from './common.js'
@@ -82,7 +82,9 @@ export function SlashSettings() {
         )}
       </p>
       <div className={css.preferences}>
-        {pageCommands.map(({ name, label }) => toggle(name, t(label)))}
+        {pageCommands
+          .filter((x) => canNavigate(x.name))
+          .map(({ name, label }) => toggle(name, t(label)))}
       </div>
     </>
   )

@@ -40,9 +40,9 @@ export function startEnhance() {
     loading = access
     const task = verifiedSource(item, access.current, access.controller.signal)
       .then(() => activate(access))
-      .catch(() => {
+      .catch((error) => {
         if (!access.controller.signal.aborted && access.current()) {
-          storageError()
+          storageError(error)
         }
       })
       .finally(() => {

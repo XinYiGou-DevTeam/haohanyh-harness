@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../../services/chat/store.js'
 import { remoteBindings, useLinks } from '../../../services/enhance/mcp.js'
-import { useEnhance, allowed } from '../../../services/enhance/state.js'
+import { useEnhance, can } from '../../../services/enhance/state.js'
 import { executeTool } from '../../../services/tools/registry.js'
 import { Assistant } from '../Assistant.js'
 import { useText } from '../common.js'
@@ -20,7 +20,7 @@ export function Handoff({ rows }: { rows: string[][] }) {
     ai = useEnhance((x) => x.browser.pageAI)
   useLinks((x) => x.links)
   useEnhance((x) => x.servers)
-  const tools = remoteBindings(new Set()),
+  const tools = remoteBindings(new Set(), 'automation'),
     binding = tools.find((x) => x.definition.name === name),
     selected = rows.filter((_, i) => ids.includes(i))
   useEffect(() => () => ref.current?.abort(), [session])
@@ -29,7 +29,7 @@ export function Handoff({ rows }: { rows: string[][] }) {
       !session ||
       busy ||
       !binding?.current() ||
-      !allowed() ||
+      !can('integration') ||
       !input.trim() ||
       input.length > 32000
     ) {

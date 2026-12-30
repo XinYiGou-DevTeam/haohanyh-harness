@@ -1,7 +1,7 @@
 import { useWorkspace } from '../../../services/workspace/store.js'
 import { useState } from 'react'
 import { zipSync, strToU8 } from 'fflate'
-import { saveBrowser, state, useEnhance } from '../../../services/enhance/state.js'
+import { can, saveBrowser, state, useEnhance } from '../../../services/enhance/state.js'
 import {
   filename,
   metadata,
@@ -57,6 +57,7 @@ export function Scripts() {
       .toLowerCase()
       .includes(query.toLowerCase())
   })
+  const automation = can('automation')
   const tabs = {
     library: l('我的脚本', 'My scripts'),
     tasks: l('自动化任务', 'Automation'),
@@ -81,24 +82,26 @@ export function Scripts() {
       {dialog}
       <div className={s.row}>
         <h2>{l('脚本接入', 'Userscripts')}</h2>
-        {Object.entries(tabs).map(([key, label]) => (
-          <button
-            key={key}
-            aria-pressed={tab === key}
-            onClick={() => {
-              go(key)
-              open('')
-            }}
-          >
-            {label}
-          </button>
-        ))}
+        {Object.entries(tabs)
+          .filter(([key]) => automation || !['tasks', 'logs'].includes(key))
+          .map(([key, label]) => (
+            <button
+              key={key}
+              aria-pressed={tab === key}
+              onClick={() => {
+                go(key)
+                open('')
+              }}
+            >
+              {label}
+            </button>
+          ))}
       </div>
       {warning && <p role="alert">{warning}</p>}
       {(tab === 'tasks' || item) && <Connection />}
-      {tab === 'tasks' ? (
+      {automation && tab === 'tasks' ? (
         <Tasks add={add} />
-      ) : tab === 'logs' ? (
+      ) : automation && tab === 'logs' ? (
         <Records />
       ) : tab === 'managers' ? (
         <Managers />

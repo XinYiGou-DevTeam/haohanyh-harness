@@ -704,7 +704,7 @@ def upgrades(pw):
         p, posts, _, errors = setup(browser, True)
         source = MARKET + "plugins/" + SCRIPT.name
         releases = SCRIPT.parents[1] / "releases"
-        versions = ["1.0.4.1", "1.0.5", "1.0.5.1", "1.0.5.2", "1.0.5.3"]
+        versions = ["1.0.4.1", "1.0.5", "1.0.5.1", "1.0.5.2", "1.0.5.3", "1.0.6"]
         current = (releases / versions[0] / SCRIPT.name).read_bytes()
         p.route(
             source,
@@ -720,7 +720,7 @@ def upgrades(pw):
         for i, version in enumerate(versions):
             if i:
                 current = (
-                    SCRIPT if i == 4 else releases / version / SCRIPT.name
+                    SCRIPT if i == len(versions) - 1 else releases / version / SCRIPT.name
                 ).read_bytes()
                 p.reload()
                 expect(d).to_contain_text("发现新版本 " + version)
@@ -730,13 +730,17 @@ def upgrades(pw):
                 expect(d).to_have_count(0)
             button(p, "Harness增强").click()
             expect(v.locator("header")).to_contain_text(version)
+            expect(button(v, "扩展接入")).to_have_count(int(i >= 1))
+            expect(button(v, "脚本接入")).to_have_count(int(i >= 2))
             button(v, "设置").click()
             shortcut = v.get_by_role("switch", name="/usage", exact=False)
             if not i:
                 shortcut.click()
             expect(shortcut).to_be_checked()
+            expect(v.get_by_role("switch", name="/scripts", exact=False)).to_have_count(int(i >= 4))
             if i >= 2:
                 button(v, "脚本接入").click()
+                expect(button(v, "自动化任务")).to_have_count(int(i >= 3))
                 if i == 2:
                     v.locator("input[type=file]").set_input_files(
                         {
@@ -751,7 +755,7 @@ def upgrades(pw):
             button(v, "返回对话").click()
         assert not errors and not posts, errors
         print(
-            "Four reviewed updates from local market files, retained slash settings and JS library OK"
+            "Five reviewed updates from local market files, retained slash settings and JS library OK"
         )
 
 

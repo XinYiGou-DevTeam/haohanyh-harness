@@ -1,6 +1,8 @@
+import { enhanceId } from '../enhance/versions.js'
 import { create } from 'zustand'
 import { isPageCurrent, subscribeOwnership } from '../pageOwnership.js'
 import {
+  checkEnhanceData,
   identity,
   pluginDB,
   transaction,
@@ -201,7 +203,7 @@ async function reconcile(tx: Transaction, state: List, remote: Operation[]) {
     const old = await pending.get(pendingKey(review))
     if (!live || !matches(live, head) || live.generation !== head.generation) {
       // A pending replacement does not revoke the approved local version.
-      if (live?.source === head.source && live.enabled && !head.enabled) {
+      if (live?.source === head.source && live.id !== enhanceId && live.enabled && !head.enabled) {
         invalidate(live.id)
         await installed.put({ ...live, enabled: false }, live.id)
       }
@@ -212,6 +214,9 @@ async function reconcile(tx: Transaction, state: List, remote: Operation[]) {
       if (head.enabled) {
         try {
           check(!old?.rejected, 'pluginDenied')
+          if (live.id === enhanceId) {
+            await checkEnhanceData(tx, live.version)
+          }
           noConflict({ ...live, enabled: true }, await installed.getAll())
         } catch {
           await putPending(tx, review)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import type { Installed } from '../../services/plugins/db.js'
-import { approve, type Candidate } from '../../services/plugins/manager.js'
+import { approve, reviewRisks, type Candidate } from '../../services/plugins/manager.js'
 import { PluginError } from '../../services/plugins/schema.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
@@ -74,11 +74,14 @@ export function PluginReview({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const { item, previous, pending } = candidate
+  const risks = reviewRisks(candidate)
+  const [downgrade, setDowngrade] = useState(false)
+  const [sourceChange, setSourceChange] = useState(false)
   async function confirm() {
     setBusy(true)
     setError('')
     try {
-      await approve(candidate)
+      await approve(candidate, { downgrade, sourceChange })
       if (previous) {
         showToast({
           key: 'pluginUpdated',
@@ -103,7 +106,13 @@ export function PluginReview({
           <Button size="m" variant="outlined" autoFocus disabled={busy} onClick={onClose}>
             {t('cancel')}
           </Button>
-          <Button size="m" disabled={busy} onClick={() => void confirm()}>
+          <Button
+            size="m"
+            disabled={
+              busy || (risks.downgrade && !downgrade) || (risks.sourceChange && !sourceChange)
+            }
+            onClick={() => void confirm()}
+          >
             {t(!previous ? 'pluginApprove' : pending ? 'pluginReplace' : 'pluginConfirmUpdate')}
           </Button>
         </>
@@ -127,6 +136,26 @@ export function PluginReview({
       )}
       <div className={styles.notice}>{t('pluginWarning')}</div>
       <Details item={item} />
+      {risks.downgrade && (
+        <label>
+          <input
+            type="checkbox"
+            checked={downgrade}
+            onChange={(e) => setDowngrade(e.target.checked)}
+          />
+          {t('enhanceDowngrade')}
+        </label>
+      )}
+      {risks.sourceChange && (
+        <label>
+          <input
+            type="checkbox"
+            checked={sourceChange}
+            onChange={(e) => setSourceChange(e.target.checked)}
+          />
+          {t('enhanceSwitch')}
+        </label>
+      )}
       <p>{t(item.enabled ? 'pluginAfterEnabled' : 'pluginAfterDisabled')}</p>
       {error && <p role="alert">{error}</p>}
     </Modal>

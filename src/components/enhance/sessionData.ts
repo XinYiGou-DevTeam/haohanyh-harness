@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { loadSession } from '../../services/chat/db.js'
 import { useChatStore } from '../../services/chat/store.js'
 import type { Session, SessionSummary } from '../../services/chat/types.js'
-import { allowed, useEnhance } from '../../services/enhance/state.js'
+import { can, useEnhance } from '../../services/enhance/state.js'
 import { preview, type Preview } from './sessionView.js'
 import { pluginDB } from '../../services/plugins/db.js'
-import { summarize } from '../../services/enhance/usage.js'
+import { visibleRequests, summarize } from '../../services/enhance/usage.js'
 
 const cached = (cache: Record<string, Session>, id: string) =>
   Object.hasOwn(cache, id) ? cache[id] : undefined
@@ -17,7 +17,7 @@ export function usePreviews(sessions: SessionSummary[]) {
   const [data, set] = useState({ index: new Map<string, Preview>(), loading: true, failed: false })
   useEffect(() => {
     let active = true
-    const current = () => active && !!access && allowed(access)
+    const current = () => active && !!access && can('review', access)
     async function scan() {
       const index = new Map<string, Preview>()
       const pending: SessionSummary[] = []
@@ -59,7 +59,11 @@ export function usePreviews(sessions: SessionSummary[]) {
         }
       }
     }
-    void scan()
+    if (current()) {
+      void scan()
+    } else {
+      set({ index: new Map(), loading: false, failed: false })
+    }
     return () => {
       active = false
     }
@@ -72,13 +76,13 @@ export function useSessionDetail(id: string) {
   const [stored, setStored] = useState<Session | null>()
   const access = useEnhance((s) => s.access)
   useEffect(() => {
-    if (live || !access || !allowed(access)) {
+    if (live || !access || !can('review', access)) {
       return
     }
     let active = true
     void loadSession(id)
       .then((value) => {
-        if (active && allowed(access)) {
+        if (active && can('review', access)) {
           setStored(value ?? null)
         }
       })
@@ -91,7 +95,7 @@ export function useSessionDetail(id: string) {
       active = false
     }
   }, [id, live, access])
-  return live ?? stored
+  return can('review', access) ? (live ?? stored) : undefined
 }
 
 export function useSessionUsage(id: string, created: number) {
@@ -100,14 +104,14 @@ export function useSessionUsage(id: string, created: number) {
   const [usage, set] = useState<ReturnType<typeof summarize> & { lastRequest: number }>()
   useEffect(() => {
     let active = true
-    if (!access || !allowed(access)) {
+    if (!access || !can('review', access)) {
       return
     }
     void pluginDB()
       .then((db) => db.getAllFromIndex('requests', 'time', IDBKeyRange.lowerBound(created)))
       .then((rows) => {
-        if (active && allowed(access)) {
-          const requests = rows.filter((r) => r.sessionId === id)
+        if (active && can('review', access)) {
+          const requests = visibleRequests(rows).filter((r) => r.sessionId === id)
           const lastRequest = requests.reduce(
             (time, r) => Math.max(time, r.time + (r.durationMs ?? 0)),
             0
