@@ -175,11 +175,6 @@
   border-radius: 10px;
   color: inherit;
 }
-.content[data-skill-settings] {
-  margin: 0 auto;
-  padding-bottom: 20px;
-  flex: none;
-}
 @container (max-width:650px) {
   .bar h2 {
     flex-basis: 100%;

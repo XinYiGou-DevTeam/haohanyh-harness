@@ -2,7 +2,9 @@ import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { Skill } from '../../services/harness/skills.js'
 import { useTranslate } from '../../i18n/index.js'
-import { openSettings } from '../settings/settingsDialogState.js'
+import { allowed } from '../../services/enhance/state.js'
+import { enhanceId } from '../../services/enhance/release.js'
+import { openPlugin } from '../plugins/PluginView.js'
 import css from '../chatInput/ChatInput.module.css'
 
 export function SkillPicker({
@@ -84,9 +86,11 @@ export function SkillPicker({
         <button
           type="button"
           className={css.skillManage}
-          onClick={() => {
+          onClick={(event) => {
             close()
-            openSettings('skills')
+            if (allowed()) {
+              openPlugin(enhanceId, event.currentTarget, 'skills')
+            }
           }}
         >
           {t('manageSkills')}

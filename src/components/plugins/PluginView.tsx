@@ -75,7 +75,7 @@ function leaveManager() {
   }
 }
 let opener: HTMLElement | undefined
-export function openPlugin(page: string, button: HTMLElement) {
+export function openPlugin(page: string, button: HTMLElement, initialTab?: 'skills') {
   if (page === PLUGIN_MANAGER) {
     if (location.hash !== managerHash) {
       if (history.state?.pluginNavigation) {
@@ -89,7 +89,7 @@ export function openPlugin(page: string, button: HTMLElement) {
   }
   opener = button
   closeMobileSider()
-  usePlugins.setState({ page })
+  usePlugins.setState({ page, initialTab })
 }
 export function usePluginFocus(page?: string) {
   const header = useRef<HTMLElement>(null)
@@ -148,6 +148,7 @@ export function closePlugin() {
 export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: boolean }) {
   const t = useTranslate()
   const item = usePlugins((s) => s.items.find((i) => i.id === s.page))
+  const initialTab = usePlugins((s) => s.initialTab)
   const session = useChatStore((s) => (s.activeId ? s.sessionCache[s.activeId] : undefined))
   const workspace = useWorkspace((s) => s.workspaces.find((w) => w.id === session?.workspaceId))
   const usage = usePageUsage((s) => (item ? s.usage[item.id] : undefined))
@@ -239,7 +240,7 @@ export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: 
       )}
       {item.manifest.permissions.enhance ? (
         <Suspense fallback={<p role="status">…</p>}>
-          <Enhance close={closePlugin} />
+          <Enhance close={closePlugin} initialTab={initialTab} />
         </Suspense>
       ) : (
         <Frame

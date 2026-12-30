@@ -632,7 +632,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
           <p>{t('pluginRetain')}</p>
           {notice && <p role="alert">{notice}</p>}
           <label>
-            {t('pluginDelete')}
+            {t(removing.manifest.permissions.enhance ? 'enhanceDelete' : 'pluginDelete')}
             <input type="checkbox" checked={erase} onChange={(e) => setErase(e.target.checked)} />
           </label>
         </Modal>

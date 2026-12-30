@@ -3,7 +3,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
-from plugins_browser import button, setup, URL
+from enhance_browser import SCRIPT
+from plugins_browser import button, install, manager, setup, URL
 
 
 NAME = 'skill-creator'
@@ -56,9 +57,9 @@ def check(browser):
     send = button(p, '发送').last
     press = p.keyboard.press
     insert = p.keyboard.insert_text
-    def settings():
-        button(p, '设置').click()
-        p.get_by_role('tab', name='技能').click()
+    def skills():
+        button(p, 'Harness增强').click()
+        button(p, 'Skills').click()
 
     def content(text):
         assert e.text_content() == text, (text, e.inner_html())
@@ -67,15 +68,31 @@ def check(browser):
         return library(p)['selected'].get('', [])
 
     try:
+        button(p, '设置').click()
+        expect(p.get_by_role('tab', name='技能')).to_have_count(0)
+        press('Escape')
+        e.press('/')
+        content('/')
+        expect(button(p, '管理技能')).to_have_count(0)
+        expect(options).to_have_count(0)
+        e.fill('')
+        manager(p)
+        install(p, SCRIPT)
+        press('Escape')
+        expect(button(p, '插件')).to_be_focused()
+        expect(e).to_have_attribute('aria-autocomplete', 'list')
         e.press('/')
         button(p, '管理技能').click()
+        expect(button(p, 'Skills')).to_have_attribute('aria-pressed', 'true')
+        expect(p.get_by_role('dialog')).to_have_count(0)
         add(p, 'notes', 'skill-creator 会议纪要', 'NOTES_17')
         add(p, NAME, '创建技能' * 40, BODY)
         enabled = p.get_by_role('checkbox', name=NAME)
         enabled.uncheck()
         enabled.check()
-        press('Escape')
-        assert library(p)['count'] == 0
+        button(p, '← 返回对话').click()
+        expect(e).to_be_focused()
+        assert library(p)['count'] == 1
         e.fill('')
         box = e.bounding_box()
         e.press_sequentially('/skill-cre')
@@ -142,7 +159,7 @@ def check(browser):
         assert selected() == [tokens.get_attribute('data-skill-id')]
         press('Control+a')
         press('Delete')
-        settings()
+        skills()
         notes = p.get_by_role('checkbox', name='notes')
         notes.uncheck()
         press('Escape')
@@ -150,7 +167,7 @@ def check(browser):
         press('Control+z')
         content('第一行\n\n第三行\n\n末行')
         assert not tokens.count() and not selected()
-        settings()
+        skills()
         notes.check()
         press('Escape')
         e.fill('前文  尾部')
@@ -233,13 +250,13 @@ def check(browser):
         expect(p.locator('.ds-assistant-message-main-content')).to_have_count(1)
         assert len(posts) == 2 and str(posts[1]).count(BODY) == str(posts[1]).count('NOTES_17') == 1
         expect(tokens).to_have_count(2)
-        settings()
+        skills()
         enabled.uncheck()
         press('Escape')
         content('/notes ')
         chat.click()
         content('草稿 A')
-        settings()
+        skills()
         enabled.check()
         press('Escape')
         expect(tokens).to_have_count(0)
@@ -282,8 +299,8 @@ def check(browser):
         content(TOKEN + ' ')
         insert('保留这段正文')
         p.set_viewport_size({'width': 1320, 'height': 980})
-        settings()
-        card = p.locator('[data-skill-settings] article').filter(has=enabled)
+        skills()
+        card = p.locator('[data-plugin-view] article').filter(has=enabled)
         button(card, '编辑').click()
         edit = p.get_by_role('dialog', name=NAME)
         source = edit.locator('textarea')
@@ -293,7 +310,7 @@ def check(browser):
         content('/renamed 保留这段正文')
         expect(tokens).to_have_attribute('data-skill-id', skill_id)
         assert selected() == [skill_id]
-        button(p.locator('[data-skill-settings] article').filter(has_text='renamed'), '删除').click()
+        button(p.locator('[data-plugin-view] article').filter(has_text='renamed'), '删除').click()
         button(p.get_by_role('dialog', name='删除技能'), '删除').click()
         expect(p.get_by_role('dialog', name='删除技能')).to_have_count(0)
         press('Escape')
@@ -301,6 +318,75 @@ def check(browser):
         assert not tokens.count() and not selected()
         assert not errors and not network, (errors, network)
         print('PASS native file import, keyboard, mouse, IME, clipboard, history, sessions, requests and modes')
+    finally:
+        p.context.close()
+
+
+def lifecycle(browser):
+    p, posts, network, errors = setup(browser)
+    e = p.locator('#chat-input')
+    token = e.locator('[data-skill-id]')
+    row = p.get_by_role('article').filter(has_text='Haohanyh Harness增强')
+
+    def unavailable():
+        expect(token).to_have_count(0)
+        e.press_sequentially(TOKEN)
+        expect(p.locator('#skill-options')).to_have_count(0)
+        expect(button(p, '管理技能')).to_have_count(0)
+        expect(token).to_have_count(0)
+
+    try:
+        manager(p)
+        install(p, SCRIPT)
+        button(p, 'Harness增强').click()
+        button(p, 'Skills').click()
+        add(p, NAME, '创建技能', BODY)
+        button(p, '← 返回对话').click()
+        expect(button(p, 'Harness增强')).to_be_focused()
+        e.press_sequentially('/skill')
+        e.press('Tab')
+        p.keyboard.insert_text('保留正文 ')
+        expect(token).to_have_text(TOKEN)
+        manager(p)
+        button(row, '停用插件').click()
+        expect(button(row, '启用插件')).to_be_visible()
+        p.keyboard.press('Escape')
+        expect(button(p, '插件')).to_be_focused()
+        expect(e).to_have_text('保留正文')
+        e.press('End')
+        unavailable()
+        e.press('Enter')
+        expect(p.locator('.ds-assistant-message-main-content')).to_have_count(1)
+        assert posts[-1]['messages'][-1]['content'] == '保留正文 ' + TOKEN
+        assert BODY not in str(posts)
+        button(p, '开启新对话').click()
+        manager(p)
+        button(row, '启用插件').click()
+        expect(button(row, '停用插件')).to_be_visible()
+        p.keyboard.press('Escape')
+        expect(token).to_have_text(TOKEN)
+        manager(p)
+        button(row, '详情').click()
+        button(row, '卸载').click()
+        dialog = p.get_by_role('dialog')
+        expect(dialog.get_by_role('checkbox')).not_to_be_checked()
+        button(dialog, '卸载').click()
+        expect(row).to_have_count(0)
+        p.keyboard.press('Escape')
+        expect(button(p, '插件')).to_be_focused()
+        assert library(p)['count'] == 0 and library(p)['skills'][0]['name'] == NAME
+        unavailable()
+        e.fill('')
+        p.reload()
+        e.wait_for()
+        unavailable()
+        e.fill('')
+        manager(p)
+        install(p, SCRIPT)
+        p.keyboard.press('Escape')
+        expect(token).to_have_text(TOKEN)
+        assert not network and not errors, (network, errors)
+        print('PASS disable, literal slash, plain request, re-enable, uninstall and reinstall')
     finally:
         p.context.close()
 
@@ -342,8 +428,8 @@ def legacy_mobile(browser):
     p.reload()
     e = p.locator('#chat-input')
     token = e.locator('[data-skill-id]')
-    expect(token).to_have_text('/old')
-    expect(token).to_have_attribute('data-skill-id', 'old')
+    expect(e).to_be_visible()
+    expect(token).to_have_count(0)
     expect(e).not_to_be_focused()
     expect(button(p, '发送')).to_have_attribute('aria-disabled', 'true')
     assert library(p)['count'] == 0
@@ -361,6 +447,11 @@ def legacy_mobile(browser):
       db.close()
       return ok
     }""")
+    p.goto(URL + '#plugins')
+    install(p, SCRIPT)
+    p.keyboard.press('Escape')
+    expect(token).to_have_text('/old')
+    expect(token).to_have_attribute('data-skill-id', 'old')
     e.tap()
     p.keyboard.press('Control+a')
     p.keyboard.press('Backspace')
@@ -392,4 +483,5 @@ def legacy_mobile(browser):
 if __name__ == '__main__':
     with sync_playwright() as pw, pw.chromium.launch(channel='chrome', headless=True) as browser:
         check(browser)
+        lifecycle(browser)
         legacy_mobile(browser)

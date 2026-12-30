@@ -29,6 +29,7 @@ export const usePlugins = create<{
   pending: Pending[]
   updates: Installed[]
   page?: string
+  initialTab?: 'skills'
   error?: boolean
   ready: boolean
 }>(() => ({ items: [], pending: [], updates: [], ready: false }))
@@ -312,6 +313,7 @@ export async function uninstall(item: Installed, removeData: boolean, remote = f
       await tx.objectStore('data').delete(identity(item))
       if (item.manifest.permissions.enhance) {
         await tx.objectStore('enhance').clear()
+        await tx.objectStore('skills').clear()
         await tx.objectStore('requests').clear()
       }
     }

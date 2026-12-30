@@ -69,9 +69,9 @@ Continuous drawing requires an image model that supports editing. It receives th
 
 Generation is billed by actual output count. Stopping the client may leave a billable request running. Retrying a failed task reuses its idempotency key with the original connection. Check provider usage after the 24-hour replay window. Export both the chat ZIP and image JSON before moving origins or clearing storage. Importing a chat ZIP replaces the existing conversations and attachments. Model settings are only partially preserved in chat archives.
 
-## Built-in skills
+## Skills in Harness Enhance
 
-Open **Settings → Skills** to create a skill or import a local `SKILL.md` file. Save and enable it. No plugin is required. In Chat or Advanced, type `/skill-cre`, press Enter or Tab or click a match, then continue typing. For example, **/skill-creator** Help me create a skill for organizing meeting notes. Press Esc to dismiss suggestions and keep the text.
+Install and enable **Haohanyh Harness Enhance**. Open **Plugin pages → Harness Enhancements → Skills** to create a skill or import a local `SKILL.md` file. Save and enable it. If no skills are enabled, type `/` and select **Manage skills** to open this tab. Until the plugin is installed, enabled and verified, `/` is plain text. In Chat or Advanced, type `/skill-cre`, press Enter or Tab or click a match, then continue typing. For example, **/skill-creator** Help me create a skill for organizing meeting notes. Press Esc to dismiss suggestions and keep the text.
 
 Each chat remembers its own selection. Active skills reappear in the composer after sending. Place the caret immediately after a bold reference and press Backspace to remove it. Review each file before use. Its instructions are sent to the model at user priority.
 
@@ -87,7 +87,7 @@ Browsing fetches the [public index](https://raw.githubusercontent.com/XinYiGou-D
 
 ### Harness Enhance
 
-To find **Haohanyh Harness Enhance**, open **Plugins → Discover** and search the page for `Haohanyh Harness`. Review the permissions and install the plugin. Open it from **Plugin pages** to manage MCP servers and chats and review usage. Its Skills tab shares the built-in library. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness%E5%A2%9E%E5%BC%BA).
+To find **Haohanyh Harness Enhance**, open **Plugins → Discover** and search the page for `Haohanyh Harness`. Review the permissions and install the plugin. Open it from **Plugin pages** to manage MCP servers, skills and chats and review usage. Upgrading to 1.0.4 preserves existing skills and chat selections. Disabling or uninstalling preserves them unless you explicitly delete private plugin data during uninstall. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness%E5%A2%9E%E5%BC%BA).
 
 ### Optional list sync
 

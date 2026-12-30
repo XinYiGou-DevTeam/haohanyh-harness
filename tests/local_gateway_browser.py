@@ -5,7 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
 
 from playwright.sync_api import expect, sync_playwright
-from skills_browser import add, library, BODY, NAME, TOKEN, PROMPT
+from skills_browser import add, library, BODY, NAME, TOKEN, PROMPT, SCRIPT
+from plugins_browser import install, manager
 
 
 APP = 'http://127.0.0.1:' + str(int(os.environ.get('PORT', '8091')))
@@ -120,10 +121,16 @@ def check(browser):
             assert calls == [('GET', '/custom/api/models'), ('POST', '/custom/api/chat/completions')], calls
             click('开启新对话')
             click('设置')
-            page.get_by_role('tab', name='技能').click()
-            add(page, NAME, '创建技能', BODY)
+            expect(page.get_by_role('tab', name='技能')).to_have_count(0)
             page.keyboard.press('Escape')
-            assert library(page)['count'] == 0
+            manager(page)
+            install(page, SCRIPT)
+            click('Harness增强')
+            click('Skills')
+            add(page, NAME, '创建技能', BODY)
+            click('← 返回对话')
+            expect(page.get_by_role('button', name='Harness增强', exact=True)).to_be_focused()
+            assert library(page)['count'] == 1
             editor.press_sequentially('/skill-cre')
             editor.press('Enter')
             expect(editor.locator('strong')).to_have_text(TOKEN)

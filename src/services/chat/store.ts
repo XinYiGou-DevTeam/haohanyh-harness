@@ -7,8 +7,8 @@ import {
 } from '../connections.js'
 import { checkedThinking } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
-import { waitForActivation } from '../enhance/state.js'
-import { adoptSkills, clearSelections, loadSkills, useSkills } from '../harness/skills.js'
+import { allowed, state as enhanceState, waitForActivation } from '../enhance/state.js'
+import { adoptSkills, clearSelections, loadSkills } from '../harness/skills.js'
 import { withoutSkills } from './skillText.js'
 import { usageMeter } from '../enhance/usage.js'
 import { discovery } from '../enhance/mcp.js'
@@ -1560,7 +1560,8 @@ const streamReply = async (
   request: Request,
   requestSettings: Settings
 ) => {
-  const skillIds = request.skillIds ?? useSkills.getState().selected[sessionId] ?? []
+  const { access: skillAccess, selected: selections } = enhanceState()
+  const skillIds = request.skillIds ?? selections[sessionId] ?? []
   const prose = request.prose ?? request.question.content.trim()
   const controller = new AbortController()
   const chatConnection = requestSettings.connections.find((c) => c.id === requestSettings.chatId)
@@ -1758,8 +1759,8 @@ const streamReply = async (
         if (enabled) {
           await discovery(controller.signal)
         }
-        const skillList = useSkills.getState().skills
-        const skills = await loadSkills(skillIds)
+        const skillList = enhanceState().skills
+        const skills = skillAccess && allowed(skillAccess) ? await loadSkills(skillIds) : undefined
         throwIfAborted(controller.signal)
         const available = candidates(enabled, !!workspace)
         const includeTools = (previous: AssistantMessage) =>
@@ -2009,7 +2010,7 @@ const streamReply = async (
         throwIfAborted(controller.signal)
         if (
           bindings.some((binding) => !binding.current()) ||
-          (skillIds.length > 0 && useSkills.getState().skills !== skillList)
+          (skills && (!allowed(skillAccess) || enhanceState().skills !== skillList))
         ) {
           continue
         }

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { pluginDB, transaction, type Installed } from '../plugins/db.js'
 import { check } from '../plugins/schema.js'
 import { enhanceId } from './release.js'
+import type { Library } from '../harness/skills.js'
 import type { Server } from './mcp.js'
 
 export type Range =
@@ -35,7 +36,9 @@ type Config = {
   filter: Preferences
 }
 export type Access = { item: Installed; current: () => boolean; controller: AbortController }
-const defaults = (): Config => ({
+const defaults = (): Config & Library => ({
+  skills: [],
+  selected: {},
   servers: [],
   logging: true,
   range: 'all',
@@ -52,7 +55,7 @@ const defaults = (): Config => ({
     ascending: false,
   },
 })
-type State = Config & { access?: Access; error: boolean; revision: number }
+type State = Config & Library & { access?: Access; error: boolean; revision: number }
 export const useEnhance = create<State>(() => ({ ...defaults(), error: false, revision: 0 }))
 export const state = useEnhance.getState
 // When a page is reloaded, the first send can race local grant lookup and the remote digest check.
@@ -88,15 +91,38 @@ export function revokeEnhance(id: string) {
   state().access?.controller.abort()
   useEnhance.setState({ ...defaults(), access: undefined, error: false })
 }
+export function validSelections({ skills, selected }: Library) {
+  const enabled = new Set(skills.filter((s) => s.enabled).map((s) => s.id))
+  return Object.fromEntries(
+    Object.entries(selected).flatMap(([key, ids]) => {
+      const valid = [...new Set(ids)].filter((id) => enabled.has(id))
+      return valid.length ? [[key, valid] as const] : []
+    })
+  )
+}
 export async function activate(access: Access) {
   const db = await pluginDB()
-  const config = (await db.get('enhance', 'config')) as Config | undefined
   const current = () => !access.controller.signal.aborted && access.current()
+  if (!current()) {
+    return
+  }
+  const [config, library] = await Promise.all([
+    db.get('enhance', 'config') as Promise<Config | undefined>,
+    db.get('skills', 'config') as Promise<Library | undefined>,
+  ])
   if (current() && (await db.get('enhance', 'historyBefore')) === undefined && current()) {
     await db.put('enhance', Date.now(), 'historyBefore')
   }
   if (current()) {
-    useEnhance.setState({ ...defaults(), ...config, access, error: false })
+    // Publish the library and its grant together, including on late activation after reload.
+    useEnhance.setState({
+      ...defaults(),
+      ...config,
+      skills: library?.skills ?? [],
+      selected: library ? validSelections(library) : {},
+      access,
+      error: false,
+    })
   }
 }
 export function allowed(access = state().access) {

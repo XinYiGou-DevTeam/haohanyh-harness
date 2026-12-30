@@ -6,12 +6,12 @@ import { Modal } from '../base/Modal.js'
 import { Markdown } from '../markdown/Markdown.js'
 import {
   skillSource,
-  useSkills,
   saveSkill,
   removeSkill,
   setSkillEnabled,
   type Skill,
 } from '../../services/harness/skills.js'
+import { useEnhance } from '../../services/enhance/state.js'
 import { parseSkill } from '../../services/harness/skillMarkdown.js'
 import { useTranslate } from '../../i18n/index.js'
 import { Confirm, download, Empty, ImportFile, useImportFile, usePage, useText } from './common.js'
@@ -43,14 +43,11 @@ function SkillDrop({ onDrop }: { onDrop: (files: FileList) => void }) {
   const dropRef = useRef(onDrop)
   dropRef.current = onDrop
   useEffect(() => {
-    const settings = document.querySelector<HTMLElement>('[data-skill-settings]')
-    const view =
-      settings?.closest<HTMLElement>('[role=tabpanel]') ??
-      document.querySelector<HTMLElement>('[data-plugin-view]')
+    const view = document.querySelector<HTMLElement>('[data-plugin-view]')
     if (!view) {
       return
     }
-    const blocked = () => document.querySelectorAll('[role=dialog]').length > (settings ? 1 : 0)
+    const blocked = () => !!document.querySelector('[role=dialog]')
     const controller = new AbortController()
     const options = { signal: controller.signal }
     let timeout: number | undefined
@@ -70,7 +67,7 @@ function SkillDrop({ onDrop }: { onDrop: (files: FileList) => void }) {
         return
       }
       data.dropEffect = 'copy'
-      setTarget(settings ? view.closest('[role=dialog]') : view.parentElement)
+      setTarget(view.parentElement)
       // Cancelling an external drag can stop dragover without sending dragleave or dragend.
       window.clearTimeout(timeout)
       timeout = window.setTimeout(reset, 1500)
@@ -195,19 +192,11 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
     </Modal>
   )
 }
-export function SkillSettings() {
-  return (
-    <div data-skill-settings className={styles.panel + ' ' + css.content}>
-      <Skills />
-    </div>
-  )
-}
 
 export function Skills() {
   const t = useTranslate()
-  const failed = useSkills((s) => s.error)
   const l = useText(),
-    skills = useSkills((s) => s.skills)
+    skills = useEnhance((s) => s.skills)
   const [search, setSearch] = useState(''),
     [error, setError] = useState(''),
     [draft, setDraft] = useState<Draft>(),
@@ -280,7 +269,6 @@ export function Skills() {
         />
       </div>
       {error && <p role="alert">{error}</p>}
-      {failed && <p role="alert">{t('skillStorageError')}</p>}
       {!page.length && (
         <Empty>
           {skills.length

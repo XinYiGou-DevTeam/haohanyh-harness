@@ -5,7 +5,6 @@ import { PluginUpdates } from '../components/plugins/PluginUpdates.js'
 import { PluginPage, bindPluginNavigation, PLUGIN_MANAGER } from '../components/plugins/PluginView.js'
 import { PluginPrompt } from '../components/messages/FileToolCard.js'
 import { startPlugins } from '../services/plugins/runtime.js'
-import { initializeSkills } from '../services/harness/skills.js'
 import { useEffect, useLayoutEffect } from 'react'
 import { translate, useTranslate } from '../i18n/index.js'
 import { useSettings } from '../services/settings.js'
@@ -126,7 +125,6 @@ export const App = () => {
     startPlugins()
     initSync()
     void Promise.all([
-      initializeSkills(),
       initConnections(),
       restoreWorkspace().catch(() => showToast(translate('workspaceStorageError'))),
       initImageAssets().catch(() => showToast(translate('uiImageHistoryReadFailed'))),

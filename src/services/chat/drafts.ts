@@ -1,4 +1,5 @@
-import { choose, useSkills } from '../harness/skills.js'
+import { allowed, useEnhance } from '../enhance/state.js'
+import { choose } from '../harness/skills.js'
 import { reconcile, retained, withoutSkills, type SkillText } from './skillText.js'
 import { create } from 'zustand'
 import type { TranslationMessage } from '../../i18n/index.js'
@@ -66,14 +67,17 @@ export const setDraftText = (sessionId: string | null, text: string) =>
 // A clarification answer or reused prompt replaces only the prose. Never parse IDs from it.
 export function setDraftProse(sessionId: string, text: string) {
   const ids = getDraft(sessionId).skillRefs.map((ref) => ref.id)
-  const prefix = retained(useSkills.getState().skills, ids)
+  const prefix = retained(useEnhance.getState().skills, ids)
   setDraftContent(sessionId, { ...prefix, text: prefix.text + text })
 }
 
 // Draft prose is in memory. Reloads restore only the persisted selections, visibly and once.
 export function restoreDraftSkills(sessionId: string | null) {
+  if (!allowed()) {
+    return
+  }
   const draft = getDraft(sessionId)
-  const { skills, selected } = useSkills.getState()
+  const { skills, selected } = useEnhance.getState()
   const ids = selected[sessionId ?? '']
   if (ids?.length && !draft.skillRefs.length) {
     const prefix = retained(skills, ids)
@@ -85,7 +89,7 @@ export function restoreDraftSkills(sessionId: string | null) {
   }
 }
 
-useSkills.subscribe(({ skills }, before) => {
+useEnhance.subscribe(({ skills }, before) => {
   if (skills !== before.skills) {
     for (const [key, draft] of useDrafts.getState().drafts) {
       const next = reconcile(draft, skills)

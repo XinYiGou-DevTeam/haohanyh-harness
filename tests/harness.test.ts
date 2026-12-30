@@ -1014,20 +1014,29 @@ test('advanced plugin actions stay paired across retries, regeneration and works
 test('confirmed skills are frozen per send, user-level and deduplicated across providers', async (t) => {
   const { setDraftContent, setDraftProse, getDraft, prepareDraftMessage } =
     await import('../src/services/chat/drafts.ts')
-  const { saveSkill, useSkills, removeSkill } = await import('../src/services/harness/skills.ts')
+  const { saveSkill, removeSkill } = await import('../src/services/harness/skills.ts')
+  const { activate, revokeEnhance, state } = await import('../src/services/enhance/state.ts')
+  const { enhanceId } = await import('../src/services/enhance/release.ts')
   const previous = useSettings.getState()
   const oldFetch = fetch
   Object.assign(globalThis, { document: { visibilityState: 'hidden' }, cancelAnimationFrame() {} })
   await initChat()
+  const grant = () => activate({
+    item: { id: enhanceId } as import('../src/services/plugins/db.ts').Installed,
+    current: () => true,
+    controller: new AbortController(),
+  })
+  await grant()
   await saveSkill(
     '---\nname: sample\ndescription: private-description\nallowed-tools: Read\n---\nSAMPLE_BODY',
     'SKILL.md'
   )
-  const [{ id }] = useSkills.getState().skills
+  const [{ id }] = state().skills
   t.after(async () => {
     globalThis.fetch = oldFetch
     useSettings.setState(previous, true)
     await removeSkill(id)
+    revokeEnhance(enhanceId)
   })
   for (const protocol of ['openai', 'responses', 'gemini', 'anthropic'] as const) {
     const models = [model, 'gpt-image-1']
@@ -1065,7 +1074,7 @@ test('confirmed skills are frozen per send, user-level and deduplicated across p
       // Remove the next draft's reference while this request is preparing.
       setDraftText(sessionId, '/sample answer /sample')
       assert.deepEqual(prepareDraftMessage(getDraft(sessionId), {})?.skillIds, [])
-      assert.equal(useSkills.getState().selected[sessionId], undefined)
+      assert.equal(state().selected[sessionId], undefined)
       const session = await finish(sessionId)
       last(session)
       assert.equal(sent.length, 1)
@@ -1081,6 +1090,19 @@ test('confirmed skills are frozen per send, user-level and deduplicated across p
       await finish(send('/sample plain text', sessionId))
       assert.equal(sent.length, 2)
       assert.doesNotMatch(sent[1], /SAMPLE_BODY/)
+      setDraftContent(sessionId, {
+        text: '/sample pending',
+        skillRefs: [{ id, start: 0, end: 7 }],
+      })
+      assert.ok(sendMessage(sessionId))
+      setDraftProse(sessionId, 'next /sample')
+      revokeEnhance(enhanceId)
+      assert.equal(getDraft(sessionId).text, 'next /sample')
+      assert.deepEqual(getDraft(sessionId).skillRefs, [])
+      await finish(sessionId)
+      assert.equal(sent.length, 3)
+      assert.doesNotMatch(sent[2], /SAMPLE_BODY/)
+      await grant()
     }
   }
 })

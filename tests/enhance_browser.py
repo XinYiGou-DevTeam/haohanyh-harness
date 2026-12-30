@@ -683,6 +683,7 @@ def combined(browser):
         expect(frame.locator("output")).to_have_text("3 个字符 · 1 行")
         click("Harness增强")
         expect(v.locator("header")).to_contain_text("Harness增强")
+        expect(v.locator("header")).to_contain_text("1.0.4")
         assert p.title().startswith("Harness增强")
         check_tab_widths(p)
         click("添加服务器")
@@ -944,21 +945,27 @@ def combined(browser):
         expect(p.locator(".ds-assistant-message-main-content").first).to_contain_text(
             "平江路"
         )
-        # Uninstalling the enhancement, even with private data, leaves the core library intact.
+        # Explicit private-data removal clears the library, but preserves chat history.
+        assert p.evaluate("""async () => {
+          const request = indexedDB.open('haohanyh-harness:plugins')
+          const db = await new Promise(resolve => request.onsuccess = () => resolve(request.result))
+          const count = db.transaction('skills').objectStore('skills').count()
+          const result = await new Promise(resolve => count.onsuccess = () => resolve(count.result))
+          db.close()
+          return result
+        }""") == 0
         click("设置")
-        p.get_by_role("tab", name="技能").click()
-        guide = p.get_by_role("checkbox", name="travel-guide")
-        expect(guide).not_to_be_checked()
-        guide.check()
+        expect(p.get_by_role("tab", name="技能")).to_have_count(0)
         p.keyboard.press("Escape")
-        editor.press_sequentially("/travel")
-        editor.press("Tab")
-        expect(token).to_have_text("/travel-guide")
-        p.keyboard.insert_text("卸载后继续使用")
+        editor.press_sequentially("/travel-guide")
+        expect(p.locator("#skill-options")).to_have_count(0)
+        expect(button(p, "管理技能")).to_have_count(0)
+        expect(token).to_have_count(0)
         count = len(posts)
         click("发送")
         expect(p.locator(".ds-assistant-message-main-content").last).to_contain_text("测试回复")
-        assert len(posts) == count + 1 and str(posts[-1]).count("TRAVEL_SKILL_42") == 1
+        assert len(posts) == count + 1 and "TRAVEL_SKILL_42" not in str(posts[-1])
+        assert posts[-1]["messages"][-1]["content"] == "/travel-guide"
         assert "mcp_" not in str(posts[-1].get("tools", []))
         assert not errors, errors
         print(

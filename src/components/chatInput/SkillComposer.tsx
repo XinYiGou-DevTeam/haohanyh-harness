@@ -9,7 +9,8 @@ import {
   type SkillText,
   type TextRange,
 } from '../../services/chat/skillText.js'
-import { useSkills, type Skill } from '../../services/harness/skills.js'
+import { allowed, useEnhance } from '../../services/enhance/state.js'
+import type { Skill } from '../../services/harness/skills.js'
 import { SkillPicker } from '../enhance/Picker.js'
 import { readEditor, selectRange, selectionRange, writeEditor } from './skillEditor.js'
 import css from './ChatInput.module.css'
@@ -40,7 +41,8 @@ export function SkillComposer({
   send,
   onFiles,
 }: Props) {
-  const skills = useSkills((s) => s.skills)
+  const access = useEnhance((s) => s.access)
+  const skills = useEnhance((s) => s.skills)
   const [query, setQuery] = useState<Query>()
   const [index, setIndex] = useState(0)
   const results = useMemo(
@@ -48,14 +50,20 @@ export function SkillComposer({
     [query, skills, value.skillRefs]
   )
   const highlight = index < results.length ? index : 0
-  const open = query && !disabled && (results.length > 0 || !skills.some((s) => s.enabled))
+  const open = query && access && !disabled && (results.length > 0 || !skills.some((s) => s.enabled))
   const composing = useRef(false)
   const dismissed = useRef<number>()
   const last = useRef<SkillText>()
   const before = useRef<TextRange>()
   const history = useRef({ undo: [] as Snapshot[], redo: [] as Snapshot[] })
 
-  useLayoutEffect(() => restoreDraftSkills(sessionId), [sessionId])
+  useLayoutEffect(() => {
+    setQuery(undefined)
+    dismissed.current = undefined
+    if (access) {
+      restoreDraftSkills(sessionId)
+    }
+  }, [sessionId, access])
   useLayoutEffect(() => {
     const root = editor.current
     const previous = last.current
@@ -74,6 +82,9 @@ export function SkillComposer({
   }, [editor, value, mobile, disabled])
 
   function search(next: SkillText, range: TextRange) {
+    if (!access || !allowed(access)) {
+      return
+    }
     const match = range.start === range.end ? slashQuery(next, range.start) : undefined
     // Esc keeps this slash literal even if the user types the rest of the name.
     if (match && match.start === dismissed.current) {
@@ -130,7 +141,7 @@ export function SkillComposer({
   }
 
   function confirm(skill: Skill) {
-    if (query && results.includes(skill)) {
+    if (query && access && allowed(access) && results.includes(skill)) {
       replace(query, '', skill)
     }
   }
@@ -237,7 +248,7 @@ export function SkillComposer({
         aria-multiline="true"
         aria-label={placeholder}
         aria-disabled={disabled}
-        aria-autocomplete="list"
+        aria-autocomplete={access ? 'list' : undefined}
         aria-controls={open && results.length ? 'skill-options' : undefined}
         aria-activedescendant={open && results.length ? 'skill-option-' + highlight : undefined}
         data-placeholder={placeholder}

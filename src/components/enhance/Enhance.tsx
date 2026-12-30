@@ -10,10 +10,10 @@ import { Usage } from './Usage.js'
 import css from './Enhance.module.css'
 import manager from '../plugins/PluginManager.module.css'
 
-export function Enhance({ close }: { close: () => void }) {
+export function Enhance({ close, initialTab }: { close: () => void; initialTab?: 'skills' }) {
   const t = useTranslate(),
     l = useText()
-  const [tab, set] = useState(0)
+  const [tab, set] = useState(initialTab === 'skills' ? 1 : 0)
   const access = useEnhance((s) => s.access),
     error = useEnhance((s) => s.error)
   const labels = ['MCP', 'Skills', l('会话管理', 'Sessions'), l('用量统计', 'Usage')]

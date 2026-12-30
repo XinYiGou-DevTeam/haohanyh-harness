@@ -17,7 +17,7 @@ const { pluginDB } = await import('../src/services/plugins/db.ts')
 const { activate, change, revokeEnhance, state } =
   await import('../src/services/enhance/state.ts')
 const { parseSkill } = await import('../src/services/harness/skillMarkdown.ts')
-const { saveSkill, removeSkill, setSkillEnabled, choose, loadSkills, useSkills, adoptSkills } =
+const { saveSkill, removeSkill, setSkillEnabled, choose, loadSkills, skillSource, adoptSkills } =
   await import('../src/services/harness/skills.ts')
 const { checkRelease, enhanceId } = await import('../src/services/enhance/release.ts')
 const { importServers, serverConfig, exportServers, McpClient, Expired } =
@@ -34,7 +34,7 @@ const { streamMessage } = await import('../src/services/api/client.ts')
 const manifest = {
   id: enhanceId,
   name: 'Haohanyh Harness增强',
-  version: '1.0.3.1',
+  version: '1.0.4',
   description: 'test',
   renderPage: true,
   renderCard: false,
@@ -47,7 +47,7 @@ const item = {
     pageTitle: 'Harness增强',
     permissions: { enhance: true },
   }),
-  sha256: 'cb5379a769b205bf522171a641bc73dd86f63aca9815b9fd8b7921fa60c4892b',
+  sha256: '3cd9722d47e7408e8eae7d3660f31ff5bc141bdb35556c7c024d5cad46aba35f',
 } as Installed
 const grant = () => activate({ item, current: () => true, controller: new AbortController() })
 
@@ -91,6 +91,11 @@ test('page title is optional, page-only and independently validated. Name and id
   })
   checkRelease({
     ...item,
+    version: '1.0.3.1',
+    sha256: 'cb5379a769b205bf522171a641bc73dd86f63aca9815b9fd8b7921fa60c4892b',
+  })
+  checkRelease({
+    ...item,
     source: new URL('plugins/' + enhanceId + '.plugin.js', marketIndex).href,
   })
   for (const patch of [
@@ -119,23 +124,37 @@ test('Agent Skills YAML, duplicates, body isolation, draft adoption, disable and
     assert.throws(() => parseSkill(bad))
   }
   assert.equal(state().access, undefined)
-  await saveSkill(skill, 'SKILL.md')
+  assert.equal(await saveSkill(skill, 'SKILL.md'), false)
+  assert.equal(await (await pluginDB()).count('skills'), 0)
+  await grant()
+  assert.equal(await saveSkill(skill, 'SKILL.md'), true)
   assert.throws(() => saveSkill(skill, ''), /duplicate/)
-  const [s] = useSkills.getState().skills
-  assert.ok(!JSON.stringify(useSkills.getState().skills).includes('Review_only_selected_text'))
+  const [s] = state().skills
+  assert.ok(!JSON.stringify(state().skills).includes('Review_only_selected_text'))
   await choose(null, [s.id, s.id])
   adoptSkills('one')
-  assert.deepEqual(useSkills.getState().selected, { one: [s.id] })
-  await grant()
+  assert.deepEqual(state().selected, { one: [s.id] })
   await change({ logging: true })
   assert.equal((await loadSkills([s.id, s.id]))?.match(/Review_only_selected_text/g)?.length, 1)
+  const pending = loadSkills([s.id])
   revokeEnhance(enhanceId)
+  assert.equal(await pending, undefined)
+  assert.deepEqual(state().skills, [])
+  assert.deepEqual(state().selected, {})
+  assert.equal(await loadSkills([s.id]), undefined)
+  await assert.rejects(skillSource(s.id))
+  assert.equal(await choose(null, [s.id]), false)
+  assert.equal(await setSkillEnabled(s.id, false), false)
+  assert.equal(await removeSkill(s.id), false)
+  await grant()
+  assert.deepEqual(state().selected, { one: [s.id] })
   assert.match((await loadSkills([s.id])) ?? '', /Review_only_selected_text/)
   await setSkillEnabled(s.id, false)
   assert.equal(await loadSkills([s.id]), undefined)
-  assert.deepEqual(useSkills.getState().selected, {})
+  assert.deepEqual(state().selected, {})
   await removeSkill(s.id)
   assert.equal(await (await pluginDB()).get('skills', s.id), undefined)
+  revokeEnhance(enhanceId)
   assert.equal(await change({ logging: false }), false)
 })
 test('an aborted activation cannot reacquire a grant', async () => {
