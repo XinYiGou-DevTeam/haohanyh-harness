@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { dimensions } from '../../services/plugins/contract.js'
+import { dimensions, pluginId } from '../../services/plugins/contract.js'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { useChatStore } from '../../services/chat/store.js'
@@ -42,19 +42,53 @@ export function Permissions({ item }: { item: Installed }) {
 // A colon cannot occur in an installed plugin ID.
 export const PLUGIN_MANAGER = ':plugins'
 const managerHash = '#plugins'
-// Never accept a plugin ID from a link. Only the host-owned manager is addressable.
+const pluginRoute = /^#plugins\/([a-z0-9][a-z0-9-]{0,63})$/
+function routeFromHash(hash: string) {
+  if (hash === managerHash) {
+    return PLUGIN_MANAGER
+  }
+  const id = pluginRoute.exec(hash)?.[1]
+  return id && pluginId.test(id) ? id : undefined
+}
 export function bindPluginNavigation() {
   const sync = () => {
-    const manager = usePlugins.getState().page === PLUGIN_MANAGER
-    if (location.hash === managerHash && !manager) {
+    const state = usePlugins.getState()
+    const route = routeFromHash(location.hash)
+    if (!route) {
+      if (state.page) {
+        usePlugins.setState({ page: undefined, initialTab: undefined })
+      }
+      return
+    }
+    if (route === PLUGIN_MANAGER) {
+      if (state.page !== route) {
+        closeMobileSider()
+        usePlugins.setState({ page: route, initialTab: undefined })
+      }
+      return
+    }
+    if (!state.ready) {
+      return
+    }
+    const item = state.items.find((candidate) => candidate.id === route)
+    if (!item || !active(item) || !item.manifest.renderPage) {
+      history.replaceState(history.state, '', managerHash)
+      usePlugins.setState({ page: PLUGIN_MANAGER, initialTab: undefined })
+      return
+    }
+    if (state.page !== route) {
       closeMobileSider()
-      usePlugins.setState({ page: PLUGIN_MANAGER })
-    } else if (location.hash !== managerHash && manager) {
-      usePlugins.setState({ page: undefined })
+      usePlugins.setState({ page: route, initialTab: undefined })
     }
   }
   sync()
   window.addEventListener('hashchange', sync)
+  window.addEventListener('popstate', sync)
+  const unsubscribePlugins = usePlugins.subscribe((state, prev) => {
+    if (state.items !== prev.items || state.ready !== prev.ready) {
+      sync()
+    }
+  })
   const unsubscribe = useChatStore.subscribe((state, prev) => {
     if (state.activeId !== prev.activeId) {
       const { items, page } = usePlugins.getState()
@@ -69,27 +103,21 @@ export function bindPluginNavigation() {
   })
   return () => {
     window.removeEventListener('hashchange', sync)
+    window.removeEventListener('popstate', sync)
+    unsubscribePlugins()
     unsubscribe()
   }
 }
-function leaveManager() {
-  if (location.hash === managerHash) {
-    history.replaceState(history.state, '', location.href.split('#')[0])
+function setPluginHash(hash: string, replace = false) {
+  if (location.hash === hash) {
+    return
   }
+  const method = replace ? 'replaceState' : 'pushState'
+  history[method]({ ...history.state, pluginNavigation: true }, '', hash || location.href.split('#')[0])
 }
 let opener: HTMLElement | undefined
 export function openPlugin(page: string, button: HTMLElement, initialTab?: EnhanceTab) {
-  if (page === PLUGIN_MANAGER) {
-    if (location.hash !== managerHash) {
-      if (history.state?.pluginNavigation) {
-        history.replaceState(history.state, '', managerHash)
-      } else {
-        history.pushState({ pluginNavigation: true }, '', managerHash)
-      }
-    }
-  } else {
-    leaveManager()
-  }
+  setPluginHash(page === PLUGIN_MANAGER ? managerHash : '#plugins/' + page)
   opener = button
   closeMobileSider()
   usePlugins.setState({ page, initialTab })
@@ -149,8 +177,10 @@ export function PageLinks() {
   ) : null
 }
 export function closePlugin() {
-  leaveManager()
-  usePlugins.setState({ page: undefined })
+  if (location.hash === managerHash || pluginRoute.test(location.hash)) {
+    setPluginHash('', true)
+  }
+  usePlugins.setState({ page: undefined, initialTab: undefined })
 }
 export function PluginPage({ collapsed, mobile }: { collapsed: boolean; mobile: boolean }) {
   const t = useTranslate()
