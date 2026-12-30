@@ -261,8 +261,7 @@
   font-size: 12px;
 }
 
-.skillOption,
-.skillManage {
+.skillOption {
   display: flex;
   align-items: center;
   width: 100%;
@@ -279,8 +278,7 @@
 }
 
 .skillOption[aria-selected='true'],
-.skillOption:hover,
-.skillManage:hover {
+.skillOption:hover {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
@@ -304,7 +302,7 @@
   white-space: nowrap;
 }
 
-.skillManage {
+.skillOption[data-page] {
   color: var(--dsw-alias-brand-text);
 }
 

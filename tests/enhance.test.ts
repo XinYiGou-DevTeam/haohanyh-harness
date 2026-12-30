@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import 'fake-indexeddb/auto'
+import { slashDefaults } from '../src/services/enhance/slash.ts'
 import type { Installed } from '../src/services/plugins/db.ts'
 import type { AssistantMessage, Session } from '../src/services/chat/types.ts'
 import type { UsageRow } from '../src/services/enhance/usage.ts'
@@ -34,7 +35,7 @@ const { streamMessage } = await import('../src/services/api/client.ts')
 const manifest = {
   id: enhanceId,
   name: 'Haohanyh Harness增强',
-  version: '1.0.4',
+  version: '1.0.4.1',
   description: 'test',
   renderPage: true,
   renderCard: false,
@@ -47,7 +48,7 @@ const item = {
     pageTitle: 'Harness增强',
     permissions: { enhance: true },
   }),
-  sha256: '3cd9722d47e7408e8eae7d3660f31ff5bc141bdb35556c7c024d5cad46aba35f',
+  sha256: '441ceb4d6bc48d7208be4f01b9c0f69f6eaaa7d23e616ca0e8454a96aa8e73cc',
 } as Installed
 const grant = () => activate({ item, current: () => true, controller: new AbortController() })
 
@@ -93,6 +94,11 @@ test('page title is optional, page-only and independently validated. Name and id
     ...item,
     version: '1.0.3.1',
     sha256: 'cb5379a769b205bf522171a641bc73dd86f63aca9815b9fd8b7921fa60c4892b',
+  })
+  checkRelease({
+    ...item,
+    version: '1.0.4',
+    sha256: '3cd9722d47e7408e8eae7d3660f31ff5bc141bdb35556c7c024d5cad46aba35f',
   })
   checkRelease({
     ...item,
@@ -156,6 +162,31 @@ test('Agent Skills YAML, duplicates, body isolation, draft adoption, disable and
   assert.equal(await (await pluginDB()).get('skills', s.id), undefined)
   revokeEnhance(enhanceId)
   assert.equal(await change({ logging: false }), false)
+})
+test('slash settings persist, pause skill reads and keep saved selections available for later', async () => {
+  await grant()
+  assert.deepEqual(state().slash, slashDefaults)
+  await saveSkill(skill, 'SKILL.md')
+  const [{ id }] = state().skills
+  await choose(null, [id])
+  for (const key of ['invokeSkills', 'enabled']) {
+    const slash = { ...slashDefaults, [key]: false, usage: true }
+    const pending = loadSkills([id])
+    assert.ok(await change({ slash }))
+    assert.equal(await pending, undefined)
+    revokeEnhance(enhanceId)
+    await grant()
+    assert.deepEqual(state().slash, slash)
+    assert.equal(await loadSkills([id]), undefined)
+    assert.equal(await choose('other', [id]), false)
+    adoptSkills('other')
+    assert.deepEqual(state().selected, { '': [id] })
+    assert.equal(await skillSource(id), skill)
+    await change({ slash: { ...slashDefaults } })
+    assert.match((await loadSkills([id])) ?? '', /Review_only_selected_text/)
+  }
+  await removeSkill(id)
+  revokeEnhance(enhanceId)
 })
 test('an aborted activation cannot reacquire a grant', async () => {
   const controller = new AbortController()

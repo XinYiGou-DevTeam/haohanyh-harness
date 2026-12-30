@@ -15,7 +15,6 @@ declare const styles: {
   readonly skillMenu: string
   readonly skillMenuTitle: string
   readonly skillOption: string
-  readonly skillManage: string
   readonly skillReference: string
   readonly textarea: string
   readonly mirror: string

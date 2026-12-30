@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  normalizeSlash,
+  pageCommands,
+  slashDefaults,
+  slashOptions,
+} from '../src/services/enhance/slash.ts'
+import {
   candidates,
   reconcile,
   replaceRange,
@@ -18,6 +24,24 @@ const skill = {
 }
 const second = { ...skill, id: 'b', name: 'code-review', description: 'Check skill-creator' }
 const plain = (text: string) => ({ text, skillRefs: [] })
+
+test('slash preferences accept only known booleans and separate page shortcuts from skills', () => {
+  assert.deepEqual(normalizeSlash(), slashDefaults)
+  assert.deepEqual(normalizeSlash(JSON.parse('{"usage":true,"mcp":"true","other":true}')), {
+    ...slashDefaults,
+    usage: true,
+  })
+  const [skills, mcp] = pageCommands
+  const prefs = { ...slashDefaults, mcp: true }
+  assert.deepEqual(slashOptions(slashDefaults, [skill], '', []), [skill, skills])
+  assert.deepEqual(slashOptions({ ...prefs, enabled: false }, [skill], '', []), [])
+  assert.deepEqual(slashOptions({ ...prefs, invokeSkills: false }, [skill], '', []), [skills, mcp])
+  assert.deepEqual(slashOptions({ ...prefs, skills: false }, [skill], 'sk', []), [skill])
+  const partial = { ...skill, name: 'mcp-tools' }
+  const exact = { ...second, name: 'mcp' }
+  assert.deepEqual(slashOptions(prefs, [partial], 'MCP', []), [mcp, partial])
+  assert.deepEqual(slashOptions(prefs, [partial, exact], 'mcp', []), [exact, partial, mcp])
+})
 
 test('slash boundaries, literal text, enabled prefix priority and description search', () => {
   for (const prefix of ['', ' ', 'a\n', '行\t', '💬　']) {

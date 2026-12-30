@@ -12,6 +12,7 @@ import {
   type Skill,
 } from '../../services/harness/skills.js'
 import { useEnhance } from '../../services/enhance/state.js'
+import { skillsEnabled } from '../../services/enhance/slash.js'
 import { parseSkill } from '../../services/harness/skillMarkdown.js'
 import { useTranslate } from '../../i18n/index.js'
 import { Confirm, download, Empty, ImportFile, useImportFile, usePage, useText } from './common.js'
@@ -193,8 +194,9 @@ function Editor({ draft, close }: { draft: Draft; close: () => void }) {
   )
 }
 
-export function Skills() {
+export function Skills({ openSettings }: { openSettings: () => void }) {
   const t = useTranslate()
+  const enabled = useEnhance((s) => skillsEnabled(s.slash))
   const l = useText(),
     skills = useEnhance((s) => s.skills)
   const [search, setSearch] = useState(''),
@@ -255,9 +257,18 @@ export function Skills() {
         </Button>
       </div>
       <p>
-        {l(
-          '在对话或进阶模式中输入 / 选择已启用的技能。每个会话单独记住选择。',
-          'Type / in Chat or Advanced to choose enabled skills. Each chat remembers its own selection.'
+        {enabled ? (
+          l(
+            '在对话或进阶模式中输入 / 选择已启用的技能。每个会话单独记住选择。',
+            'Type / in Chat or Advanced to choose enabled skills. Each chat remembers its own selection.'
+          )
+        ) : (
+          <>
+            {l('技能调用已关闭。', 'Skill invocation is off. ')}
+            <button className={css.link} onClick={openSettings}>
+              {l('打开斜杠命令设置', 'Open slash command settings')}
+            </button>
+          </>
         )}
       </p>
       <div className={css.filters}>

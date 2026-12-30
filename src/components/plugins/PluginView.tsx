@@ -6,6 +6,7 @@ import { useChatStore } from '../../services/chat/store.js'
 import type { ToolResultPart } from '../../services/chat/types.js'
 import { useWorkspace } from '../../services/workspace/store.js'
 import type { Installed } from '../../services/plugins/db.js'
+import type { EnhanceTab } from '../../services/enhance/slash.js'
 import { usePlugins, active, installed } from '../../services/plugins/manager.js'
 import { display } from '../../services/plugins/runtime.js'
 import { usePageUsage } from '../../services/plugins/model.js'
@@ -75,7 +76,7 @@ function leaveManager() {
   }
 }
 let opener: HTMLElement | undefined
-export function openPlugin(page: string, button: HTMLElement, initialTab?: 'skills') {
+export function openPlugin(page: string, button: HTMLElement, initialTab?: EnhanceTab) {
   if (page === PLUGIN_MANAGER) {
     if (location.hash !== managerHash) {
       if (history.state?.pluginNavigation) {
@@ -102,7 +103,12 @@ export function usePluginFocus(page?: string) {
       ?.focus({ preventScroll: true })
     return () => {
       requestAnimationFrame(() => {
-        if (usePlugins.getState().page || document.querySelector('[role=dialog]')) {
+        // Do not interrupt typing if the user already returned to the composer.
+        if (
+          usePlugins.getState().page ||
+          document.querySelector('[role=dialog]') ||
+          document.activeElement?.id === 'chat-input'
+        ) {
           return
         }
         const target =

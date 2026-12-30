@@ -7,7 +7,7 @@ import {
 } from '../connections.js'
 import { checkedThinking } from '../models/reasoning.js'
 import { translateCurrentMessage } from '../../i18n/messages.js'
-import { allowed, state as enhanceState, waitForActivation } from '../enhance/state.js'
+import { canInvokeSkills, state as enhanceState, waitForActivation } from '../enhance/state.js'
 import { adoptSkills, clearSelections, loadSkills } from '../harness/skills.js'
 import { withoutSkills } from './skillText.js'
 import { usageMeter } from '../enhance/usage.js'
@@ -1560,8 +1560,8 @@ const streamReply = async (
   request: Request,
   requestSettings: Settings
 ) => {
-  const { access: skillAccess, selected: selections } = enhanceState()
-  const skillIds = request.skillIds ?? selections[sessionId] ?? []
+  const skillAccess = canInvokeSkills() ? enhanceState().access : undefined
+  const skillIds = request.skillIds ?? enhanceState().selected[sessionId] ?? []
   const prose = request.prose ?? request.question.content.trim()
   const controller = new AbortController()
   const chatConnection = requestSettings.connections.find((c) => c.id === requestSettings.chatId)
@@ -1760,7 +1760,8 @@ const streamReply = async (
           await discovery(controller.signal)
         }
         const skillList = enhanceState().skills
-        const skills = skillAccess && allowed(skillAccess) ? await loadSkills(skillIds) : undefined
+        const skills =
+          skillAccess && canInvokeSkills(skillAccess) ? await loadSkills(skillIds) : undefined
         throwIfAborted(controller.signal)
         const available = candidates(enabled, !!workspace)
         const includeTools = (previous: AssistantMessage) =>
@@ -2010,7 +2011,7 @@ const streamReply = async (
         throwIfAborted(controller.signal)
         if (
           bindings.some((binding) => !binding.current()) ||
-          (skills && (!allowed(skillAccess) || enhanceState().skills !== skillList))
+          (skills && (!canInvokeSkills(skillAccess) || enhanceState().skills !== skillList))
         ) {
           continue
         }

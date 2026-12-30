@@ -3,6 +3,12 @@ import type { zh } from './zh.js'
 export const en = {
   skills: 'Skills',
   manageSkills: 'Manage skills',
+  slashCommands: 'Slash commands',
+  slashPages: 'Page shortcuts',
+  slashMcp: 'MCP servers',
+  slashSessions: 'Sessions',
+  slashUsage: 'Usage',
+  slashSettings: 'Slash command settings',
   skillStorageError: 'Unable to read or save skills. Check browser storage and reload.',
   runtimeDetails: 'Request details',
   runtimeBudgetShare: 'About {percent}% of input budget used',

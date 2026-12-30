@@ -1,6 +1,12 @@
 export const zh = {
   skills: '技能',
   manageSkills: '管理技能',
+  slashCommands: '斜杠命令',
+  slashPages: '页面快捷入口',
+  slashMcp: 'MCP 服务器',
+  slashSessions: '会话管理',
+  slashUsage: '用量统计',
+  slashSettings: '斜杠命令设置',
   skillStorageError: '技能读写失败，请检查浏览器存储空间并刷新页面。',
   runtimeDetails: '本次调用信息',
   runtimeBudgetShare: '预计占用本次输入预算 {percent}%',

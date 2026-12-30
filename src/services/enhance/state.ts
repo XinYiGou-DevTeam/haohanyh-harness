@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { pluginDB, transaction, type Installed } from '../plugins/db.js'
 import { check } from '../plugins/schema.js'
 import { enhanceId } from './release.js'
+import { normalizeSlash, skillsEnabled, type SlashPreferences } from './slash.js'
 import type { Library } from '../harness/skills.js'
 import type { Server } from './mcp.js'
 
@@ -27,6 +28,7 @@ export type Preferences = {
   ascending: boolean
 }
 type Config = {
+  slash: SlashPreferences
   servers: Server[]
   logging: boolean
   range: Range
@@ -37,6 +39,7 @@ type Config = {
 }
 export type Access = { item: Installed; current: () => boolean; controller: AbortController }
 const defaults = (): Config & Library => ({
+  slash: normalizeSlash(),
   skills: [],
   selected: {},
   servers: [],
@@ -118,6 +121,7 @@ export async function activate(access: Access) {
     useEnhance.setState({
       ...defaults(),
       ...config,
+      slash: normalizeSlash(config?.slash),
       skills: library?.skills ?? [],
       selected: library ? validSelections(library) : {},
       access,
@@ -130,6 +134,9 @@ export function allowed(access = state().access) {
     !!access && access === state().access && access.current() && !access.controller.signal.aborted
   )
 }
+export function canInvokeSkills(access = state().access) {
+  return allowed(access) && skillsEnabled(state().slash)
+}
 export function storageError() {
   useEnhance.setState({ error: true })
 }
@@ -140,8 +147,8 @@ export function change(patch: Partial<Config>) {
   }
   const before = state()
   useEnhance.setState(patch)
-  const { servers, logging, range, from, to, filter, columns } = state()
-  const config: Config = { servers, logging, range, from, to, filter, columns }
+  const { servers, logging, range, from, to, filter, columns, slash } = state()
+  const config: Config = { servers, logging, range, from, to, filter, columns, slash }
   return transaction(async (tx) => {
     check(allowed(access), 'pluginStale')
     const store = tx.objectStore('enhance')

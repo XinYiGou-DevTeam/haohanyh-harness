@@ -1,4 +1,5 @@
-import { allowed, useEnhance } from '../enhance/state.js'
+import { canInvokeSkills, useEnhance } from '../enhance/state.js'
+import { skillsEnabled } from '../enhance/slash.js'
 import { choose } from '../harness/skills.js'
 import { reconcile, retained, withoutSkills, type SkillText } from './skillText.js'
 import { create } from 'zustand'
@@ -73,7 +74,7 @@ export function setDraftProse(sessionId: string, text: string) {
 
 // Draft prose is in memory. Reloads restore only the persisted selections, visibly and once.
 export function restoreDraftSkills(sessionId: string | null) {
-  if (!allowed()) {
+  if (!canInvokeSkills()) {
     return
   }
   const draft = getDraft(sessionId)
@@ -89,10 +90,13 @@ export function restoreDraftSkills(sessionId: string | null) {
   }
 }
 
-useEnhance.subscribe(({ skills }, before) => {
-  if (skills !== before.skills) {
+useEnhance.subscribe(({ skills, slash }, before) => {
+  const enabled = skillsEnabled(slash)
+  if (skills !== before.skills || enabled !== skillsEnabled(before.slash)) {
+    // Pausing slash skills removes references from every draft without deleting saved choices.
+    const available = enabled ? skills : []
     for (const [key, draft] of useDrafts.getState().drafts) {
-      const next = reconcile(draft, skills)
+      const next = reconcile(draft, available)
       if (next !== draft) {
         updateDraft(key, (current) => ({ ...current, ...next }))
       }

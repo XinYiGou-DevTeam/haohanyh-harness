@@ -1,10 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import type { Skill } from '../../services/harness/skills.js'
+import type { SlashOption } from '../../services/enhance/slash.js'
 import { useTranslate } from '../../i18n/index.js'
-import { allowed } from '../../services/enhance/state.js'
-import { enhanceId } from '../../services/enhance/release.js'
-import { openPlugin } from '../plugins/PluginView.js'
+import { IconRightUpOutline14 } from '../base/icons.js'
 import css from '../chatInput/ChatInput.module.css'
 
 export function SkillPicker({
@@ -12,13 +10,11 @@ export function SkillPicker({
   results,
   highlight,
   confirm,
-  close,
 }: {
   anchor: RefObject<HTMLDivElement>
-  results: Skill[]
+  results: SlashOption[]
   highlight: number
-  confirm: (skill: Skill) => void
-  close: () => void
+  confirm: (option: SlashOption) => void
 }) {
   const t = useTranslate()
   const popup = useRef<HTMLDivElement>(null)
@@ -63,39 +59,30 @@ export function SkillPicker({
   }, [highlight, results])
   return createPortal(
     <div className={css.skillMenu} ref={popup} onMouseDown={(event) => event.preventDefault()}>
-      <div className={css.skillMenuTitle}>{t('skills')}</div>
-      {results.length ? (
-        <div role="listbox" id="skill-options" aria-label={t('skills')}>
-          {results.map((skill, index) => (
+      <div className={css.skillMenuTitle}>{t('slashCommands')}</div>
+      <div role="listbox" id="skill-options" aria-label={t('slashCommands')}>
+        {results.map((option, index) => {
+          const page = 'label' in option
+          const description = page ? t(option.label) : option.description
+          return (
             <button
-              key={skill.id}
+              key={page ? 'page-' + option.name : option.id}
               type="button"
               role="option"
               id={'skill-option-' + index}
               tabIndex={-1}
               aria-selected={highlight === index}
+              data-page={page ? option.name : undefined}
               className={css.skillOption}
-              onClick={() => confirm(skill)}
+              onClick={() => confirm(option)}
             >
-              <strong>/{skill.name}</strong>
-              <span title={skill.description}>{skill.description}</span>
+              <strong>/{option.name}</strong>
+              <span title={description}>{description}</span>
+              {page && <IconRightUpOutline14 />}
             </button>
-          ))}
-        </div>
-      ) : (
-        <button
-          type="button"
-          className={css.skillManage}
-          onClick={(event) => {
-            close()
-            if (allowed()) {
-              openPlugin(enhanceId, event.currentTarget, 'skills')
-            }
-          }}
-        >
-          {t('manageSkills')}
-        </button>
-      )}
+          )
+        })}
+      </div>
     </div>,
     document.body
   )

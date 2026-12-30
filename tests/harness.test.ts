@@ -1015,7 +1015,7 @@ test('confirmed skills are frozen per send, user-level and deduplicated across p
   const { setDraftContent, setDraftProse, getDraft, prepareDraftMessage } =
     await import('../src/services/chat/drafts.ts')
   const { saveSkill, removeSkill } = await import('../src/services/harness/skills.ts')
-  const { activate, revokeEnhance, state } = await import('../src/services/enhance/state.ts')
+  const { activate, change, revokeEnhance, state } = await import('../src/services/enhance/state.ts')
   const { enhanceId } = await import('../src/services/enhance/release.ts')
   const previous = useSettings.getState()
   const oldFetch = fetch
@@ -1103,6 +1103,18 @@ test('confirmed skills are frozen per send, user-level and deduplicated across p
       assert.equal(sent.length, 3)
       assert.doesNotMatch(sent[2], /SAMPLE_BODY/)
       await grant()
+      setDraftContent(sessionId, {
+        text: '/sample pending slash toggle',
+        skillRefs: [{ id, start: 0, end: 7 }],
+      })
+      assert.ok(sendMessage(sessionId))
+      const { slash } = state()
+      await change({ slash: { ...slash, invokeSkills: false } })
+      await finish(sessionId)
+      assert.equal(sent.length, 4)
+      assert.doesNotMatch(sent[3], /SAMPLE_BODY/)
+      assert.deepEqual(state().selected[sessionId], [id])
+      await change({ slash })
     }
   }
 })

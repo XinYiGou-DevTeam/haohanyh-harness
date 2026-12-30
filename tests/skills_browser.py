@@ -82,7 +82,7 @@ def check(browser):
         expect(button(p, '插件')).to_be_focused()
         expect(e).to_have_attribute('aria-autocomplete', 'list')
         e.press('/')
-        button(p, '管理技能').click()
+        options.filter(has_text='管理技能').click()
         expect(button(p, 'Skills')).to_have_attribute('aria-pressed', 'true')
         expect(p.get_by_role('dialog')).to_have_count(0)
         add(p, 'notes', 'skill-creator 会议纪要', 'NOTES_17')
@@ -236,11 +236,12 @@ def check(browser):
         e.press_sequentially('/skill-cre')
         press('Tab')
         press('/')
-        expect(options).to_have_count(1)
-        expect(options).to_contain_text('/notes')
+        expect(options).to_have_count(2)
+        expect(options.first).to_contain_text('/notes')
         press('Tab')
         press('/')
-        expect(options).to_have_count(0)
+        expect(options).to_have_count(1)
+        expect(options).to_have_attribute('data-page', 'skills')
         press('Backspace')
         content(TOKEN + ' /notes ')
         expect(tokens).to_have_count(2)
@@ -293,7 +294,8 @@ def check(browser):
         p.set_viewport_size({'width': 320, 'height': 620})
         p.emulate_media(color_scheme='dark')
         e.press_sequentially('/skill')
-        expect(options).to_have_count(2)
+        expect(options).to_have_count(3)
+        expect(options.last).to_have_attribute('data-page', 'skills')
         assert p.locator('#skill-options').evaluate('e=>{const r=e.parentNode.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight && e.scrollWidth<=e.clientWidth}')
         options.first.click()
         content(TOKEN + ' ')
@@ -318,6 +320,127 @@ def check(browser):
         assert not tokens.count() and not selected()
         assert not errors and not network, (errors, network)
         print('PASS native file import, keyboard, mouse, IME, clipboard, history, sessions, requests and modes')
+    finally:
+        p.context.close()
+
+
+def slash_settings(browser):
+    p, posts, network, errors = setup(browser)
+    view = p.locator('[data-plugin-view]')
+    editor = p.locator('#chat-input')
+    token = editor.locator('[data-skill-id]')
+    options = p.locator('#skill-options [role=option]')
+    master = view.get_by_role('switch', name='启用斜杠命令')
+    invoke = view.get_by_role('switch', name='调用技能')
+    reset = button(view, '恢复默认')
+    shortcuts = {'skills': 'Skills', 'mcp': 'MCP', 'sessions': '会话管理', 'usage': '用量统计', 'settings': '设置'}
+
+    def settings():
+        button(p, 'Harness增强').click()
+        button(view, '设置').click()
+        expect(master).to_be_visible()
+
+    def back(from_editor=False):
+        button(view, '← 返回对话').click()
+        expect(editor if from_editor else button(p, 'Harness增强')).to_be_focused()
+
+    def switch(name):
+        return view.get_by_role('switch', name='/' + name)
+
+    def defaults():
+        expect(master).to_be_checked()
+        expect(invoke).to_be_checked()
+        for name in shortcuts:
+            expect(switch(name)).to_have_attribute('aria-checked', 'true' if name == 'skills' else 'false')
+        expect(reset).to_be_disabled()
+
+    try:
+        manager(p)
+        install(p, SCRIPT)
+        settings()
+        expect(view.locator('nav button')).to_have_text(['MCP', 'Skills', '会话管理', '用量统计', '设置'])
+        defaults()
+        for name in shortcuts:
+            if name != 'skills':
+                switch(name).click()
+        button(view, 'Skills').click()
+        add(p, NAME, '创建技能', BODY)
+        # Focus the composer before the next frame restores the previous sidebar button.
+        button(view, '← 返回对话').evaluate('''button => {
+            button.click()
+            queueMicrotask(() => document.querySelector('#chat-input').focus())
+        }''')
+        p.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+        expect(editor).to_be_focused()
+        editor.press_sequentially('/skill-cre')
+        editor.press('Enter')
+        expect(token).to_have_text(TOKEN)
+        p.keyboard.insert_text('保留草稿 ')
+        before = library(p)
+        for name, tab in shortcuts.items():
+            editor.press('End')
+            editor.press_sequentially('/' + name)
+            expect(options.first).to_have_attribute('data-page', name)
+            if name == 'mcp':
+                options.first.click()
+            else:
+                editor.press('Tab' if name == 'sessions' else 'Enter')
+            expect(button(view, tab)).to_have_attribute('aria-pressed', 'true')
+            back(True)
+            assert editor.text_content() == TOKEN + ' 保留草稿 '
+            assert library(p) == before and not posts
+
+        settings()
+        invoke.click()
+        switch('mcp').click()
+        button(view, 'Skills').click()
+        expect(view.get_by_role('checkbox', name=NAME)).to_be_checked()
+        button(view, '打开斜杠命令设置').click()
+        expect(invoke).not_to_be_checked()
+        back()
+        expect(token).to_have_count(0)
+        expect(editor).to_have_text('保留草稿')
+        editor.press('End')
+        editor.press('/')
+        expect(options).to_have_count(4)
+        expect(p.locator('#skill-options [data-page=mcp]')).to_have_count(0)
+        editor.press('Escape')
+        expect(options).to_have_count(0)
+        expect(editor).to_have_text('保留草稿 /')
+        assert library(p) == before and not posts
+        editor.press('Backspace')
+        editor.press_sequentially('/settings')
+        editor.press('Enter')
+        master.click()
+        expect(invoke).to_be_disabled()
+        expect(switch('usage')).to_be_disabled()
+        back(True)
+        expect(editor).to_have_text('保留草稿')
+        p.reload()
+        settings()
+        expect(master).not_to_be_checked()
+        expect(invoke).not_to_be_checked()
+        expect(switch('usage')).to_be_checked()
+        expect(switch('mcp')).not_to_be_checked()
+        back()
+        editor.press_sequentially('/settings')
+        expect(options).to_have_count(0)
+        expect(token).to_have_count(0)
+        editor.press('Enter')
+        expect(p.locator('.ds-assistant-message-main-content')).to_have_count(1)
+        assert len(posts) == 1 and posts[0]['messages'][-1]['content'] == '/settings'
+        assert BODY not in str(posts) and library(p) == before
+        button(p, '开启新对话').click()
+        settings()
+        master.click()
+        expect(switch('usage')).to_be_enabled()
+        expect(invoke).not_to_be_checked()
+        reset.click()
+        defaults()
+        back()
+        expect(token).to_have_text(TOKEN)
+        assert not network and not errors, (network, errors)
+        print('PASS slash settings, all five shortcuts, draft, pause, reload, literal request and reset')
     finally:
         p.context.close()
 
@@ -483,5 +606,6 @@ def legacy_mobile(browser):
 if __name__ == '__main__':
     with sync_playwright() as pw, pw.chromium.launch(channel='chrome', headless=True) as browser:
         check(browser)
+        slash_settings(browser)
         lifecycle(browser)
         legacy_mobile(browser)

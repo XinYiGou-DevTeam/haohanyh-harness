@@ -334,8 +334,8 @@ def skill_drop(p):
         drag("dragCancel")
         expect(hint).to_have_count(0)
 
-        for tab in ("MCP", "会话管理", "用量统计"):
-            button(p, tab).click()
+        for tab in ("MCP", "会话管理", "用量统计", "设置"):
+            button(p.locator("[data-plugin-view]"), tab).click()
             drag("dragEnter")
             drag("dragOver")
             expect(hint).to_have_count(0)
@@ -392,8 +392,8 @@ def local(browser):
         install(p, SCRIPT)
         button(p, "Harness增强").click()
         v = p.locator("[data-plugin-view]")
-        for tab in ("MCP", "Skills", "会话管理", "用量统计"):
-            button(p, tab).click()
+        for tab in ("MCP", "Skills", "会话管理", "用量统计", "设置"):
+            button(v, tab).click()
             expect(p.locator("main h2")).to_be_visible()
             expect(v).to_have_css("scrollbar-width", "none")
         assert not errors and not posts and not rpc, errors
@@ -620,7 +620,7 @@ def check_tab_widths(p):
     for width, expected in [(2560, 1160), (390, 370)]:
         p.set_viewport_size({"width": width, "height": 900})
         edges = set()
-        for tab in ("会话管理", "用量统计", "Skills", "MCP"):
+        for tab in ("会话管理", "用量统计", "设置", "Skills", "MCP"):
             button(view, tab).click()
             left, right = view.locator("h2").first.evaluate(
                 """h => {
@@ -683,7 +683,7 @@ def combined(browser):
         expect(frame.locator("output")).to_have_text("3 个字符 · 1 行")
         click("Harness增强")
         expect(v.locator("header")).to_contain_text("Harness增强")
-        expect(v.locator("header")).to_contain_text("1.0.4")
+        expect(v.locator("header")).to_contain_text("1.0.4.1")
         assert p.title().startswith("Harness增强")
         check_tab_widths(p)
         click("添加服务器")
@@ -728,8 +728,10 @@ def combined(browser):
         click("Skills")
         expect(v).to_contain_text("travel-guide")
         click("← 返回对话")
+        expect(button(p, "Harness增强")).to_be_focused()
         editor = p.locator("#chat-input")
         editor.press_sequentially("/travel")
+        expect(p.locator("#skill-options [role=option]")).to_contain_text("/travel-guide")
         editor.press("Enter")
         token = editor.locator("[data-skill-id]")
         expect(token).to_have_text("/travel-guide")
@@ -838,9 +840,11 @@ def combined(browser):
         shot(p, "dark")
         for w in [820, 390, 320]:
             p.set_viewport_size({"width": w, "height": 850})
-            for tab in ["MCP", "Skills", "会话管理", "用量统计"]:
-                click(tab)
+            for tab in ["MCP", "Skills", "会话管理", "设置", "用量统计"]:
+                button(v, tab).click()
                 assert v.evaluate("e=>e.scrollWidth<=e.clientWidth+1"), (tab, w)
+                if tab == "设置":
+                    assert v.locator("nav").evaluate("n=>n.scrollWidth<=n.clientWidth+1"), w
             if w == 390:
                 shot(p, "mobile")
         p.set_viewport_size({"width": 1360, "height": 1020})
@@ -917,6 +921,12 @@ def combined(browser):
         click("Usage")
         expect(v).to_contain_text("Actual tokens")
         shot(p, "english")
+        button(v, "Settings").click()
+        expect(v.get_by_role("switch", name="Enable slash commands")).to_be_checked()
+        p.set_viewport_size({"width": 320, "height": 850})
+        assert v.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        assert v.locator("nav").evaluate("n=>n.scrollWidth<=n.clientWidth+1")
+        p.set_viewport_size({"width": 1360, "height": 1020})
         p.route(
             MARKET + "plugins/" + SCRIPT.name,
             lambda r: r.fulfill(

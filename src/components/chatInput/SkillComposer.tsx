@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { getDraft, restoreDraftSkills, setDraftContent } from '../../services/chat/drafts.js'
 import {
-  candidates,
   reconcile,
   replaceRange,
   slashQuery,
@@ -9,8 +8,11 @@ import {
   type SkillText,
   type TextRange,
 } from '../../services/chat/skillText.js'
-import { allowed, useEnhance } from '../../services/enhance/state.js'
+import { allowed, state as enhanceState, useEnhance } from '../../services/enhance/state.js'
+import { enhanceId } from '../../services/enhance/release.js'
+import { skillsEnabled, slashOptions, type SlashOption } from '../../services/enhance/slash.js'
 import type { Skill } from '../../services/harness/skills.js'
+import { openPlugin } from '../plugins/PluginView.js'
 import { SkillPicker } from '../enhance/Picker.js'
 import { readEditor, selectRange, selectionRange, writeEditor } from './skillEditor.js'
 import css from './ChatInput.module.css'
@@ -43,14 +45,17 @@ export function SkillComposer({
 }: Props) {
   const access = useEnhance((s) => s.access)
   const skills = useEnhance((s) => s.skills)
+  const slash = useEnhance((s) => s.slash)
+  const enabled = access && slash.enabled
+  const invokeSkills = skillsEnabled(slash)
   const [query, setQuery] = useState<Query>()
   const [index, setIndex] = useState(0)
   const results = useMemo(
-    () => (query ? candidates(skills, query.query, value.skillRefs) : []),
-    [query, skills, value.skillRefs]
+    () => (query ? slashOptions(slash, skills, query.query, value.skillRefs) : []),
+    [query, slash, skills, value.skillRefs]
   )
   const highlight = index < results.length ? index : 0
-  const open = query && access && !disabled && (results.length > 0 || !skills.some((s) => s.enabled))
+  const open = query && enabled && !disabled && results.length > 0
   const composing = useRef(false)
   const dismissed = useRef<number>()
   const last = useRef<SkillText>()
@@ -60,10 +65,10 @@ export function SkillComposer({
   useLayoutEffect(() => {
     setQuery(undefined)
     dismissed.current = undefined
-    if (access) {
+    if (access && invokeSkills) {
       restoreDraftSkills(sessionId)
     }
-  }, [sessionId, access])
+  }, [sessionId, access, invokeSkills])
   useLayoutEffect(() => {
     const root = editor.current
     const previous = last.current
@@ -82,7 +87,7 @@ export function SkillComposer({
   }, [editor, value, mobile, disabled])
 
   function search(next: SkillText, range: TextRange) {
-    if (!access || !allowed(access)) {
+    if (!enabled || !allowed(access)) {
       return
     }
     const match = range.start === range.end ? slashQuery(next, range.start) : undefined
@@ -130,7 +135,7 @@ export function SkillComposer({
     })
     setQuery(undefined)
     // A skill may have been removed or renamed while its reference was only in history.
-    const next = reconcile(snapshot.value, skills)
+    const next = reconcile(snapshot.value, invokeSkills ? skills : [])
     publish(next, next === snapshot.value ? snapshot.selection : caret(next.text.length), true)
   }
 
@@ -140,9 +145,19 @@ export function SkillComposer({
     setQuery(undefined)
   }
 
-  function confirm(skill: Skill) {
-    if (query && access && allowed(access) && results.includes(skill)) {
-      replace(query, '', skill)
+  function confirm(option: SlashOption) {
+    if (!query || !enabled || !allowed(access) || !results.includes(option)) {
+      return
+    }
+    const current = enhanceState()
+    if (current.slash !== slash || current.skills !== skills) {
+      return
+    }
+    if ('id' in option) {
+      replace(query, '', option)
+    } else if (editor.current) {
+      replace(query, '')
+      openPlugin(enhanceId, editor.current, option.name)
     }
   }
 
@@ -248,9 +263,9 @@ export function SkillComposer({
         aria-multiline="true"
         aria-label={placeholder}
         aria-disabled={disabled}
-        aria-autocomplete={access ? 'list' : undefined}
-        aria-controls={open && results.length ? 'skill-options' : undefined}
-        aria-activedescendant={open && results.length ? 'skill-option-' + highlight : undefined}
+        aria-autocomplete={enabled ? 'list' : undefined}
+        aria-controls={open ? 'skill-options' : undefined}
+        aria-activedescendant={open ? 'skill-option-' + highlight : undefined}
         data-placeholder={placeholder}
         onBlur={() => setQuery(undefined)}
         onInput={(event) => sync(event.currentTarget)}
@@ -292,7 +307,6 @@ export function SkillComposer({
           }
           if (
             open &&
-            results.length &&
             !shiftKey &&
             !ctrlKey &&
             !metaKey &&
@@ -354,13 +368,7 @@ export function SkillComposer({
         }}
       />
       {open ? (
-        <SkillPicker
-          anchor={anchor}
-          results={results}
-          highlight={highlight}
-          confirm={confirm}
-          close={() => setQuery(undefined)}
-        />
+        <SkillPicker anchor={anchor} results={results} highlight={highlight} confirm={confirm} />
       ) : null}
     </>
   )

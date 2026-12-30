@@ -1,4 +1,5 @@
 import { checkRelease } from '../enhance/release.js'
+import type { EnhanceTab } from '../enhance/slash.js'
 import { revokeEnhance } from '../enhance/state.js'
 import { create } from 'zustand'
 import { isPageCurrent } from '../pageOwnership.js'
@@ -29,7 +30,7 @@ export const usePlugins = create<{
   pending: Pending[]
   updates: Installed[]
   page?: string
-  initialTab?: 'skills'
+  initialTab?: EnhanceTab
   error?: boolean
   ready: boolean
 }>(() => ({ items: [], pending: [], updates: [], ready: false }))
