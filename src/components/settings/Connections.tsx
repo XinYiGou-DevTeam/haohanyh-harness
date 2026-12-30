@@ -14,6 +14,7 @@ import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
 import { ModelCatalog } from './ModelCatalog.js'
 import { ProviderEditor } from './ProviderEditor.js'
+import { newDraft } from './providerDraft.js'
 import { ModelDetails } from './ModelDetails.js'
 import { ModelSelection } from './ModelSelection.js'
 import { BackgroundDetection } from './ProtocolDetection.js'
@@ -85,7 +86,9 @@ function Provider({
               ? tr('uiChecking')
               : c.status
                 ? tr(statuses[c.status])
-                : tr('uiUnchecked')}
+                : c.aliases?.length && !c.checks?.length
+                  ? tr('uiManualCatalogOnly')
+                  : tr('uiUnchecked')}
           </small>
         </div>
         <div className={settings.actionGroup} role="group" aria-label={c.name}>
@@ -245,14 +248,7 @@ function AddProvider() {
           return
         }
         setResume(false)
-        setDraft({
-          id: crypto.randomUUID(),
-          baseUrl: '',
-          name: '',
-          key: '',
-          models: [],
-          protocol: 'openai',
-        })
+        setDraft(newDraft(crypto.randomUUID()).draft)
       }}
     >
       {tr('uiAddProvider')}

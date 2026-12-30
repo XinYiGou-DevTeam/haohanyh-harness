@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import { providerBaseUrl } from '../api/providerUrl.js'
 import { effortLevels, thinkFormats } from '../models/detection.js'
-import { presets } from '../models/registry.js'
+import { providerCatalog } from '../models/registry.js'
 import {
   normalizeBaseUrl,
   type Connection,
@@ -137,7 +137,7 @@ const shape = v.object({
 export function cleanAsset(input: unknown): Asset {
   const asset = v.parse(shape, input, { abortEarly: true })
   asset.baseUrl = normalizeBaseUrl(providerBaseUrl(asset.baseUrl).href)
-  asset.providerId ??= presets.find(([, url]) => url === asset.baseUrl)?.[0]
+  asset.providerId ??= providerCatalog.find((preset) => preset.baseUrl === asset.baseUrl)?.id
   const ids = new Set([...asset.models, ...(asset.aliases ?? [])])
   asset.models = [...ids]
   if (asset.modelProtocols) {

@@ -116,17 +116,56 @@ export const protocols: Record<ChatProtocol, string> = {
   anthropic: 'Anthropic Messages',
   gemini: 'Gemini GenerateContent',
 }
-export const presets: Array<[string, string, ChatProtocol]> = [
-  ['透明人中转站', 'https://api.toumingren.xyz/v1', 'openai'],
-  ['DeepSeek', 'https://api.deepseek.com/v1', 'openai'],
-  ['OpenAI', 'https://api.openai.com/v1', 'responses'],
-  ['Anthropic', 'https://api.anthropic.com/v1', 'anthropic'],
-  ['Gemini', 'https://generativelanguage.googleapis.com/v1beta', 'gemini'],
-  ['Kimi', 'https://api.moonshot.ai/v1', 'openai'],
-  ['MiniMax', 'https://api.minimax.io/v1', 'openai'],
-  ['Qwen', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'openai'],
-  ['GLM', 'https://api.z.ai/api/paas/v4', 'openai'],
+export type ProviderPreset = {
+  id: string
+  name: string
+  baseUrl: string
+  protocol: ChatProtocol
+  category: 'official' | 'gateway'
+}
+export const validProviderId = (id: string) => /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id)
+
+function official(
+  id: string,
+  name: string,
+  baseUrl: string,
+  protocol: ChatProtocol = 'openai'
+): ProviderPreset {
+  return { id, name, baseUrl, protocol, category: 'official' }
+}
+function gateway(id: string, name: string, baseUrl: string): ProviderPreset {
+  return { id, name, baseUrl, protocol: 'openai', category: 'gateway' }
+}
+
+export const providerCatalog: ProviderPreset[] = [
+  official('deepseek', 'DeepSeek', 'https://api.deepseek.com/v1'),
+  official('openai', 'OpenAI', 'https://api.openai.com/v1', 'responses'),
+  official('anthropic', 'Anthropic', 'https://api.anthropic.com/v1', 'anthropic'),
+  official('gemini', 'Gemini', 'https://generativelanguage.googleapis.com/v1beta', 'gemini'),
+  official('kimi', 'Kimi', 'https://api.moonshot.ai/v1'),
+  official('moonshot-cn', 'Kimi (CN)', 'https://api.moonshot.cn/v1'),
+  official('minimax', 'MiniMax', 'https://api.minimax.io/v1'),
+  official('minimax-cn', 'MiniMax (CN)', 'https://api.minimaxi.com/v1'),
+  official('qwen', 'Qwen', 'https://dashscope.aliyuncs.com/compatible-mode/v1'),
+  official('glm', 'GLM', 'https://api.z.ai/api/paas/v4'),
+  official('zhipu-cn', 'GLM (CN)', 'https://open.bigmodel.cn/api/paas/v4'),
+  official('mistral', 'Mistral AI', 'https://api.mistral.ai/v1'),
+  official('xai', 'xAI', 'https://api.x.ai/v1'),
+  gateway('toumingren', '透明人中转站', 'https://api.toumingren.xyz/v1'),
+  gateway('siliconflow', 'SiliconFlow', 'https://api.siliconflow.com/v1'),
+  gateway('siliconflow-cn', 'SiliconFlow (CN)', 'https://api.siliconflow.cn/v1'),
+  gateway('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1'),
+  gateway('together', 'Together AI', 'https://api.together.ai/v1'),
+  gateway('fireworks', 'Fireworks AI', 'https://api.fireworks.ai/inference/v1'),
+  gateway('groq', 'Groq', 'https://api.groq.com/openai/v1'),
+  gateway('cerebras', 'Cerebras', 'https://api.cerebras.ai/v1'),
+  gateway('deepinfra', 'DeepInfra', 'https://api.deepinfra.com/v1/openai'),
+  gateway('novita', 'Novita AI', 'https://api.novita.ai/v3/openai'),
+  gateway('nvidia', 'NVIDIA NIM', 'https://integrate.api.nvidia.com/v1'),
+  gateway('sambanova', 'SambaNova', 'https://api.sambanova.ai/v1'),
+  gateway('huggingface', 'Hugging Face', 'https://router.huggingface.co/v1'),
 ]
+
 const effort = (values: ThinkingLevel[] = [...standard]): Caps => ({
   supportsThinking: true,
   thinkingProtocol: 'openai-effort',

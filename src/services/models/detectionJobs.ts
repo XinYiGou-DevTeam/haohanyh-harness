@@ -7,13 +7,15 @@ import { detectBatch, type DetectionPlan, type DetectionProgress } from './proto
 // original provider so it remains reachable after the editor unmounts.
 export const newProvider = Symbol('new provider')
 type Owner = string | typeof newProvider
-export type DetectionEditor = {
-  owner: Owner
+export type ProviderDraft = {
   draft: Connection
   key: string
-  alias: string
+  /** An open manual entry field pauses automatic catalog requests. */
+  manual?: string
   preview?: Connection
+  mode: 'catalog' | 'custom' | 'edit'
 }
+export type DetectionEditor = ProviderDraft & { owner: Owner }
 
 export type DetectionJob = {
   editor?: DetectionEditor

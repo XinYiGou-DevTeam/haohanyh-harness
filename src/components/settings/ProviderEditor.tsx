@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import {
-  addModelAlias,
-  customBase,
   defaultModel,
   discover,
   enabledModels,
@@ -10,15 +8,30 @@ import {
   sortedModelIds,
   updateConnections,
 } from '../../services/connections.js'
-import { presets, protocols } from '../../services/models/registry.js'
-import { dismissDetection, newProvider, useDetectionJob } from '../../services/models/detectionJobs.js'
-import { useSettings, type ChatProtocol, type Connection } from '../../services/settings.js'
+import { providerCatalog } from '../../services/models/registry.js'
+import {
+  dismissDetection,
+  newProvider,
+  useDetectionJob,
+  type ProviderDraft,
+} from '../../services/models/detectionJobs.js'
+import { useSettings, type Connection } from '../../services/settings.js'
 import { isDeploymentProxyBase } from '../../services/api/providerUrl.js'
 import { Button } from '../base/Button.js'
+import { IconCloseOutline16, IconPlusOutline16 } from '../base/icons.js'
 import { ModelLabel } from '../base/ModelLabel.js'
 import { ApiKeyInput } from './ApiKeyInput.js'
 import { ModelSelection } from './ModelSelection.js'
 import { BackgroundDetection } from './ProtocolDetection.js'
+import { ConnectionFields, PresetField, ProviderMode } from './ProviderFields.js'
+import {
+  manualModelIds,
+  newDraft,
+  providerCandidate,
+  providerIdError,
+  targetUrl,
+  withManualModels,
+} from './providerDraft.js'
 import { useCopy, statuses } from './providerCopy.js'
 import s from './Providers.module.css'
 
@@ -31,203 +44,192 @@ export function ProviderEditor({
   close: () => void
   resume?: boolean
 }) {
-  const tr = useCopy(),
-    customProxy = useSettings((state) => state.customProxy),
-    deploymentProxy = useSettings((state) => state.deploymentProxy),
-    existing = useSettings((state) => state.connections.some((c) => c.id === item.id))
+  const tr = useCopy()
+  const customProxy = useSettings((state) => state.customProxy)
+  const deploymentProxy = useSettings((state) => state.deploymentProxy)
+  const connections = useSettings((state) => state.connections)
+  const existing = connections.some((c) => c.id === item.id)
   const owner = existing ? item.id : newProvider
   const job = useDetectionJob(owner)
   const editor = job?.editor
-  const [draft, set] = useState(editor?.draft ?? item),
-    [key, setKey] = useState(editor?.key ?? ''),
-    [inputFocused, setInputFocused] = useState(false),
-    [checking, setChecking] = useState<'auto' | 'manual'>(),
-    [error, setError] = useState('')
-  const deferUntilBlur = useIsMobile() || window.matchMedia('(pointer: coarse)').matches
-  const waitForBlur = deferUntilBlur && inputFocused
-  const busy = !!checking
-  // 禁用 fieldset 会让正在输入的控件失焦，自动检测期间保持表单可编辑。
-  const fieldsDisabled = checking === 'manual' || !!editor
-  const deploymentProxyRoute = deploymentProxy && isDeploymentProxyBase(draft.baseUrl)
-  const [preview, setPreview] = useState(editor?.preview)
-  const [picking, setPicking] = useState(resume ? job?.draft : undefined)
-  const active = useRef(true)
-  const probeVersion = useRef(0)
-  const probeTimer = useRef<ReturnType<typeof setTimeout>>()
-  const autoProbeSignature = useRef(
-    editor && job.draft ? [job.draft.baseUrl, job.draft.key, job.draft.protocol].join('\0') : ''
+  const [form, setForm] = useState<ProviderDraft>(
+    () =>
+      editor ??
+      (existing ? { mode: 'edit', draft: item, key: '' } : newDraft(item.id, providerCatalog[0]))
   )
+  const otherMode = useRef<ProviderDraft>()
+  const panel = useRef<HTMLFormElement>(null)
+  const failure = useRef<HTMLElement>(null)
+  const { draft, key, preview, manual, mode } = form
+  const [checking, setChecking] = useState<'auto' | 'manual'>()
+  const [error, setError] = useState('')
+  const [picking, setPicking] = useState(resume ? job?.draft : undefined)
+  const [inputFocused, setInputFocused] = useState(false)
+  const [urlFocused, setUrlFocused] = useState(false)
+  const deferUntilBlur = useIsMobile() || window.matchMedia('(pointer: coarse)').matches
+  const waitForBlur = urlFocused || (deferUntilBlur && inputFocused)
+  const request = useRef<AbortController>()
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const fieldsDisabled = checking === 'manual' || !!editor
+  const custom = mode === 'custom'
+  const preset = mode === 'catalog'
+  const idError = custom && draft.providerId && providerIdError(draft.providerId, connections)
+  const { connection, changed, fillingKey } = useMemo(
+    () => providerCandidate(item, form),
+    [item, form]
+  )
+  const validKey = !!connection.key && (item.managed || connection.key !== '@local')
+  const ready = !!connection.baseUrl && validKey && !idError
+  const proxy = customProxy || (deploymentProxy && isDeploymentProxyBase(draft.baseUrl))
+  const manualIds = manualModelIds(manual)
+  const manualOnly = !connection.enabledModels && changed
+  const models = useMemo(() => sortedModelIds(enabledModels(connection)), [connection])
+  const catalog = useMemo(
+    () => new Map(connection.catalog?.map((m) => [m.id, m])),
+    [connection.catalog]
+  )
+  const showCatalog = !(manualIds.length && manualOnly)
+
+  useLayoutEffect(() => {
+    if (mode !== 'edit') {
+      panel.current?.scrollIntoView({ block: 'start' })
+    }
+  }, [mode])
+  useLayoutEffect(() => {
+    if (error) {
+      failure.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [error])
+  useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
-    active.current = true
-    return () => {
-      active.current = false
-    }
-  }, [])
-  useEffect(() => {
-    if (item.managed || waitForBlur) {
-      return
-    }
-    let baseUrl: string
-    try {
-      baseUrl = customBase(draft.baseUrl)
-    } catch {
-      return
-    }
-    const token = key.trim() || (baseUrl === item.baseUrl ? item.key : '')
     if (
-      !token ||
-      (baseUrl === item.baseUrl && token === item.key && draft.protocol === item.protocol)
+      !ready ||
+      checking ||
+      waitForBlur ||
+      manual !== undefined ||
+      preview ||
+      editor ||
+      picking ||
+      item.managed ||
+      (!changed && !fillingKey)
     ) {
       return
     }
-    const signature = `${baseUrl}\0${token}\0${draft.protocol}`
-    if (signature === autoProbeSignature.current) {
-      return
-    }
-    const timer = setTimeout(() => {
-      probeTimer.current = undefined
-      autoProbeSignature.current = signature
-      const fillingKey =
-        existing && !item.key && baseUrl === item.baseUrl && draft.protocol === item.protocol
-      const changed =
-        !fillingKey &&
-        (token !== item.key || baseUrl !== item.baseUrl || draft.protocol !== item.protocol)
-      const candidate: Connection = {
-        ...(preview ??
-          (changed
-            ? {
-                id: item.managed ? item.id : crypto.randomUUID(),
-                models: [],
-                providerId: draft.providerId,
-                managed: item.managed,
-                upstreamBaseUrl: item.upstreamBaseUrl,
-                visionModels: item.visionModels,
-                revision: item.revision,
-              }
-            : item)),
-        baseUrl,
-        name: draft.name.trim(),
-        key: token,
-        protocol: draft.protocol,
-        // A manually entered key may differ from the one that was tested.
-        ...(fillingKey && !preview ? { checks: undefined } : {}),
-      }
-      const version = ++probeVersion.current
+    const handle = setTimeout(() => {
+      const controller = new AbortController()
+      request.current = controller
       setChecking('auto')
-      void discover(candidate).then((result) => {
-        if (active.current && version === probeVersion.current) {
-          setPreview(result)
+      void discover(connection, controller.signal).then((result) => {
+        if (!controller.signal.aborted) {
+          setForm((current) => ({ ...current, preview: result }))
           setChecking(undefined)
         }
       })
     }, 500)
-    probeTimer.current = timer
-    return () => {
-      clearTimeout(timer)
-      if (probeTimer.current === timer) {
-        probeTimer.current = undefined
-      }
-    }
+    timer.current = handle
+    return () => clearTimeout(handle)
   }, [
-    draft.baseUrl,
-    draft.name,
-    draft.providerId,
-    draft.protocol,
-    key,
-    item,
-    existing,
-    preview,
+    item.managed,
+    connection,
+    ready,
+    checking,
     waitForBlur,
+    manual,
+    preview,
+    editor,
+    picking,
+    changed,
+    fillingKey,
   ])
-  const [alias, setAlias] = useState(editor?.alias ?? '')
-  function resetPreview() {
-    // 输入变化时立即作废旧请求，即使新值为空或仍在等待失焦。
-    probeVersion.current++
-    autoProbeSignature.current = ''
+
+  function cancelRequest() {
+    clearTimeout(timer.current)
+    request.current?.abort()
     setChecking(undefined)
-    setPreview(undefined)
+  }
+  function replace(next: ProviderDraft) {
+    cancelRequest()
+    setError('')
+    setForm(next)
+  }
+  function switchMode(next: 'catalog' | 'custom') {
+    if (next !== mode) {
+      const saved = otherMode.current
+      otherMode.current = form
+      replace(saved ?? newDraft(item.id, next === 'catalog' ? providerCatalog[0] : undefined))
+    }
   }
   function change(patch: Partial<Connection>) {
-    set({ ...draft, ...patch })
-    if ('baseUrl' in patch || 'protocol' in patch) {
-      resetPreview()
+    const updated = { ...draft, ...patch }
+    if ('protocol' in patch || 'baseUrl' in patch) {
+      const newAddress =
+        'baseUrl' in patch && connection.baseUrl && targetUrl(updated) !== connection.baseUrl
+      replace({ ...form, draft: updated, key: newAddress ? '' : key, preview: undefined })
+    } else {
+      setError('')
+      setForm({ ...form, draft: updated })
     }
-    setError('')
   }
+
   async function submit(action: 'test' | 'select' | 'save') {
     if (editor) {
       setPicking(job.draft)
       return
     }
-    if (probeTimer.current) {
-      clearTimeout(probeTimer.current)
-      probeTimer.current = undefined
-    }
-    probeVersion.current++
     setError('')
+    if (custom && action === 'save' && !draft.providerId) {
+      setError(tr('uiProviderIdInvalid'))
+      return
+    }
+    if (!ready) {
+      setError(
+        tr(idError || (!connection.baseUrl ? 'uiErrorProviderUrl' : 'uiProviderKeyRequired'))
+      )
+      return
+    }
+    if (action === 'save' && !connection.name) {
+      setError(tr('uiConnectionNameRequired'))
+      return
+    }
+    if (action === 'save' && manual !== undefined) {
+      if (!manualIds.length && !connection.models.length) {
+        setError(tr('uiManualIdRequired'))
+        return
+      }
+      if (manualIds.some((id) => id.length > 2048 || [...id].some((c) => c < ' '))) {
+        setError(tr('uiInvalidManualModel'))
+        return
+      }
+    }
+    cancelRequest()
+    const controller = new AbortController()
+    request.current = controller
+    setChecking('manual')
     try {
-      const baseUrl = item.managed ? item.baseUrl : customBase(draft.baseUrl)
-      const token = key.trim() || (baseUrl === item.baseUrl ? item.key : '')
-      autoProbeSignature.current = `${baseUrl}\0${token}\0${draft.protocol}`
+      const skipListing = action === 'save' && (preview || manualIds.length > 0)
+      const result = skipListing ? connection : await discover(connection, controller.signal)
+      if (controller.signal.aborted) {
+        return
+      }
+      setForm({ ...form, preview: result })
+      if (action === 'select' && result.status === 'ok') {
+        setPicking(result)
+      }
+      if (action !== 'save') {
+        return
+      }
       if (
-        (action === 'save' && !draft.name.trim()) ||
-        !token ||
-        (!item.managed && token === '@local')
+        !manualIds.length &&
+        ((!existing && !result.models.length) || (existing && changed && result.status !== 'ok'))
       ) {
-        throw new Error(
-          tr('uiEnterANameAnd')
-        )
-      }
-      const fillingKey =
-        existing && !item.key && baseUrl === item.baseUrl && draft.protocol === item.protocol
-      const changed =
-        !fillingKey &&
-        (token !== item.key || baseUrl !== item.baseUrl || draft.protocol !== item.protocol)
-      setChecking('manual')
-      // 修改名称、记住密钥或重新检测时，沿用本次编辑中已勾选的列表。
-      const candidate: Connection = {
-        ...(preview ??
-          (changed
-            ? {
-                id: item.managed ? item.id : crypto.randomUUID(),
-                models: [],
-                providerId: draft.providerId,
-                managed: item.managed,
-                upstreamBaseUrl: item.upstreamBaseUrl,
-                visionModels: item.visionModels,
-                revision: item.revision,
-              }
-            : item)),
-        baseUrl,
-        name: draft.name.trim(),
-        key: token,
-        protocol: draft.protocol,
-        ...(fillingKey && !preview ? { checks: undefined } : {}),
-      }
-      const connection =
-        action === 'save' && preview
-          ? { ...candidate, status: preview?.status, error: preview?.error }
-          : await discover(candidate)
-      if (!active.current) {
+        setError(tr(existing ? 'uiPreviousSettingsRetainedOn' : 'uiMissingCatalog'))
         return
       }
-      if (action === 'select' && connection.status === 'ok') {
-        setPicking(connection)
-        return
-      }
-      setPreview(connection)
-      if (
-        action !== 'save' ||
-        (existing && changed && connection.status !== 'ok' && !alias.trim())
-      ) {
-        return
-      }
-      const id = alias.trim()
-      const next = id ? addModelAlias(connection, id) : connection
-      const { connections, chatId, imageId } = useSettings.getState()
+      const next = manualIds.length ? withManualModels(result, manualIds, manualOnly) : result
+      const { connections: current, chatId, imageId } = useSettings.getState()
       const list = existing
-        ? connections.map((c) => (c.id === item.id ? keepNewerChecks(next, c) : c))
-        : [...connections, next]
+        ? current.map((c) => (c.id === item.id ? keepNewerChecks(next, c) : c))
+        : [...current, next]
       updateConnections(list, {
         ...(chatId === item.id && changed
           ? { chatId: next.id, chatModel: defaultModel(next, 'chat') }
@@ -240,29 +242,36 @@ export function ProviderEditor({
     } catch (e) {
       setError(e instanceof Error ? e.message : tr('uiConnectionFailed'))
     } finally {
-      setChecking(undefined)
+      if (!controller.signal.aborted) {
+        setChecking(undefined)
+      }
     }
   }
-  const listed =
-    preview ??
-    (!key.trim() && draft.baseUrl === item.baseUrl && draft.protocol === item.protocol
-      ? item
-      : undefined)
-  const models = listed && sortedModelIds(enabledModels(listed))
+  const fields = (
+    <ConnectionFields
+      draft={draft}
+      custom={custom}
+      idError={idError ? tr(idError) : undefined}
+      change={change}
+      onUrlFocus={setUrlFocused}
+    />
+  )
   return (
     <>
       {picking && (
         <ModelSelection
           connection={picking}
-          editor={{ owner, draft, key, alias, preview }}
+          editor={{ ...form, owner }}
           onClose={() => setPicking(undefined)}
           onUpdate={(next) => {
-            setPreview(next)
+            setForm({ ...form, preview: next })
             setPicking(undefined)
           }}
         />
       )}
       <form
+        ref={panel}
+        data-provider-editor
         className={s.panel}
         autoComplete="off"
         onSubmit={(e) => {
@@ -270,188 +279,185 @@ export function ProviderEditor({
           void submit('save')
         }}
       >
-        <h3>
-          {existing
-            ? tr('uiEditConnection')
-            : tr('uiAddModelProvider')}
-        </h3>
+        <h3>{tr(existing ? 'uiEditConnection' : 'uiAddModelProvider')}</h3>
         <fieldset
           disabled={fieldsDisabled}
-          className={s.stack}
+          className={s.providerFields}
           onFocus={(event) => setInputFocused(event.target instanceof HTMLInputElement)}
           onBlur={() => setInputFocused(false)}
         >
           {!existing && (
-            <label>
-              {tr('uiProvider')}
-              <select
-                value={draft.providerId ?? ''}
-                onChange={(e) => {
-                  const preset = presets.find((p) => p[0] === e.target.value)
-                  setKey('')
-                  change({
-                    name: preset?.[0] ?? '',
-                    providerId: preset?.[0],
-                    baseUrl: preset?.[1] ?? '',
-                    protocol: preset?.[2] ?? 'openai',
-                  })
-                }}
-              >
-                <option value="">{tr('uiCustomModelAPI')}</option>
-                {presets.map(([name]) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-            </label>
+            <div className={s.modeHeader}>
+              <ProviderMode mode={mode} onChange={switchMode} />
+              <small>{tr(preset ? 'uiProviderCatalogHelp' : 'uiCustomProviderHelp')}</small>
+            </div>
           )}
-          <div className={s.grid}>
-            <label>
-              {tr('uiConnectionName')}
-              <input
-                required
-                disabled={item.managed}
-                value={draft.name}
-                onChange={(e) => change({ name: e.target.value })}
-              />
-            </label>
-            <label>
-              {tr('uiDefaultProtocol')}
-              <select
-                disabled={item.managed && item.protocol === 'gemini'}
-                value={draft.protocol}
-                onChange={(e) => change({ protocol: e.target.value as ChatProtocol })}
-              >
-                {Object.entries(protocols)
-                  .filter(([p]) => !item.managed || p !== 'gemini' || item.protocol === 'gemini')
-                  .map(([p, name]) => (
-                    <option key={p} value={p}>
-                      {name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          </div>
-          {item.managed && (
-            <small>{tr('uiManagedLocallyEditThe')}</small>
+          {preset ? (
+            <PresetField draft={draft} onChange={(p) => replace(newDraft(item.id, p))} />
+          ) : (
+            fields
           )}
           {!item.managed && (
-            <>
-              <label>
-                Base URL
-                <input
-                  required
-                  type="url"
-                  value={draft.baseUrl}
-                  placeholder="https://api.example.com/v1"
-                  onChange={(e) => change({ baseUrl: e.target.value })}
-                />
-              </label>
-              <small>
-                {tr('uiAHostAloneDefaults')}
-              </small>
-              <small>
-                {customProxy || deploymentProxyRoute
-                  ? tr('uiTheCurrentServiceForwards')
-                  : tr('uiDirectBrowserAccessRequires')}
-              </small>
+            <div className={s.meta}>
               <label>
                 API Key
                 <ApiKeyInput
                   value={key}
                   placeholder={
-                    item.key
+                    item.key && connection.baseUrl === item.baseUrl && existing
                       ? tr('uiLeaveBlankToKeep')
                       : tr('uiEnterYourKey')
                   }
-                  onValueChange={(value) => {
-                    setKey(value)
-                    resetPreview()
-                    setError('')
-                  }}
+                  onValueChange={(value) => replace({ ...form, key: value, preview: undefined })}
                 />
               </label>
               <small>
-                {tr(deferUntilBlur ? 'uiCheckConnectionOnBlur' : 'uiTheModelCatalogAnd')}
+                {manual !== undefined
+                  ? tr('uiCatalogPaused')
+                  : tr(deferUntilBlur ? 'uiCheckConnectionOnBlur' : 'uiTheModelCatalogAnd')}
               </small>
-            </>
+            </div>
           )}
         </fieldset>
-        <div className={s.head}>
-          <span className={s.identity}>
-            {tr('uiModelCatalog')}
-            {listed && !!listed.models.length && (
-              <small>
-                {tr('uiSelected')} {models?.length} / {listed.models.length}
-              </small>
-            )}
-          </span>
-          <Button size="s" variant="outlined" disabled={busy} onClick={() => void submit('select')}>
-            {tr('uiFetchAvailableModels')}
-          </Button>
-        </div>
-        {job?.draft && !picking && (
-          <BackgroundDetection job={job} reopen={() => setPicking(job.draft)} />
-        )}
-        <fieldset disabled={fieldsDisabled} className={s.stack}>
-          {!!models?.length && (
+        <div className={s.modelSection}>
+          <div className={s.head}>
+            <span className={s.identity}>
+              <b>{tr('uiModelCatalog')}</b>
+              {showCatalog && connection.models.length > 0 && (
+                <small>
+                  {connection.enabledModels
+                    ? tr('uiSelected') + ' ' + models.length + ' / ' + connection.models.length
+                    : tr('uiAllCatalogModels', { count: models.length })}
+                </small>
+              )}
+            </span>
+            <Button
+              size="s"
+              variant="outlined"
+              disabled={!!checking || (!editor && !ready && !existing)}
+              onClick={() => void submit('select')}
+            >
+              {tr('uiFetchAvailableModels')}
+            </Button>
+          </div>
+          {job?.draft && !picking && (
+            <BackgroundDetection job={job} reopen={() => setPicking(job.draft)} />
+          )}
+          {preview && (
+            <small role="status" className={preview.status === 'ok' ? s.ok : s.state}>
+              {tr(statuses[preview.status ?? 'unconfigured'])} ·{' '}
+              {tr('uiModelCountLabel', { count: preview.models.length })} {preview.error}
+            </small>
+          )}
+          {showCatalog && !!models.length && (
             <div className={s.preview}>
-              {models.map((id) => (
+              {models.slice(0, 40).map((id) => (
                 <ModelLabel
                   key={id}
                   id={id}
                   title={id}
-                  name={listed?.catalog?.find((item) => item.id === id)?.name}
-                  provider={listed?.catalog?.find((item) => item.id === id)?.ownedBy ?? listed?.name}
+                  name={catalog.get(id)?.name}
+                  provider={catalog.get(id)?.ownedBy ?? connection.name}
                 />
               ))}
+              {models.length > 40 && <span>+{models.length - 40}</span>}
             </div>
           )}
-          <details>
-            <summary>{tr('uiAddAliasManually')}</summary>
-            <label>
-              {tr('uiModelAliasID')}
-              <input
-                value={alias}
-                placeholder={tr('uiModelId')}
-                onChange={(e) => setAlias(e.target.value)}
+          {manual === undefined ? (
+            <>
+              {!error && !models.length && (preset || preview?.error) && (
+                <small className={s.catalogHint}>
+                  {tr(preview?.error ? 'uiMissingCatalog' : 'uiModelCatalogHint')}
+                </small>
+              )}
+              <Button
+                className={s.addModel}
+                size="s"
+                variant="outlined"
+                disabled={fieldsDisabled}
+                onClick={() => replace({ ...form, manual: '' })}
+              >
+                <IconPlusOutline16 />
+                {tr('uiAddModel')}
+              </Button>
+            </>
+          ) : (
+            <fieldset disabled={fieldsDisabled} className={s.meta}>
+              <div className={s.head}>
+                <b>{tr('uiManualModels')}</b>
+                {!!manualIds.length && (
+                  <small>{tr('uiModelCountLabel', { count: manualIds.length })}</small>
+                )}
+                <button
+                  className={s.link}
+                  type="button"
+                  aria-label={tr('uiCancelManualModels')}
+                  onClick={() => replace({ ...form, manual: undefined })}
+                >
+                  <IconCloseOutline16 />
+                </button>
+              </div>
+              <textarea
+                autoFocus
+                rows={3}
+                value={manual}
+                spellCheck={false}
+                autoCapitalize="none"
+                aria-label={tr('uiModelAliasID')}
+                placeholder={tr('uiManualModelsPlaceholder')}
+                onChange={(e) => {
+                  setError('')
+                  setForm({ ...form, manual: e.target.value })
+                }}
               />
-            </label>
+              <small>{tr(manualOnly ? 'uiManualOnlyHelp' : 'uiManualModelsHelp')}</small>
+            </fieldset>
+          )}
+        </div>
+        {preset ? (
+          <details key={draft.providerId} className={s.providerAdvanced}>
+            <summary>{tr('uiAdvancedSettings')}</summary>
+            <fieldset disabled={fieldsDisabled} className={s.providerFields}>
+              {fields}
+              <small>
+                {tr(proxy ? 'uiTheCurrentServiceForwards' : 'uiDirectBrowserAccessRequires')}
+              </small>
+            </fieldset>
           </details>
-        </fieldset>
-        {preview && (
-          <small role="status">
-            {tr(statuses[preview.status ?? 'unconfigured'])} ·{' '}
-            {tr('uiModelCountLabel', { count: preview.models.length })} {preview.error}
+        ) : (
+          !item.managed && (
+            <small>
+              {tr(proxy ? 'uiTheCurrentServiceForwards' : 'uiDirectBrowserAccessRequires')}
+            </small>
+          )
+        )}
+        {error && (
+          <small ref={failure} role="alert">
+            {error}
           </small>
         )}
-        {preview?.error && existing && !alias.trim() && (
-          <small>
-            {tr('uiPreviousSettingsRetainedOn')}
-          </small>
-        )}
-        {error && <small role="alert">{error}</small>}
         <div className={s.actions}>
           <Button
             size="s"
             variant="outlined"
-            disabled={busy || !!editor}
+            disabled={!!checking || !!editor || (!ready && !existing)}
             onClick={() => void submit('test')}
           >
-            {busy ? tr('uiChecking') : tr('uiTestConnection')}
+            {tr(checking ? 'uiChecking' : 'uiTestConnection')}
           </Button>
           <Button
             size="s"
             variant="outlined"
             onClick={() => {
-              active.current = false
+              cancelRequest()
               dismissDetection(owner)
               close()
             }}
           >
-            {job?.controller ? tr('uiRunInBackground') : tr('uiCancel')}
+            {tr(job?.controller ? 'uiRunInBackground' : 'uiCancel')}
           </Button>
-          <Button size="s" type="submit" disabled={busy || !!editor}>
-            {tr('uiSave')}
+          <Button size="s" type="submit" disabled={!!checking || !!editor || !!idError}>
+            {tr(custom ? 'uiCreateProvider' : 'uiSave')}
           </Button>
         </div>
       </form>

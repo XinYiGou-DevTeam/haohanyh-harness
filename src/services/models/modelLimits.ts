@@ -2,7 +2,7 @@ import type { ChatProtocol, Connection } from '../settings.js'
 import { openRouter, siliconFlow } from './modelLimits.generated.js'
 import { openRouterToolSupport } from './modelToolSupport.generated.js'
 import { recentToolModels } from './recentToolModels.generated.js'
-import { presets, registeredModel } from './registry.js'
+import { providerCatalog, registeredModel } from './registry.js'
 
 type Limits = { id: string; context?: number; input?: number; output?: number }
 
@@ -149,7 +149,7 @@ export function modelLimits(
   }
 }
 
-const providerHosts = [...presets.map(([, url]) => new URL(url).hostname), 'openrouter.ai']
+const providerHosts = providerCatalog.map(({ baseUrl }) => new URL(baseUrl).hostname)
 
 // A gateway listing a known model can use its tool recommendation. Do not copy
 // other providers' negative results, native parameters or route-specific variants.

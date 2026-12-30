@@ -664,7 +664,9 @@ def check_background_detection(browser, url):
     # New providers have no saved connection ID. Resume the original editor and
     # keep its key and selections in memory until the user explicitly saves.
     click('＋ 添加提供商')
-    page.get_by_label('连接名称').fill('Unsaved images')
+    click('自定义模型 API')
+    page.get_by_label('Provider ID', exact=True).fill('unsaved-images')
+    page.get_by_label('显示名称').fill('Unsaved images')
     page.locator('input[type=url]').fill('https://fixture.invalid')
     page.get_by_label('API Key', exact=True).fill('test-token')
     click('获取可用模型')
@@ -682,7 +684,7 @@ def check_background_detection(browser, url):
     expect(notice).to_be_hidden()
     expect(picker.locator('input:checked')).to_have_count(0)
     click('取消', picker)
-    expect(page.get_by_label('连接名称')).to_have_value('Unsaved images')
+    expect(page.get_by_label('显示名称')).to_have_value('Unsaved images')
     assert calls == [*images, images[1], images[0]]
     # Release the intercepted route after the page has stopped the batch.
     pending.pop(0).abort('aborted')
@@ -699,8 +701,8 @@ def check_background_detection(browser, url):
     click('查看检测结果')
     expect(picker.get_by_role('checkbox', name=images[1])).to_be_checked()
     click('更新列表', picker)
-    expect(page.get_by_label('连接名称')).to_have_value('Unsaved images')
-    click('保存', panel)
+    expect(page.get_by_label('显示名称')).to_have_value('Unsaved images')
+    click('创建提供商', panel)
     expect(panel.locator('summary').last).to_have_text('模型目录 (1 / 2)')
     expect(panel.get_by_role('group', name='Unsaved images')).to_be_visible()
     assert calls == [*images, images[1], images[0], *images]
@@ -760,7 +762,8 @@ def check_passkey_unlock(browser, url):
 
     settings()
     click('＋ 添加提供商')
-    page.get_by_label('连接名称').fill('DeepSeek')
+    page.get_by_text('高级设置', exact=True).click()
+    expect(page.get_by_label('连接名称')).to_have_value('DeepSeek')
     page.locator('input[type=url]').fill('https://fixture.invalid')
     page.get_by_label('API Key', exact=True).fill('fixture-only')
     click('保存')

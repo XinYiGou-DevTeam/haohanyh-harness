@@ -120,18 +120,18 @@ def check(browser, en):
     catalog=panel.locator('summary').first
     catalog.click()
     add.scroll_into_view_if_needed()
-    before=panel.evaluate('p=>p.scrollTop')
     add.click()
     editor=panel.get_by_role('heading',name=t('添加模型提供商','Add model provider'))
     editor.wait_for()
-    # Expanding the editor may make the first provider a scroll snap target.
-    assert panel.evaluate('''(p, before) => {
-        const card = p.querySelector('[data-provider-list] > [class*="card"]')
-        const offset = card.getBoundingClientRect().top - p.getBoundingClientRect().top
-        return p.scrollTop === before || Math.abs(offset - parseFloat(getComputedStyle(p).scrollPaddingTop)) < 1
-    }''', before)
+    # Opening the inline form brings its first fields into view without collapsing the catalog.
+    assert panel.evaluate('''p => {
+        const rect = p.querySelector('[data-provider-editor]').getBoundingClientRect()
+        const viewport = p.getBoundingClientRect()
+        return rect.top >= viewport.top && rect.top + 180 <= viewport.bottom
+    }''')
     assert panel.locator('details[open]').count() == 1
     assert editor.bounding_box()['y'] > btn(t('编辑','Edit')).last.bounding_box()['y']
+    btn(t('自定义模型 API','Custom model API')).click()
     page.locator('input[type=url]').fill('https://example.test/'+'long-url-'*30)
     for w,h in SIZES:measure(page,w,h)
     measure(page,360,430)
@@ -203,12 +203,14 @@ def check(browser, en):
         btn('设置').click()
         switch('模型与 API','Models & API')
         btn('＋ 添加提供商').click()
-        page.get_by_label('连接名称').fill('Demo')
+        btn('自定义模型 API').click()
+        page.get_by_label('Provider ID',exact=True).fill('demo')
+        page.get_by_label('显示名称').fill('Demo')
         page.locator('input[type=url]').fill('https://fixture.invalid')
         page.get_by_label('API Key', exact=True).fill('dummy-local-fixture')
         btn('测试连接').click()
         page.get_by_text('连接正常 · 3 个模型').wait_for()
-        btn('保存').click()
+        btn('创建提供商').click()
         add.wait_for()
         assert panel.locator('b').last.inner_text() == 'Demo'
         saved = page.evaluate("JSON.parse(localStorage.getItem('haohanyh-harness:connections'))")

@@ -195,18 +195,29 @@ function listedTools(r: Record<string, unknown>, capabilities: Record<string, un
 }
 
 export function parseListing(
-  body: Record<string, unknown>,
+  body: Record<string, unknown> | unknown[],
   protocol: ChatProtocol,
   source: 'connection' | 'file' = 'connection'
 ): ModelInfo[] {
-  const items = Array.isArray(body.data)
-    ? body.data
-    : Array.isArray(body.models)
-      ? body.models
-      : Object.entries(record(body.models)).map(([id, v]) => ({ ...record(v), id }))
+  const items = Array.isArray(body)
+    ? body
+    : Array.isArray(body.data)
+      ? body.data
+      : Array.isArray(body.models)
+        ? body.models
+        : Object.entries(record(body.models)).map(([id, v]) => ({ ...record(v), id }))
   return items.flatMap((item): ModelInfo[] => {
     const r = record(item),
       c = record(r.capabilities)
+    if (
+      protocol === 'gemini' &&
+      source === 'connection' &&
+      Array.isArray(r.supportedGenerationMethods) &&
+      !r.supportedGenerationMethods.includes('generateContent') &&
+      !r.supportedGenerationMethods.includes('streamGenerateContent')
+    ) {
+      return []
+    }
     const id =
       str(item) ??
       str(r.id) ??

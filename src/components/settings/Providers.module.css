@@ -59,7 +59,7 @@
   border: 0;
   padding: 0;
 }
-.root :is(input:not([type='checkbox']), select) {
+.root :is(input:not([type='checkbox']), select, textarea) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -73,7 +73,7 @@
   font-size: 14px;
   text-overflow: ellipsis;
 }
-.root :is(input, select, button, summary):focus-visible {
+.root :is(input, textarea, select, button, summary):focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
@@ -168,7 +168,125 @@
   flex-basis: 180px;
 }
 .panel {
-  gap: 16px;
+  gap: 12px;
+  scroll-margin-block-start: 8px;
+}
+.panel label {
+  line-height: 18px;
+  gap: 4px;
+}
+.panel > .actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--dsw-alias-bg-layer-2);
+  margin-top: 0;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  padding-block: 10px;
+  margin-bottom: -10px;
+}
+.panel > .actions > :first-child {
+  margin-right: auto;
+}
+.panel :is(input, textarea, select, summary, button, [role='alert']) {
+  scroll-margin-block-end: 68px;
+}
+.providerFields,
+.modelSection,
+.modeHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.modeHeader {
+  gap: 7px;
+}
+.modeSwitch {
+  display: inline-flex;
+  align-self: flex-start;
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-radius: 11px;
+  padding: 3px;
+  max-width: 100%;
+  box-sizing: border-box;
+  gap: 3px;
+}
+.modeSwitch button {
+  flex: 1 1 auto;
+  background: transparent;
+  border-radius: 8px;
+  border: none;
+  min-height: 32px;
+  padding: 5px 14px;
+  font: 500 13px/19px var(--dsw-font-family);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.modeSwitch button:hover,
+.modeSwitch button[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+}
+.modeSwitch button[aria-pressed='true'] {
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+.presetRow {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 14px;
+  align-items: end;
+}
+.presetSelect {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.presetSelect > :first-child {
+  position: absolute;
+  pointer-events: none;
+  left: 11px;
+  font-size: 15px;
+}
+.root .presetSelect select {
+  padding-left: 38px;
+}
+.destination small:last-child {
+  color: var(--dsw-alias-label-secondary);
+}
+.modelSection,
+.providerAdvanced {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  padding-top: 12px;
+}
+.modelSection .head b {
+  margin-right: auto;
+}
+.modelSection .link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  min-height: 30px;
+}
+.modelSection .addModel {
+  align-self: flex-start;
+  gap: 6px;
+}
+.catalogHint {
+  border: 1px dashed var(--dsw-alias-border-l2);
+  border-radius: 9px;
+  padding: 11px 12px;
+}
+.root .modelSection textarea {
+  height: auto;
+  min-height: 72px;
+  font: 13px/20px var(--ds-font-family-code);
+  padding: 8px 10px;
+  resize: vertical;
+}
+.root input[aria-invalid='true'] {
+  border-color: var(--dsw-alias-state-error-primary);
 }
 .stack > .addProvider {
   border-style: dashed;
@@ -920,6 +1038,29 @@
   }
 }
 @container (max-width:490px) {
+  .panel .providerFields select {
+    font-size: 16px;
+    height: 40px;
+  }
+  .presetRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .modeSwitch {
+    width: 100%;
+  }
+  .modeSwitch button {
+    padding-inline: 5px;
+    min-height: 36px;
+  }
+  .panel button:not(.modeSwitch button) {
+    min-height: 36px;
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .root .modelSection textarea {
+    font-size: 16px;
+  }
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -950,6 +1091,17 @@
   }
 }
 @container (max-width: 420px) {
+  .panel > .actions button {
+    padding-inline: 6px;
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: normal;
+    height: auto;
+    line-height: 17px;
+  }
+  .panel > .actions {
+    flex-wrap: nowrap;
+  }
   .card [role='group'] {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

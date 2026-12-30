@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFile, readdir } from 'node:fs/promises'
-import { identify, isNovelAI, presets } from '../src/services/models/registry.ts'
+import { identify, isNovelAI, providerCatalog, validProviderId } from '../src/services/models/registry.ts'
 import { parseListing } from '../src/services/models/detection.ts'
 import { resolveModel } from '../src/services/models/capabilities.ts'
 import { openRouter, siliconFlow } from '../src/services/models/modelLimits.generated.ts'
@@ -30,6 +30,8 @@ const { modelConfigKey, scopedKey, saveProfile, useSettings, migrateProfiles } =
   await import('../src/services/settings.ts')
 const {
   addModelAlias,
+  addModelAliases,
+  customBase,
   choices,
   defaultModel,
   initConnections,
@@ -58,11 +60,68 @@ const connection = (
   models: ['gpt-5'],
 })
 test('Toumingren preset targets its OpenAI-compatible v1 endpoint', () => {
-  assert.deepEqual(presets.find(([name]) => name === '透明人中转站'), [
-    '透明人中转站',
-    'https://api.toumingren.xyz/v1',
-    'openai',
-  ])
+  assert.deepEqual(providerCatalog.find((p) => p.id === 'toumingren'), {
+    id: 'toumingren',
+    name: '透明人中转站',
+    baseUrl: 'https://api.toumingren.xyz/v1',
+    protocol: 'openai',
+    category: 'gateway',
+  })
+})
+test('provider presets have stable IDs and normalized HTTPS destinations', () => {
+  const ids = providerCatalog.map((p) => p.id)
+  assert.equal(new Set(ids).size, ids.length)
+  for (const preset of providerCatalog) {
+    assert.ok(validProviderId(preset.id))
+    assert.equal(new URL(preset.baseUrl).protocol, 'https:')
+    assert.equal(customBase(preset.baseUrl), preset.baseUrl)
+  }
+  for (const id of ['-test', '9foo', 'a-', 'b--a', 'Demo', 'my api', 'a/b']) {
+    assert.equal(validProviderId(id), false)
+  }
+})
+test('a new custom provider keeps its ID when renamed after discovery and isolates replacements', async () => {
+  const { newDraft, providerCandidate, providerIdError } = await import('../src/components/settings/providerDraft.ts')
+  const form = newDraft('route')
+  form.key = 'fixture'
+  form.draft.providerId = 'test-api'
+  form.draft.baseUrl = 'https://example.test'
+  const { connection: first } = providerCandidate(form.draft, form)
+  assert.equal(first.name, 'test-api')
+  assert.equal(first.baseUrl, 'https://example.test/v1')
+  form.preview = { ...first, models: ['a', 'b'], enabledModels: ['b'] }
+  form.draft.name = 'My API'
+  const { connection: renamed } = providerCandidate(form.draft, form)
+  assert.equal(renamed.name, 'My API')
+  assert.equal(renamed.providerId, 'test-api')
+  assert.equal(renamed.id, first.id)
+  assert.deepEqual(enabledModels(renamed), ['b'])
+  assert.equal(providerIdError('test-api', [renamed]), 'uiProviderIdTaken')
+  assert.equal(providerIdError('gemini', []), 'uiProviderIdTaken')
+  assert.equal(providerIdError('alt-api', [renamed]), undefined)
+  const edit = { mode: 'edit' as const, key: '', draft: { ...renamed, baseUrl: 'https://other.invalid' } }
+  const replacement = providerCandidate(renamed, edit).connection
+  assert.notEqual(replacement.id, renamed.id)
+  assert.equal(replacement.key, '')
+  assert.deepEqual(replacement.models, [])
+  const restored = providerCandidate({ ...renamed, key: '' }, { ...edit, draft: renamed, key: 'new' })
+  assert.equal(restored.connection.id, renamed.id)
+  assert.deepEqual(restored.connection.enabledModels, ['b'])
+})
+test('manual IDs merge with the selected subset and directory formats retain usable models', async () => {
+  const { manualModelIds } = await import('../src/components/settings/providerDraft.ts')
+  const ids = manualModelIds('org/a, org/b:free， org/a\r\n gpt-5')
+  assert.deepEqual(ids, ['org/a', 'org/b:free', 'gpt-5'])
+  const c = addModelAliases({ ...connection(), models: ['a', 'b'], enabledModels: ['b'] }, ids)
+  assert.deepEqual(enabledModels(c), ['b', ...ids])
+  assert.deepEqual(addModelAliases(c, ids), c)
+  assert.deepEqual(parseListing(['x', {id: 'y'}, null], 'openai').map((m) => m.id), ['x', 'y'])
+  const gemini = parseListing({models: [
+    {name: 'models/text', supportedGenerationMethods: ['generateContent']},
+    {name: 'models/embed', supportedGenerationMethods: ['embedContent']},
+    {name: 'models/custom'},
+  ]}, 'gemini')
+  assert.deepEqual(gemini.map((m) => m.id), ['models/text', 'models/custom'])
 })
 test('deployment Worker enables proxy routing for arbitrary HTTPS endpoints', async (t) => {
   const originalFetch = globalThis.fetch

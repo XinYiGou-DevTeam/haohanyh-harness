@@ -67,11 +67,15 @@ export function enabledModels(c: Connection) {
 }
 
 export function addModelAlias(c: Connection, id: string): Connection {
+  return addModelAliases(c, [id])
+}
+
+export function addModelAliases(c: Connection, ids: string[]): Connection {
   return {
     ...c,
-    aliases: [...new Set([...(c.aliases ?? []), id])],
-    models: [...new Set([...c.models, id])],
-    enabledModels: c.enabledModels && [...new Set([...c.enabledModels, id])],
+    aliases: [...new Set([...(c.aliases ?? []), ...ids])],
+    models: [...new Set([...c.models, ...ids])],
+    enabledModels: c.enabledModels && [...new Set([...c.enabledModels, ...ids])],
   }
 }
 
@@ -139,20 +143,21 @@ export function classifyError(error: unknown): ConnectionStatus {
   }
   return status || error instanceof SyntaxError ? 'unavailable' : 'network'
 }
-export async function discover(c: Connection): Promise<Connection> {
+export async function discover(c: Connection, cancel?: AbortSignal): Promise<Connection> {
   if (!c.key) {
     return { ...c, status: 'unconfigured' }
   }
   try {
+    const timeout = AbortSignal.timeout(12000)
     const catalog = await listModels(
       c.baseUrl,
       c.key,
-      AbortSignal.timeout(12000),
+      cancel ? AbortSignal.any([timeout, cancel]) : timeout,
       c.protocol,
       c.revision
     )
     if (!catalog.length) {
-      return { ...c, status: 'unavailable', error: 'Empty model list' }
+      return { ...c, status: 'unavailable', error: translateCurrentMessage('uiEmptyModelCatalog') }
     }
     return {
       ...c,
