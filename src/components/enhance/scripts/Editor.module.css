@@ -1,0 +1,71 @@
+.editor {
+  position: relative;
+  isolation: isolate;
+  min-height: 270px;
+  height: 40dvh;
+  max-width: 100%;
+  margin: 8px 0;
+  resize: vertical;
+  overflow: hidden;
+  background: var(--dsw-specific-selector);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+}
+.editor:focus-within {
+  border-color: var(--dsw-alias-brand-primary);
+}
+.editor.editor :is(pre, textarea) {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  white-space: pre;
+  overflow: auto;
+  word-break: normal;
+  overflow-wrap: normal;
+  line-break: auto;
+  tab-size: 2;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 12px;
+  background: transparent;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  resize: none;
+  outline: none;
+  font:
+    13px/21px Consolas,
+    monospace;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  scrollbar-width: none;
+}
+.editor.editor pre {
+  pointer-events: none;
+}
+.editor.editor pre + textarea {
+  color: transparent;
+  caret-color: var(--dsw-alias-label-primary);
+  -webkit-text-fill-color: transparent;
+}
+.editor.editor pre + textarea::selection {
+  background: rgba(63, 131, 250, 0.25);
+}
+.editor :global(.keyword),
+.editor :global(.function) {
+  color: var(--dsw-alias-brand-text);
+}
+.editor :global(.comment) {
+  color: var(--dsw-alias-label-secondary);
+}
+.editor :global(.string),
+.added {
+  color: #259b73;
+}
+.removed {
+  color: #d65d57;
+}
+.same {
+  opacity: 0.7;
+}

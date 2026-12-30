@@ -35,7 +35,7 @@ const { streamMessage } = await import('../src/services/api/client.ts')
 const manifest = {
   id: enhanceId,
   name: 'Haohanyh Harness增强',
-  version: '1.0.4.1',
+  version: '1.0.5.3',
   description: 'test',
   renderPage: true,
   renderCard: false,
@@ -48,7 +48,7 @@ const item = {
     pageTitle: 'Harness增强',
     permissions: { enhance: true },
   }),
-  sha256: '441ceb4d6bc48d7208be4f01b9c0f69f6eaaa7d23e616ca0e8454a96aa8e73cc',
+  sha256: 'd8af5b1be29c067741a5e95c52f86b74df2efcef3d91f27a2f5a60222950a620',
 } as Installed
 const grant = () => activate({ item, current: () => true, controller: new AbortController() })
 
@@ -819,4 +819,91 @@ test('project grouping uses workspace identity and search covers previews, model
   assert.equal(sessionSections(rows, filter).length, 2)
   assert.equal(sessionSections(rows, { ...filter, groupBy: 'time' }).length, 1)
   assert.equal(filterSessions(rows, { ...filter, from: '2026-12-15' }, snippets).length, 0)
+})
+
+test('reviewed Enhance upgrades preserve MCP, selections, requests and browser records', async () => {
+  const { availableUpdate, compareVersions } = await import('../src/services/plugins/version.ts')
+  const { saveBrowser } = await import('../src/services/enhance/state.ts')
+  const { newScript, template } = await import('../src/services/enhance/scripts/library.ts')
+  const { step } = await import('../src/services/enhance/automation/library.ts')
+  const versions = [
+    ['1.0.4.1', '441ceb4d6bc48d7208be4f01b9c0f69f6eaaa7d23e616ca0e8454a96aa8e73cc'],
+    ['1.0.5', 'cf5bc646df5a07eee0dc2ec36f7f01e821e9275c1f52bd4d37dee6cfa988858e'],
+    ['1.0.5.1', '72262cd99b72d321468e40a3aa5d79c588104f5f8e725a2854f097794d85eeeb'],
+    ['1.0.5.2', 'aa7e319375dd8db553cddc28e27d8a027d41ee4e1db2753ed2f7147ef36f3b16'],
+    ['1.0.5.3', 'd8af5b1be29c067741a5e95c52f86b74df2efcef3d91f27a2f5a60222950a620'],
+  ]
+  const db = await pluginDB()
+  let skillId = ''
+  const scripts = [newScript(template, 'Stay', 'Upgrade')]
+  const scenes = [{ name: 'Code', icon: 'D', states: { ['a'.repeat(32)]: true } }]
+  const tasks = [
+    { name: 'Test', site: 'https://example.org', id: 'task', steps: [step('highlight', 'h1')] },
+  ]
+  for (const [i, [version, sha256]] of versions.entries()) {
+    const release = { ...item, version, sha256, manifest: { ...item.manifest, version } }
+    checkRelease(release)
+    if (i) {
+      const [prior, hash] = versions[i - 1]
+      assert.equal(compareVersions(version, prior), 1)
+      assert.equal(availableUpdate(prior, sha256, { version })?.version, version)
+      assert.equal(availableUpdate(version, hash, { version: prior }), undefined)
+      assert.throws(() => checkRelease({ ...release, sha256: hash }))
+    }
+    revokeEnhance(enhanceId)
+    await activate({ item: release, current: () => true, controller: new AbortController() })
+    if (!i) {
+      assert.ok(
+        await change({
+          servers: [
+            {
+              id: 'test',
+              name: 'demo',
+              url: 'https://example.org/mcp',
+              disabled: [],
+              enabled: false,
+            },
+          ],
+          slash: slashDefaults,
+        })
+      )
+      assert.ok(await saveSkill(skill.replace('code-review', 'upgrade-test'), 'SKILL.md'))
+      skillId = state().skills.find((x) => x.name === 'upgrade-test')!.id
+      assert.ok(await choose('upgrade', [skillId]))
+      await db.put(
+        'requests',
+        {
+          id: 'upgrade',
+          time: 1,
+          model: 'test',
+          kind: 'chat',
+          protocol: 'test',
+          images: 0,
+          tools: [],
+          mcp: 0,
+          status: 'done',
+          total: 23,
+        },
+        'upgrade'
+      )
+    }
+    if (i === 1) assert.ok(await saveBrowser({ groups: ['Work'], scenes }))
+    if (i === 2) assert.ok(await saveBrowser({ scripts }))
+    if (i === 3) assert.ok(await saveBrowser({ tasks }))
+    assert.equal(state().servers[0].name, 'demo')
+    assert.deepEqual(state().selected.upgrade, [skillId])
+    assert.equal((await db.get('requests', 'upgrade'))?.total, 23)
+    if (i >= 1) {
+      assert.deepEqual(state().browser.groups, ['Work'])
+      assert.deepEqual(state().browser.scenes, scenes)
+    }
+    if (i >= 2) assert.deepEqual(state().browser.scripts, scripts)
+    if (i >= 3) assert.deepEqual(state().browser.tasks, tasks)
+  }
+  await saveBrowser({ projects: { folder: { scene: 'Code', scripts: [scripts[0].id] } } })
+  await saveBrowser({ scripts: [] })
+  assert.deepEqual(state().browser.projects, { folder: { scene: 'Code', scripts: [] } })
+  await saveBrowser({ scenes: [] })
+  assert.deepEqual(state().browser.projects, {})
+  revokeEnhance(enhanceId)
 })

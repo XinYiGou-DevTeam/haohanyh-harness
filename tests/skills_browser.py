@@ -90,7 +90,7 @@ def check(browser):
         enabled = p.get_by_role('checkbox', name=NAME)
         enabled.uncheck()
         enabled.check()
-        button(p, '← 返回对话').click()
+        button(p, '返回对话').click()
         expect(e).to_be_focused()
         assert library(p)['count'] == 1
         e.fill('')
@@ -333,7 +333,7 @@ def slash_settings(browser):
     master = view.get_by_role('switch', name='启用斜杠命令')
     invoke = view.get_by_role('switch', name='调用技能')
     reset = button(view, '恢复默认')
-    shortcuts = {'skills': 'Skills', 'mcp': 'MCP', 'sessions': '会话管理', 'usage': '用量统计', 'settings': '设置'}
+    shortcuts = {'skills': 'Skills', 'mcp': 'MCP', 'extensions':'扩展接入', 'scripts':'脚本接入', 'sessions': '会话管理', 'usage': '用量统计', 'settings': '设置'}
 
     def settings():
         button(p, 'Harness增强').click()
@@ -341,7 +341,7 @@ def slash_settings(browser):
         expect(master).to_be_visible()
 
     def back(from_editor=False):
-        button(view, '← 返回对话').click()
+        button(view, '返回对话').click()
         expect(editor if from_editor else button(p, 'Harness增强')).to_be_focused()
 
     def switch(name):
@@ -358,7 +358,7 @@ def slash_settings(browser):
         manager(p)
         install(p, SCRIPT)
         settings()
-        expect(view.locator('nav button')).to_have_text(['MCP', 'Skills', '会话管理', '用量统计', '设置'])
+        expect(view.locator('nav button')).to_have_text(['MCP', 'Skills', '扩展接入', '脚本接入', '会话管理', '用量统计', '设置'])
         defaults()
         for name in shortcuts:
             if name != 'skills':
@@ -366,7 +366,7 @@ def slash_settings(browser):
         button(view, 'Skills').click()
         add(p, NAME, '创建技能', BODY)
         # Focus the composer before the next frame restores the previous sidebar button.
-        button(view, '← 返回对话').evaluate('''button => {
+        button(view, '返回对话').evaluate('''button => {
             button.click()
             queueMicrotask(() => document.querySelector('#chat-input').focus())
         }''')
@@ -402,7 +402,7 @@ def slash_settings(browser):
         expect(editor).to_have_text('保留草稿')
         editor.press('End')
         editor.press('/')
-        expect(options).to_have_count(4)
+        expect(options).to_have_count(6)
         expect(p.locator('#skill-options [data-page=mcp]')).to_have_count(0)
         editor.press('Escape')
         expect(options).to_have_count(0)
@@ -440,7 +440,7 @@ def slash_settings(browser):
         back()
         expect(token).to_have_text(TOKEN)
         assert not network and not errors, (network, errors)
-        print('PASS slash settings, all five shortcuts, draft, pause, reload, literal request and reset')
+        print('PASS slash settings, all seven shortcuts, draft, pause, reload, literal request and reset')
     finally:
         p.context.close()
 
@@ -464,7 +464,7 @@ def lifecycle(browser):
         button(p, 'Harness增强').click()
         button(p, 'Skills').click()
         add(p, NAME, '创建技能', BODY)
-        button(p, '← 返回对话').click()
+        button(p, '返回对话').click()
         expect(button(p, 'Harness增强')).to_be_focused()
         e.press_sequentially('/skill')
         e.press('Tab')

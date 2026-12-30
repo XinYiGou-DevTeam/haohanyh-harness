@@ -7,6 +7,8 @@ export const en = {
   slashPages: 'Page shortcuts',
   slashMcp: 'MCP servers',
   slashSessions: 'Sessions',
+  slashExtensions: 'Extensions',
+  slashScripts: 'Userscripts',
   slashUsage: 'Usage',
   slashSettings: 'Slash command settings',
   skillStorageError: 'Unable to read or save skills. Check browser storage and reload.',

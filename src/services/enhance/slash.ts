@@ -5,18 +5,22 @@ import type { Skill } from '../harness/skills.js'
 export const pageCommands = [
   { name: 'skills', label: 'manageSkills' },
   { name: 'mcp', label: 'slashMcp' },
+  { name: 'extensions', label: 'slashExtensions' },
+  { name: 'scripts', label: 'slashScripts' },
   { name: 'sessions', label: 'slashSessions' },
   { name: 'usage', label: 'slashUsage' },
   { name: 'settings', label: 'slashSettings' },
 ] as const
 export type PageCommand = (typeof pageCommands)[number]
 export type EnhanceTab = PageCommand['name']
-export type SlashPreferences = Record<'enabled' | 'invokeSkills' | EnhanceTab, boolean>
+export type SlashPreferences = Record<'enabled' | 'invokeSkills' | PageCommand['name'], boolean>
 export const slashDefaults: SlashPreferences = {
   enabled: true,
   invokeSkills: true,
   skills: true,
   mcp: false,
+  extensions: false,
+  scripts: false,
   sessions: false,
   usage: false,
   settings: false,

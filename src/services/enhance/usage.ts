@@ -6,7 +6,16 @@ import type { ChatDelta } from '../api/openai.js'
 import type { MessageStreamEvent } from '../api/types.js'
 import { estimateCny } from './pricing.js'
 
-export type Kind = 'chat' | 'summary' | 'plugin' | 'image' | 'test'
+export type BrowserKind =
+  | 'extensions'
+  | 'grouping'
+  | 'scene'
+  | 'generate'
+  | 'modify'
+  | 'explain'
+  | 'review'
+  | 'automation'
+export type Kind = BrowserKind | 'chat' | 'summary' | 'plugin' | 'image' | 'test'
 export type UsageContext = {
   kind: Kind
   sessionId?: string

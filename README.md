@@ -82,7 +82,7 @@ Generation is billed by actual output count. Stopping the client may leave a bil
 
 Install and enable **Haohanyh Harness Enhance**. In the sidebar, open **Harness Enhancements → Skills** to create a skill or import a local `SKILL.md` file. Save and enable it. You can also type `/skills` and select **Manage skills** to open this tab. Until the plugin is installed, enabled and verified, `/` is plain text. In Chat or Advanced, type `/skill-cre`, press Enter or Tab or click a match, then continue typing. For example, **/skill-creator** Help me create a skill for organizing meeting notes. Press Esc to dismiss suggestions and keep the text.
 
-Open **Harness Enhancements → Settings** next to **Usage** to customize `/`. Slash commands, skill invocation and `/skills` are on by default. You can enable `/mcp`, `/sessions`, `/usage` and `/settings` individually. A page shortcut opens the corresponding tab, keeps your draft and sends no message. Turning off skill invocation or all slash commands pauses selected skills until you turn them back on.
+Open **Harness Enhancements → Settings** next to **Usage** to customize `/`. Slash commands, skill invocation and `/skills` are on by default. You can enable `/mcp`, `/extensions`, `/scripts`, `/sessions`, `/usage` and `/settings` individually. A page shortcut opens the corresponding tab, keeps your draft and sends no message. Turning off skill invocation or all slash commands pauses selected skills until you turn them back on.
 
 Each chat remembers its own selection. Active skills reappear in the composer after sending. Place the caret immediately after a bold reference and press Backspace to remove it. Review each file before use. Its instructions are sent to the model at user priority.
 
@@ -98,7 +98,9 @@ Browsing fetches the [public index](https://raw.githubusercontent.com/XinYiGou-D
 
 ### Harness Enhance
 
-To find **Haohanyh Harness Enhance**, open **Plugins → Discover** and search the page for `Haohanyh Harness`. Review the permissions and install the plugin. Select **Harness Enhancements** below **Plugins** in the sidebar to manage MCP servers, skills, chats, usage and slash commands. Upgrading to 1.0.4.1 preserves existing skills and chat selections. Disabling or uninstalling preserves them unless you explicitly delete private plugin data during uninstall. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness%E5%A2%9E%E5%BC%BA).
+Update the host before installing **Haohanyh Harness Enhance** 1.0.5.3. Open **Plugins → Discover**, search for `Haohanyh Harness` and review the permissions before installing. For offline installation, import the original `plugins/haohanyh-harness-enhance.plugin.js` from the matching market checkout through **Add plugin**. Select **Harness Enhancements** in the sidebar to manage MCP servers, skills, extensions, userscripts, chats, usage and settings.
+
+See the [browser assistant guide](browser-extension/README.md#english) for Chrome and Edge setup, page permissions, the nine userscript channels and AI review. Local scripts can be edited and exported without the assistant or a model. Upgrades from 1.0.4.1 through 1.0.5.3 preserve existing skills, chat selections and browser data. Disabling or uninstalling preserves them unless you explicitly delete private plugin data during uninstall. See the [installation guide in Chinese](RUNTIME_CONTEXT.md#harness%E5%A2%9E%E5%BC%BA).
 
 ### Optional list sync
 

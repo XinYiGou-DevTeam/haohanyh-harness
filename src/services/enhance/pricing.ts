@@ -12,7 +12,9 @@ for (const key of prices.keys()) {
   aliases.set(name, aliases.has(name) ? null : key)
 }
 
-export function estimateCny(row: UsageRow) {
+export function estimateCny(
+  row: Pick<UsageRow, 'kind' | 'images' | 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'model'>
+) {
   const { input, output, cacheRead = 0, cacheWrite = 0 } = row
   if (
     row.kind === 'image' ||

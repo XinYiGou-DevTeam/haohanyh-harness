@@ -1,4 +1,55 @@
-# Haohanyh Harness 第二阶段验收报告
+# Haohanyh Harness 验收报告
+
+## Harness增强 1.0.5 至 1.0.5.3 本地验收
+
+主程序工作树以 `c472b37` 为起点，市场以 `b98acb5` 为起点。本次验收在提交前于本地完成，未部署线上或上架浏览器商店。现有 [8091 生产服务](http://127.0.0.1:8091/#plugins) 保持运行。使用配套主仓与市场仓库，未修改旧主仓副本、日常浏览器配置或策略。下方历史验收中的服务发布状态、数量、模型和价格仅对应原记录。
+
+[安装与权限指南](browser-extension/README.md) · [主程序审核清单](src/services/enhance/release.ts) · [升级测试](tests/enhance.test.ts) · [浏览器集成测试](tests/enhance_web_browser.py)
+
+### 本轮结果
+
+| 范围 | 验证结果 |
+| --- | --- |
+| 主程序 | `pnpm type`、`pnpm lint`、`pnpm test`、`pnpm build`、`pnpm browser:pack` 通过。269 项通过，0 项跳过。Oxlint 0 警告、0 错误。 |
+| 社区市场 | `npm run index`、`npm test`、`git diff --check` 通过。5 个索引条目，5 项测试通过。历史发行文件不进入索引。 |
+| 1.0.5 | 原始清单无管理授权时不显示列表。临时 Chromium 的只读授权禁用停用与卸载，拒绝确认后状态不变。真实扩展图标、逐项启停、锁、批量、搜索、排序、分组持久化、场景恢复、操作途中的状态变更、单项失败、刷新与撤权通过。模拟模型仅收到选中项，验证分组需另行应用、场景只进入预览。 |
+| 1.0.5.1 | 未连接引导、九个渠道入口、离线脚本操作、中文 UTF-8、语法错误、未知元数据、历史恢复、导出字节、AI 请求取消、候选差异与截断保留原稿通过。 |
+| 1.0.5.2 | 隔离测试网页完成授权、选取与 Esc、匹配、拒绝、蓝色轮廓、样式、可见表格、列重排、CSV 公式防护、等待超时、手动停止、导航与撤权、日志脱敏。生成的协作脚本在本地测试页直接执行，取消和确认、导出 JSON、回传与再次导出通过。真实 `USER_SCRIPT` 单次试用拒绝错文件、运行相同文件，刷新后未再运行。 |
+| 1.0.5.3 | 两个隔离 OPFS 项目的绑定和提示、会话代码草稿与版本来源、Skill、快捷入口、选行、模型请求计量、MCP 拒绝与确认均通过。工具调用指向本机 HTTPS 测试服务，模型使用模拟 SSE 响应。已从实际导出的用量记录核对全部八种新增请求分类。AI 规划需主动采用，未授权站点的运行按钮不可用。 |
+| 升级 | 浏览器按 1.0.4.1 → 1.0.5 → 1.0.5.1 → 1.0.5.2 → 1.0.5.3 依次走检查与确认，验证斜杠设置和脚本保留。官方 URL 的响应来自本地五个真实发行文件。IndexedDB 测试覆盖旧设置、技能、选择、MCP、使用记录、分组、场景、脚本和任务，另检查错误摘要与降级。 |
+| 界面 | Chromium 在 1920、1366、1024、820、390、320 CSS 像素分别验证简中与英文、浅与深，覆盖扩展、脚本、编辑器、任务、管理器、设置共 144 组。检查长名称、长地址、减少动画、导航和主要控件水平溢出。额外检查 320 × 640 扩展详情弹窗在视口内。 |
+
+### 运行方式与证据
+
+要求两个仓库位于同一父目录，按 [运行说明](RUNTIME_CONTEXT.md#harness增强) 准备依赖。Python 环境需包含 Playwright、cryptography、Chrome 和 Playwright Chromium。使用 `pnpm start` 对应的 8091 生产构建，服务已运行时不重复启动。原有 8091 的网页与本地构建文件一致，助手 ZIP 通过该地址实取核验。测试使用临时浏览器配置、临时工作目录与回环测试页面。
+
+```powershell
+$env:ENHANCE_SHOTS = (New-Item -ItemType Directory -Path build/verification -Force).FullName
+foreach ($suite in 'enhance_web','enhance','skills','plugins','plugin_lifecycle','plugin_manager','permission_confirmation','page_ownership','plugin_sync','workspace','settings') {
+    python -X utf8 -u "tests/${suite}_browser.py"
+    if ($LASTEXITCODE -ne 0) { throw "$suite failed" }
+}
+```
+
+11 套脚本均退出 0。回归覆盖 MCP 服务和调用、技能拖入与引用、快捷命令与草稿、会话和文件改动预览、用量、插件安装与生命周期、同步、页面所有权、工作区及设置。浏览器端改动同步了返回对话按钮的无障碍名称、设置分区数量和已安装条目的详情入口，保留未安装条目的错误摘要拒绝检查。
+
+本地 `build/verification/` 中的 `index.html` 汇总截图，`*.log` 为各套运行记录。代表截图有 `extensions.png`、`extension-detail-320.png`、`workbench.png`、`automation.png`、`ai-preview.png`、`project.png` 和 `en-dark-320-editor.png`。144 组响应式检查中选择保存 84 张截图，另有 32 张功能与回归截图，`build/verification-screenshots.zip` 包含图册和 116 张原图。工具无法直接呈现图像，本轮用像素分析、本机 OCR 及浏览器几何断言核对参考图和输出，未做逐张人工目视验收。
+
+### 发行文件 SHA-256
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `build/harness-browser.zip` | `bcc7ad2d7d43b0ed4c131ae2ca97b50e84dffbcc280060f8e94e25fe316e0a50` |
+| 市场 `plugins/haohanyh-harness-enhance.plugin.js` | `d8af5b1be29c067741a5e95c52f86b74df2efcef3d91f27a2f5a60222950a620` |
+| 市场 `index.json` | `d7e7ec8a59599d67d0b563a60598c9afcdbc2ad84ebd40ffe5e45ef7fc7317ba` |
+
+ZIP 通过 CRC 校验。21 个运行文件与 `browser-extension/` 逐字节一致。`build/harness-browser.zip`、`dist/static/harness-browser.zip` 与 [8091 提供的下载](http://127.0.0.1:8091/static/harness-browser.zip) 字节相同。市场 `releases/README.md` 列出旧提交和历史文件，已核对主程序全部 12 份审核摘要。保存的插件单文件用于复现升级，界面仍由当前宿主提供。
+
+### 验证边界
+
+- 原始助手验证了未授权状态。正向扩展测试使用临时副本，将两项可选权限放入测试清单的必需权限，并仅为自建测试站增加 `http://localhost/*`。从助手页面发起真实的标签页共享消息，加载两个测试扩展与助手。生产清单保持可选授权与 `activeTab`。无头测试没有操作系统级可选权限弹窗和真实工具栏授权手势，已覆盖应用层不给予管理权限和拒绝操作。临时浏览器实际操作了扩展详情页的「允许运行用户脚本」开关。
+- 未实测 Edge、其他桌面浏览器、移动真机、商店发行、企业管理策略、第三方管理器安装环境与外部付费模型。脚本渠道信息来自公开文档。协作脚本往返测试不代表各管理器均已适配。外部启停状态保持未知。
+- 取消可阻止未执行的后续动作。已提交的网页操作无法回滚。单次脚本创建的定时器和监听器可能持续到刷新目标页。独立安装的外部脚本需在相应管理器内停用。
 
 ## 2026-12-28 官方市场接入复验
 

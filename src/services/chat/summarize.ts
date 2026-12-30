@@ -1,4 +1,4 @@
-import { usageMeter } from '../enhance/usage.js'
+import { usageMeter, type Kind } from '../enhance/usage.js'
 import { streamMessage } from '../api/client.js'
 import type { ChatRequest } from '../api/openai.js'
 import { throwIfAborted } from '../../utils/abort.js'
@@ -11,6 +11,7 @@ type Route = Pick<ChatRequest, 'model' | 'protocol' | 'revision' | 'capability'>
   baseUrl: string
   sessionId?: string
   provider?: string
+  kind?: Kind
   apiKey: string
   signal: AbortSignal
 }
@@ -37,7 +38,7 @@ export async function standaloneText(
   throwIfAborted(signal)
   const meter = usageMeter(
     {
-      kind: instruction ? 'summary' : 'plugin',
+      kind: route.kind ?? (instruction ? 'summary' : 'plugin'),
       sessionId: route.sessionId,
       provider: route.provider,
     },
@@ -117,6 +118,9 @@ export async function standaloneText(
     }
   }
   throwIfAborted(signal)
+  if (route.kind && reply.stopReason === 'max_tokens') {
+    throw Error('truncated')
+  }
   if (
     reply.stopReason !== 'end_turn' ||
     reply.blocks.some((b) => b.type !== 'text' && b.type !== 'thinking')

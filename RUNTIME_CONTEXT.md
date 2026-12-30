@@ -128,15 +128,17 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 ### 安装和升级
 
-在市场和安装确认窗口中查找 **Haohanyh Harness增强**（1.0.4.1）。安装后，中文侧栏和页面标题显示 **Harness增强**。宿主仍能识别原版 1.0.0、1.0.1、1.0.2、1.0.2.1、1.0.3、1.0.3.1 和 1.0.4 的审核摘要，升级时可以保留增强数据。
+本地配套发行文件为 **Haohanyh Harness增强** 1.0.5.3，线上版本以实际索引为准。安装后，中文侧栏和页面标题显示 **Harness增强**。宿主仍能识别原版 1.0.0、1.0.1、1.0.2、1.0.2.1、1.0.3、1.0.3.1、1.0.4、1.0.4.1、1.0.5、1.0.5.1 和 1.0.5.2 的审核摘要，升级时可以保留增强数据。
 
-桌面端五个标签页的内容区共用 1160 像素的宽度上限，切换时左右边缘对齐。移动端沿用原有自适应布局。页面右侧的滚动条保持隐藏，仍可用滚轮或触控板滚动。
+桌面端七个标签页的内容区共用 1160 像素的宽度上限，切换时左右边缘对齐。小屏幕上的七个标签分两行，保持原有圆角分段样式。页面右侧的滚动条保持隐藏，仍可用滚轮或触控板滚动。
 
-先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，点击侧栏「插件」下方的「Harness增强」即可使用五个标签页。两个来源间切换需先卸载原来源。
+先升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，点击侧栏「插件」下方的「Harness增强」即可使用七个标签页。两个来源间切换需先卸载原来源。要保留数据，请不要勾选删除私有数据。
+
+扩展管理、网页选取和运行需另行[安装浏览器助手](browser-extension/README.md)。执行 `pnpm browser:pack` 生成 `build/harness-browser.zip`。生产构建提供 [ZIP 下载](http://127.0.0.1:8091/static/harness-browser.zip)。解压或直接加载主仓的 `browser-extension`，更新后重载扩展并刷新 Harness。浏览器助手仅与 `http://127.0.0.1:8091` 和 `https://chat.567890123.xyz` 的顶层 `/`、`/index.html` 页面通信。
 
 清单的可选 `pageTitle` 仅用于独立页面及侧栏，缺省沿用 `name`。增强发行文件只申请 `enhance`。宿主校验发行 ID、版本、来源和 [预置摘要](src/services/enhance/release.ts)，并核验缓存字节、安装授权、安装代次与当前页面所有权。市场更新时先用 `npm run index` 和 `npm test` 生成并检查索引，核对实际文件后同步更新宿主支持的版本、摘要和测试。官方和第三方插件的远程脚本变更默认每天提醒一次，继续使用已批准的缓存。后台[静态读取](src/services/plugins/releaseInfo.ts)同 ID 的版本声明，只有当前版本不满足[最低版本](examples/plugins/README.md#发布更新与最低版本)时才因版本限制暂停。增强插件还须先通过预置摘要校验，新要求才生效。点击「查看更新」后才在沙箱中检查新脚本，核对权限后点击「确认更新」即可保留增强数据并恢复使用。离线时仅沿用已验证且未暂停的本地副本。
 
-宿主只为已批准的增强版本挂载 [原生页面](src/components/enhance/Enhance.tsx) 和 [运行服务](src/services/enhance/start.ts)。沙箱没有新增 RPC。页面关闭后能力继续生效，停用、撤权或失去页面所有权会中止连接并清空插件内存状态。默认卸载保留增强数据。勾选删除私有数据后，卸载事务会清空 `enhance`、`skills` 和以时间索引的 `requests` 存储，包括已导入的技能和会话选择。聊天记录保留。
+宿主只为已批准的增强版本挂载 [原生页面](src/components/enhance/Enhance.tsx) 和 [运行服务](src/services/enhance/start.ts)。沙箱没有新增 RPC。离开增强页面后，已启用的宿主 MCP 和技能仍有效。卸载连接组件会关闭助手端口并取消关联的选取和任务。停用、撤权或失去页面所有权会中止对应连接。助手的来源授权可在「断开并撤权」中清除。停止任务不能回滚已提交的操作。试用的自定义脚本可能需刷新目标网页才能结束，外部管理器独立安装的脚本由用户自行管理。默认卸载保留增强数据。勾选删除私有数据后，卸载事务会清空 `enhance`、`skills` 和以时间索引的 `requests` 存储，包括已导入的技能、会话选择、分组、场景、脚本及历史、任务、记录和项目绑定。聊天记录保留。
 
 ### 会话管理
 
@@ -154,7 +156,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 - 供应商维度使用 API 连接设置中的名称。同一模型经不同 API 连接调用时分开统计，不同模型经同一连接调用时合并统计。模型品牌与 Logo 保留在模型维度。历史补录缺少连接名称时显示未知供应商。点时间查看会话、工具等详情。速度按输出 Token 除以请求总秒数计算。首字为发送至首个非空正文或思考片段的耗时。分组汇总时用有记录请求的输出总量除以对应总时长，首字取均值。成功率按完成数除以已结束请求数计算。
 - 总成本按 [models.dev](https://models.dev/api.json) 的本地参考价估算，区分新增输入、缓存写入、命中和输出。计价优先匹配完整模型 ID，可回退到唯一的 OpenRouter 短名称。缺少缓存拆分或缓存价格时相应输入按普通输入价估算。当前固定汇率为 [2026-12-28 的 1 美元兑 6.6831 元](https://api.frankfurter.dev/v1/2026-12-28?base=USD&symbols=CNY)。缺少价格、输入或输出的请求以及图片请求不计价，界面标注可估价数量。实际账单还可能受渠道、套餐、工具及多模态定价影响。维护者可用 `pnpm exec tsx scripts/sync-usage-prices.ts` 更新本地参考价，汇率在 [pricing.ts](src/services/enhance/pricing.ts) 中独立维护。浏览器统计时不联网。
 
-### 五个模块的数据路径
+### 七个模块的数据路径
 
 - **MCP** 由浏览器直连允许跨域的公网 HTTPS Streamable HTTP 服务。本机 Node 和 Cloudflare Workers 均不代转 MCP，不启动 stdio、不支持旧版独立 SSE 传输或交互式 OAuth。添加时可填 Bearer，令牌保存在本机 IndexedDB，未使用模型密钥保险库加密。请使用受信任的设备和服务。更换地址须重填令牌。导出 JSON 不含令牌，导入后默认停用。服务需要允许网页来源及 POST、Content-Type、Authorization、Mcp-Session-Id、MCP-Protocol-Version。有状态服务应暴露 Mcp-Session-Id，支持时可允许 DELETE。仅使用 HTTPS 原始地址，不接受查询参数、重定向或 URL 认证。
 - [协议实现](src/services/enhance/protocol.ts) 支持 2025-11-25、2025-06-18、2025-03-26。初始化后分页发现工具，识别 JSON 和 SSE 返回，支持取消与会话结束。最多 32 台服务器，每台 32 页、256 个工具，每次响应至多 1 MiB。发现超时 20 秒，调用 60 秒。服务器 ID 和工具名称共同决定模型别名，单个工具可以关闭。只声明符合现有插件 schema 子集的工具，模型预算按原有 64 项、64 KiB 上限进一步裁剪。每次实际调用前均显示目的地址及参数，用户拒绝则不发送。工具内容按外部数据处理，结果进入原工具循环，文本按原策略截断。会话过期不自动重放可能有副作用的请求。多媒体块只显示类型，文本和结构化结果可用于后续推理。
@@ -162,11 +164,13 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 - **会话管理** 订阅原聊天和图片状态，旧摘要分批补齐模式和已用模型。筛选时间以当前排序字段为准。打开、重命名、删除和导出沿用宿主操作。批量删除逐条执行，先停止生成再清理资源。选中项导出遵循原历史 ZIP 格式和原有附件规则。恢复 ZIP 仍使用原有全量覆盖导入。
 - **用量统计** 在模型请求发出时开始记录，同一请求的累计帧按字段覆盖。主对话、摘要、插件模型调用、模型测试、图片请求分别记录。工具跟进和重试各有自己的请求记录。计数依据实际派发及服务商报告的工具事件和返回的有效图片。时间按浏览器本地日历筛选，导出 UTC 时间或时间戳。缺少上报标为未知或部分，输入估算单列。只保存请求元数据，聊天标题在显示时从现有列表关联。手动补录仅采纳首次启用前创建、有上报、已完成、一次尝试且无工具步骤的回答，按会话与消息去重。提供商未知，时间取回答创建时间。跨工具轮次、重试和缺失上报的快照无法还原整轮消耗。删除聊天不会删除独立统计。关闭记录期间的请求不自动回填。
 
-- **设置** 在「用量统计」右侧。[斜杠命令](src/services/enhance/slash.ts)的总开关、技能调用和 `/skills` 默认开启。可分别开启 `/mcp`、`/sessions`、`/usage` 和 `/settings`。确认页面命令只移除输入中的命令并打开对应标签页，保留草稿，不发送消息或执行工具。同名时优先显示完全匹配的技能。关闭总开关或「调用技能」会暂停已选技能，保留各会话选择，重新开启后恢复。偏好保存在本机 `enhance` 存储的 `config.slash` 中，可点击「恢复默认」重置。
+- **扩展接入** 的[浏览器客户端](src/services/enhance/browser/client.ts)按授权读取实时列表。收藏、锁、别名、排序、实际操作次数、场景和上次成功变更前的状态随 `enhance` 存储中的 `browser` 保存。助手用 `chrome.storage.session` 按 Harness 来源保存读取和管理授权。真实启停、卸载及批量变更在扩展窗口确认，失败项单独显示。
+- **脚本接入** 的[脚本库](src/services/enhance/scripts/library.ts)按文本保存脚本、元数据、来源会话与历史。任务、可选的最近 200 条运行记录、默认管理器和项目绑定也使用 `browser`。网页授权仅在助手内存中关联标签页、来源和文档，导航或服务工作线程重启后需重新授权。[任务校验](browser-extension/plan.js)供编辑器、助手和导出脚本共用。结果独立于运行记录，导出和选行发送由用户发起。
+- **设置** 在「用量统计」右侧。浏览器与自动化区域可撤销页面授权、控制所选页面信息的 AI 使用和本地记录，清除自动化数据只删除任务和运行记录。项目绑定在进入项目时提供手动入口。[斜杠命令](src/services/enhance/slash.ts)的总开关、技能调用和 `/skills` 默认开启。可分别开启 `/mcp`、`/extensions`、`/scripts`、`/sessions`、`/usage` 和 `/settings`。确认页面命令只移除输入中的命令并打开对应标签页，保留草稿，不发送消息或执行工具。同名时优先显示完全匹配的技能。关闭总开关或「调用技能」会暂停已选技能，保留各会话选择，重新开启后恢复。偏好保存在本机 `enhance` 存储的 `config.slash` 中，可点击「恢复默认」重置。
 
 ### 本机验收
 
-主程序执行 `pnpm type`、`pnpm lint`、`pnpm test` 和 `pnpm build`。浏览器验收使用 `pnpm start` 的 8091 生产服务。两个仓库作为同级目录，准备 Python 3.11+、Playwright、cryptography 和 Google Chrome，运行 `python -X utf8 tests/enhance_browser.py` 和 `python -X utf8 tests/skills_browser.py`。脚本用隔离浏览器、同级市场索引和原文件、模拟模型流与仅绑定回环地址的临时 HTTPS 服务。临时证书只对测试浏览器有效。用 `ENHANCE_SHOTS` 指定截图目录。联合用例用两个模型请求、一次 MCP 调用和重复累计帧验证输入 250、输出 50、总计 300 Token，再检查重命名、重载和打开历史。
+主程序执行 `pnpm type`、`pnpm lint`、`pnpm test` 和 `pnpm build`。浏览器验收使用 `pnpm start` 的 8091 生产服务。两个仓库作为同级目录，准备 Python 3.11+、Playwright、cryptography 和 Google Chrome，运行 `python -X utf8 tests/enhance_browser.py` 和 `python -X utf8 tests/skills_browser.py`。额外安装 Playwright Chromium 后运行 `python -X utf8 tests/enhance_web_browser.py`，见[验收记录](VERIFICATION.md)。脚本用隔离浏览器、同级市场索引和原文件、模拟模型流与仅绑定回环地址的临时 HTTPS 服务。临时证书只对测试浏览器有效。用 `ENHANCE_SHOTS` 指定截图目录。联合用例用两个模型请求、一次 MCP 调用和重复累计帧验证输入 250、输出 50、总计 300 Token，再检查重命名、重载和打开历史。
 
 ## 调用信息与身份来源
 

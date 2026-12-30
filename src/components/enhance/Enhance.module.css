@@ -19,7 +19,11 @@
     font-size: 19px;
   }
   .tabs {
-    width: 536px;
+    width: 752px;
+    flex-wrap: wrap;
+    button {
+      flex: 1 0 92px;
+    }
     margin: 0 auto 24px;
     button {
       white-space: nowrap;
@@ -43,7 +47,7 @@
 }
 .content.sessions {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 0 77px;
   flex-direction: column;
   margin-bottom: 8px;
   min-height: min(340px, 65dvh);
@@ -107,7 +111,12 @@
   &:hover:enabled .preferenceName {
     color: var(--dsw-alias-brand-text);
   }
+  > span:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   > span:last-child {
+    margin-right: 5px;
     pointer-events: none;
   }
 }
@@ -122,7 +131,9 @@
     min-width: 96px;
     padding: 3px 8px;
     border-radius: 6px;
-    font: 13px/20px ui-monospace, monospace;
+    font:
+      13px/20px ui-monospace,
+      monospace;
     background: var(--hover);
   }
 }
@@ -251,9 +262,14 @@
     padding: 0 12px;
   }
 }
+@container (max-width: 650px) {
+  .content .tabs button {
+    flex: 1 0 24%;
+  }
+}
 @container (max-width: 380px) {
   .content .tabs button {
-    flex: 1 0 auto;
+    flex: 1 0 24%;
     font-size: 12px;
   }
   .preferenceName {

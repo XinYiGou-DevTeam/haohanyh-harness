@@ -394,7 +394,11 @@ def local(browser):
         v = p.locator("[data-plugin-view]")
         for tab in ("MCP", "Skills", "会话管理", "用量统计", "设置"):
             button(v, tab).click()
-            expect(p.locator("main h2")).to_be_visible()
+            if tab == "设置":
+                for name in ["斜杠命令", "浏览器与自动化", "项目浏览器配置"]:
+                    expect(v.get_by_role("heading", name=name, exact=True)).to_be_visible()
+            else:
+                expect(p.locator("main h2")).to_be_visible()
             expect(v).to_have_css("scrollbar-width", "none")
         assert not errors and not posts and not rpc, errors
         dialog = p.get_by_role("dialog")
@@ -620,7 +624,7 @@ def check_tab_widths(p):
     for width, expected in [(2560, 1160), (390, 370)]:
         p.set_viewport_size({"width": width, "height": 900})
         edges = set()
-        for tab in ("会话管理", "用量统计", "设置", "Skills", "MCP"):
+        for tab in ("会话管理", "用量统计", "设置", "Skills", "扩展接入", "脚本接入", "MCP"):
             button(view, tab).click()
             left, right = view.locator("h2").first.evaluate(
                 """h => {
@@ -683,7 +687,7 @@ def combined(browser):
         expect(frame.locator("output")).to_have_text("3 个字符 · 1 行")
         click("Harness增强")
         expect(v.locator("header")).to_contain_text("Harness增强")
-        expect(v.locator("header")).to_contain_text("1.0.4.1")
+        expect(v.locator("header")).to_contain_text("1.0.5.3")
         assert p.title().startswith("Harness增强")
         check_tab_widths(p)
         click("添加服务器")
@@ -727,7 +731,7 @@ def combined(browser):
         expect(v).to_contain_text("已连接")
         click("Skills")
         expect(v).to_contain_text("travel-guide")
-        click("← 返回对话")
+        click("返回对话")
         expect(button(p, "Harness增强")).to_be_focused()
         editor = p.locator("#chat-input")
         editor.press_sequentially("/travel")
@@ -851,7 +855,7 @@ def combined(browser):
         p.emulate_media(color_scheme="light")
         click("Skills")
         v.get_by_label("travel-guide").uncheck()
-        click("← 返回对话")
+        click("返回对话")
         expect(token).to_have_count(0)
         send("拒绝测试")
         click("拒绝")
@@ -871,7 +875,7 @@ def combined(browser):
         click("用量统计")
         expect(metrics.nth(1)).to_have_text(str(count))
         v.get_by_label("记录用量").uncheck()
-        click("← 返回对话")
+        click("返回对话")
         for title in ["反向删除", "批量一", "批量二"]:
             click("开启新对话")
             send(title)

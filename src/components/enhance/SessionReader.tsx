@@ -1,3 +1,4 @@
+import { ScriptSource } from './ProjectPrompt.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useText, download, Empty } from './common.js'
 import { ModelIcon } from '../base/ModelLabel.js'
@@ -654,14 +655,16 @@ export function SessionReader({
             ) : (
               visible.map((turn) => (
                 <article className={s.turn} key={turn.id}>
-                  <Transcript
-                    turn={turn}
-                    mode={mode}
-                    expanded={expanded}
-                    query={query}
-                    format={format}
-                    sessionId={item.id}
-                  />
+                  <ScriptSource.Provider value={item.id}>
+                    <Transcript
+                      turn={turn}
+                      mode={mode}
+                      expanded={expanded}
+                      query={query}
+                      format={format}
+                      sessionId={item.id}
+                    />
+                  </ScriptSource.Provider>
                 </article>
               ))
             )}

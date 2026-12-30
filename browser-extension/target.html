@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>Harness Browser</title><link rel="stylesheet" href="style.css">
+<body style="width:320px"><h1>Harness Browser</h1><strong id="site"></strong>
+<p>仅将当前标签页授权给选定的 Harness 来源。刷新或跨站后请重新授权。<br>Share only this tab with the selected Harness origin. Reauthorize after navigation.</p>
+<select id="origin"><option>http://127.0.0.1:8091</option><option>https://chat.567890123.xyz</option></select>
+<label><input id="pick" type="checkbox">元素选择 / Element picker</label>
+<label><input id="run" type="checkbox">自动化 / Automation</label>
+<label><input id="trial" type="checkbox">单次脚本试用 / Script trial</label>
+<button id="share">授权此页 / Share tab</button><button id="settings">助手设置 / Settings</button><p role="status"></p><script src="target.js"></script></body>

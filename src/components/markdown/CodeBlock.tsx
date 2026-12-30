@@ -1,3 +1,4 @@
+import { SaveCode } from '../enhance/ProjectPrompt.js'
 import { useTranslate } from '../../i18n/index.js'
 import { memo, useEffect, useMemo, useReducer, useState } from 'react'
 import Prism from 'prismjs'
@@ -50,6 +51,7 @@ const CodeInfoRow = ({
       ) : (
         <span className={styles.name}>{infostring}</span>
       )}
+      {!onToggleDiagram && <SaveCode code={code} className={styles.button} />}
       <button
         type="button"
         className={styles.button}

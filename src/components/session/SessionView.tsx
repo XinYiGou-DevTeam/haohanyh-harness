@@ -1,3 +1,4 @@
+import { ScriptSource, ProjectPrompt } from '../enhance/ProjectPrompt.js'
 import clsx from 'clsx'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
@@ -54,15 +55,18 @@ export const SessionView = ({
           {title}
         </header>
       )}
-      <MessageList
-        session={session}
-        streaming={streaming}
-        footer={
-          <div className={styles.inputContainer}>
-            <ChatInput sessionId={session.id} lockedMode={mode} />
-          </div>
-        }
-      />
+      <ScriptSource.Provider value={streaming ? undefined : session.id}>
+        <MessageList
+          session={session}
+          streaming={streaming}
+          footer={
+            <div className={styles.inputContainer}>
+              <ProjectPrompt />
+              <ChatInput sessionId={session.id} lockedMode={mode} />
+            </div>
+          }
+        />
+      </ScriptSource.Provider>
     </div>
   )
 }

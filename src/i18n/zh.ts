@@ -5,6 +5,8 @@ export const zh = {
   slashPages: '页面快捷入口',
   slashMcp: 'MCP 服务器',
   slashSessions: '会话管理',
+  slashExtensions: '扩展接入',
+  slashScripts: '脚本接入',
   slashUsage: '用量统计',
   slashSettings: '斜杠命令设置',
   skillStorageError: '技能读写失败，请检查浏览器存储空间并刷新页面。',

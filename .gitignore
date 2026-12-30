@@ -38,6 +38,8 @@ tests/*
 !tests/chat_memory_browser.py
 !tests/plugin*.test.ts
 !tests/enhance.test.ts
+!tests/enhance_web.test.ts
+!tests/enhance_web_browser.py
 !tests/enhance_browser.py
 !tests/skills.test.ts
 !tests/skills_browser.py

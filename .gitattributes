@@ -1,1 +1,3 @@
 examples/plugins/*.plugin.js text eol=lf
+browser-extension/** text=auto eol=lf
+browser-extension/icons/*.png binary

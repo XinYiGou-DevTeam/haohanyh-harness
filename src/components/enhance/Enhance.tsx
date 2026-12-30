@@ -5,6 +5,10 @@ import type { EnhanceTab } from '../../services/enhance/slash.js'
 import { useTranslate } from '../../i18n/index.js'
 import { useText } from './common.js'
 import { Servers } from './Servers.js'
+import { Extensions } from './extensions/Extensions.js'
+import { ProjectSettings } from './ProjectSettings.js'
+import { BrowserSettings } from './automation/Records.js'
+import { Scripts } from './scripts/Scripts.js'
 import { Skills } from './Skills.js'
 import { Sessions } from './Sessions.js'
 import { Usage } from './Usage.js'
@@ -21,6 +25,8 @@ export function Enhance({ close, initialTab }: { close: () => void; initialTab?:
   const tabs: [EnhanceTab, string][] = [
     ['mcp', 'MCP'],
     ['skills', 'Skills'],
+    ['extensions', l('扩展接入', 'Extensions')],
+    ['scripts', l('脚本接入', 'Userscripts')],
     ['sessions', t('slashSessions')],
     ['usage', t('slashUsage')],
     ['settings', t('settings')],
@@ -41,12 +47,20 @@ export function Enhance({ close, initialTab }: { close: () => void; initialTab?:
         <Servers />
       ) : tab === 'skills' ? (
         <Skills openSettings={() => set('settings')} />
+      ) : tab === 'extensions' ? (
+        <Extensions />
+      ) : tab === 'scripts' ? (
+        <Scripts />
       ) : tab === 'sessions' ? (
         <Sessions close={close} />
       ) : tab === 'usage' ? (
         <Usage />
       ) : (
-        <SlashSettings />
+        <>
+          <SlashSettings />
+          <BrowserSettings />
+          <ProjectSettings />
+        </>
       )}
     </div>
   )

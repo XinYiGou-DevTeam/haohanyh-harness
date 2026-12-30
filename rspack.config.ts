@@ -1,3 +1,4 @@
+import { packBrowser } from './scripts/browser.ts'
 import { createGateway } from './server/gateway.ts'
 import { legalPages } from './scripts/legalPages.ts'
 import { readFileSync } from 'node:fs'
@@ -6,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from '@rspack/cli'
 import { rspack, type Configuration } from '@rspack/core'
 
+packBrowser()
 const dev = process.env.NODE_ENV !== 'production'
 const localPort = Number(process.env.PORT || (dev ? 8092 : 8091))
 const targets = ['chrome >= 105', 'edge >= 105', 'safari >= 16', 'firefox >= 110']
@@ -89,13 +91,26 @@ export const createConfig = ({
       meta: { 'application-version': version },
     }),
     new rspack.DefinePlugin({
+      __TASK_RUNTIME__: JSON.stringify(
+        ['plan', 'page']
+          .map((file) =>
+            readFileSync(path.resolve(root, 'browser-extension', file + '.js'), 'utf8').replace(
+              /^export /gm,
+              ''
+            )
+          )
+          .join('\n')
+      ),
       __API_ORIGIN__: JSON.stringify(apiOrigin),
-      __PLUGIN_SYNC_ORIGIN__: JSON.stringify(process.env.PLUGIN_SYNC_ORIGIN ?? (local ? 'https://chat.567890123.xyz' : 'self')),
+      __PLUGIN_SYNC_ORIGIN__: JSON.stringify(
+        process.env.PLUGIN_SYNC_ORIGIN ?? (local ? 'https://chat.567890123.xyz' : 'self')
+      ),
       __LOCAL_GATEWAY__: JSON.stringify(local),
     }),
     ...legalPages(root),
     new rspack.CopyRspackPlugin({
       patterns: [
+        { from: path.resolve(root, 'build/harness-browser.zip'), to: 'static/harness-browser.zip' },
         { from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' },
         { from: path.resolve(root, 'legal/reader.css'), to: 'static/legal/reader.css' },
       ],

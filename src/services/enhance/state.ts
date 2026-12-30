@@ -1,3 +1,4 @@
+import { library as browserDefaults, type Library as BrowserLibrary } from './browser/library.js'
 import { create } from 'zustand'
 import { pluginDB, transaction, type Installed } from '../plugins/db.js'
 import { check } from '../plugins/schema.js'
@@ -38,7 +39,8 @@ type Config = {
   filter: Preferences
 }
 export type Access = { item: Installed; current: () => boolean; controller: AbortController }
-const defaults = (): Config & Library => ({
+const defaults = (): Config & Library & { browser: BrowserLibrary } => ({
+  browser: browserDefaults(),
   slash: normalizeSlash(),
   skills: [],
   selected: {},
@@ -58,7 +60,8 @@ const defaults = (): Config & Library => ({
     ascending: false,
   },
 })
-type State = Config & Library & { access?: Access; error: boolean; revision: number }
+type State = Config &
+  Library & { browser: BrowserLibrary; access?: Access; error: boolean; revision: number }
 export const useEnhance = create<State>(() => ({ ...defaults(), error: false, revision: 0 }))
 export const state = useEnhance.getState
 // When a page is reloaded, the first send can race local grant lookup and the remote digest check.
@@ -109,9 +112,10 @@ export async function activate(access: Access) {
   if (!current()) {
     return
   }
-  const [config, library] = await Promise.all([
+  const [config, library, browser] = await Promise.all([
     db.get('enhance', 'config') as Promise<Config | undefined>,
     db.get('skills', 'config') as Promise<Library | undefined>,
+    db.get('enhance', 'browser') as Promise<BrowserLibrary | undefined>,
   ])
   if (current() && (await db.get('enhance', 'historyBefore')) === undefined && current()) {
     await db.put('enhance', Date.now(), 'historyBefore')
@@ -121,6 +125,7 @@ export async function activate(access: Access) {
     useEnhance.setState({
       ...defaults(),
       ...config,
+      browser: { ...browserDefaults(), ...browser },
       slash: normalizeSlash(config?.slash),
       skills: library?.skills ?? [],
       selected: library ? validSelections(library) : {},
@@ -160,6 +165,43 @@ export function change(patch: Partial<Config>) {
         if (state()[key] === patch[key]) {
           useEnhance.setState({ [key]: before[key] })
         }
+      }
+      storageError()
+    }
+    return false
+  })
+}
+
+export function saveBrowser(patch: Partial<BrowserLibrary>) {
+  const { access, browser: before } = state()
+  if (!allowed(access)) {
+    return Promise.resolve(false)
+  }
+  const browser = { ...before, ...patch }
+  if (patch.groups) {
+    browser.customGroups = true
+  }
+  if (patch.scenes || patch.scripts) {
+    const names = new Set(browser.scenes.map((s) => s.name))
+    const ids = new Set(browser.scripts.map((s) => s.id))
+    browser.projects = {}
+    for (const [id, binding] of Object.entries(patch.projects ?? before.projects)) {
+      const scene = names.has(binding.scene) ? binding.scene : ''
+      const scripts = binding.scripts.filter((k) => ids.has(k))
+      if (scene || scripts.length) {
+        browser.projects[id] = { scene, scripts }
+      }
+    }
+  }
+  useEnhance.setState({ browser })
+  return transaction(async (tx) => {
+    check(allowed(access), 'pluginStale')
+    await tx.objectStore('enhance').put(browser, 'browser')
+    return true
+  }).catch(() => {
+    if (allowed(access)) {
+      if (state().browser === browser) {
+        useEnhance.setState({ browser: before })
       }
       storageError()
     }

@@ -1,3 +1,4 @@
+import { ProjectPrompt } from '../enhance/ProjectPrompt.js'
 import { BrandMark } from '../base/Brand.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { ChatInput } from '../chatInput/ChatInput.js'
@@ -12,7 +13,11 @@ export const Welcome = () => {
   const mode = useSettings((state) => state.mode)
   const t = useTranslate()
   const title = t(
-    mode === 'chat' ? 'welcomeTitleChat' : mode === 'image' ? 'welcomeTitleImage' : 'welcomeTitleAdvanced'
+    mode === 'chat'
+      ? 'welcomeTitleChat'
+      : mode === 'image'
+        ? 'welcomeTitleImage'
+        : 'welcomeTitleAdvanced'
   )
   return (
     <div className={styles.container}>
@@ -25,6 +30,7 @@ export const Welcome = () => {
           <h1 className={styles.greeting}>{title}</h1>
         </div>
         <div className={styles.inputContainer}>
+          <ProjectPrompt />
           <ChatInput sessionId={null} />
         </div>
       </div>

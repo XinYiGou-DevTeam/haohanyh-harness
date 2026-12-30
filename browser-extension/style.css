@@ -1,0 +1,49 @@
+html {
+  color-scheme: light dark;
+  font:
+    15px/1.6 system-ui,
+    sans-serif;
+}
+body {
+  max-width: 540px;
+  padding: 24px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+h1 {
+  font-size: 19px;
+}
+label,
+li {
+  display: block;
+  margin: 12px 0;
+}
+li {
+  border-bottom: 1px solid #8884;
+  padding-bottom: 10px;
+  unicode-bidi: plaintext;
+}
+ul {
+  padding: 0;
+}
+button,
+select,
+input {
+  box-sizing: border-box;
+  max-width: calc(100% - 8px);
+  font: inherit;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid #8887;
+  margin: 4px;
+}
+button {
+  cursor: pointer;
+}
+button:first-of-type {
+  background: #365fcc;
+  color: white;
+}
+p {
+  opacity: 0.8;
+}

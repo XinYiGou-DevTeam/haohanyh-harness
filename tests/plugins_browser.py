@@ -89,14 +89,16 @@ def check(browser):
         install(p,ROOT/'plugin-demo.plugin.js')
         install(p,BASE+'line-counter.plugin.js')
         click('管理来源');p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引')
-        expect(button(p,'检查插件')).to_have_count(4)
+        expect(p.get_by_role('article')).to_have_count(4)
+        expect(button(p,'检查插件')).to_have_count(2)
+        expect(button(p,'详情')).to_have_count(2)
         assert network==[BASE+'line-counter.plugin.js',BASE+'index.json']
         button(p.get_by_role('article').filter(has_text='文件分析图表'),'检查插件').click();click('确认安装');expect(p.get_by_role('dialog')).to_have_count(0)
         esc();expect(p.locator('iframe')).to_have_count(0)
         print('link, file, cancel, index OK')
         click('插件实验室');frame=p.frame_locator('iframe[title="plugin-demo"]')
         expect(frame.locator('h2')).to_contain_text('Hello');frame.get_by_text('readFile').click();expect(frame.locator('pre')).not_to_be_empty()
-        click('← 返回对话');send('calc')
+        click('返回对话');send('calc')
         assert [t['function']['name'] for t in posts[0]['tools']]==['demo_add']
         assert posts[1]['messages'][-1]['content']=='42'
         assert 'plugin-demo' not in str(posts) and 'demo_add' in posts[0]['messages'][0]['content']
@@ -112,7 +114,7 @@ def check(browser):
         frame.get_by_text('complete').click();expect(button(p,'拒绝')).to_be_focused();p.keyboard.press('Tab');expect(button(p,'确认允许')).to_be_focused();p.keyboard.press('Enter')
         expect(frame.locator('pre')).to_contain_text('fixture-answer');assert 'tools' not in posts[-1] and len(posts[-1]['messages'])==1
         frame.get_by_text('sendMessage').click();expect(button(p,'拒绝')).to_be_focused();click('确认允许');expect(p.get_by_role('dialog')).to_have_count(0)
-        click('← 返回对话');expect(editor).to_have_text('draft\nHello');assert len(posts)==3
+        click('返回对话');expect(editor).to_have_text('draft\nHello');assert len(posts)==3
         click('发送');expect(p.locator('.ds-assistant-message-main-content')).to_have_count(2)
         assert posts[-1]['messages'][-1]['content']=='draft\nHello'
         p.evaluate('''() => {window.showDirectoryPicker=async()=>{
@@ -130,14 +132,14 @@ def check(browser):
         expect(prompt).to_contain_text('plugin-demo.txt');button(prompt,'拒绝').press('Enter')
         expect(p.get_by_role('dialog')).to_have_count(0);expect(frame.locator('pre')).not_to_be_empty()
         assert not p.evaluate("async()=>!!await dir.getFileHandle('plugin-demo.txt').catch(()=>null)")
-        frame.get_by_text('writeFile').press('Enter');button(prompt,'允许修改').press('Enter');expect(frame.locator('pre')).to_contain_text('plugin-demo.txt');click('← 返回对话')
+        frame.get_by_text('writeFile').press('Enter');button(prompt,'允许修改').press('Enter');expect(frame.locator('pre')).to_contain_text('plugin-demo.txt');click('返回对话')
         assert p.evaluate("async()=>await (await (await dir.getFileHandle('plugin-demo.txt')).getFile()).text()")=='Hello'
         send('write');click('允许修改');expect(p.locator('.ds-assistant-message-main-content')).to_have_count(5)
         read="async()=>await (await (await dir.getFileHandle('plugin-demo.txt')).getFile()).text()"
         assert p.evaluate(read)=='approved'
         button(p.locator('main'),'权限').click();p.get_by_role('option',name='完全权限',exact=True).click()
         p.get_by_role('dialog',name='确认启用完全权限？').get_by_role('checkbox').check();click('启用完全权限')
-        click('插件实验室');frame.get_by_text('writeFile').press('Enter');expect(frame.locator('pre')).to_contain_text('plugin-demo.txt');click('← 返回对话');assert p.evaluate(read)=='Hello'
+        click('插件实验室');frame.get_by_text('writeFile').press('Enter');expect(frame.locator('pre')).to_contain_text('plugin-demo.txt');click('返回对话');assert p.evaluate(read)=='Hello'
         send('write');expect(p.locator('.ds-assistant-message-main-content')).to_have_count(6);assert p.evaluate(read)=='approved'
         send('charts');cards=p.locator('iframe[title="file-insights"]');expect(cards).to_have_count(2)
         for i in range(2):expect(cards.nth(i).content_frame.locator('svg')).to_be_visible()
@@ -149,7 +151,7 @@ def check(browser):
         expect(cards).to_have_count(0)
         p.set_viewport_size({'width':1320,'height':980});p.evaluate('scroller.scrollTop=scroller.scrollHeight');expect(cards).to_have_count(2)
         click('文件分析图表');expect(cards).to_have_count(1);cards.first.content_frame.get_by_text('统计工作区').press('Enter')
-        expect(cards.first.content_frame.locator('svg')).to_be_visible();click('← 返回对话');expect(cards).to_have_count(2)
+        expect(cards.first.content_frame.locator('svg')).to_be_visible();click('返回对话');expect(cards).to_have_count(2)
         p.emulate_media(color_scheme='dark');expect(cards.first.content_frame.locator('rect').first).to_have_attribute('fill','#7edbc6')
         manager(p);button(p.get_by_role('article').filter(has_text='文件分析图表'),'停用插件').click()
         expect(button(p,'停用插件')).to_have_count(2)
