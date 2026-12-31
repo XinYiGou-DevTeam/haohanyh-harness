@@ -1,6 +1,7 @@
-"""Sidebar navigation and local catalog on the production service, with isolated browser data."""
+"""Sidebar navigation and market discovery on the production service, with isolated browser data."""
 from playwright.sync_api import expect, sync_playwright
-from plugins_browser import BASE, MARKET, ROOT, URL, button, manager, setup
+from plugins_browser import MARKET, REPO, URL, button, manager, setup
+from plugin_fixtures import BASE, CUSTOM, upload
 import json
 
 
@@ -54,49 +55,44 @@ def check(browser):
         menu.click()
         with p.expect_file_chooser() as chooser:
             p.get_by_role('menuitem', name='从文件添加').click()
-        chooser.value.set_files(ROOT / 'line-counter.plugin.js')
+        chooser.value.set_files(upload('fixture-paging'))
         expect(p.get_by_role('dialog', name='核对并授权')).to_be_visible()
         button(p, '取消').click()
         expect(view.get_by_role('article')).to_have_count(0)
-        catalog = json.loads((ROOT / 'index.json').read_text('utf8'))['plugins']
-        button(view, '管理来源').click()
-        button(view, '离线示例').click()
-        button(view, '管理来源').click()
+        catalog = CUSTOM['plugins']
         for entry in catalog:
-            button(view, '发现').click()
-            expect(view.get_by_role('article')).to_have_count(len(catalog))
-            expect(p.locator('iframe')).to_have_count(0)
+            button(view, '添加插件').click()
+            p.locator('header input[accept=".js"]').set_input_files(upload(entry['id']))
             row = view.get_by_role('article').filter(has_text=entry['name'])
-            button(row, '检查插件').click()
             review = p.get_by_role('dialog', name='核对并授权')
             expect(review).to_contain_text(entry['sha256'])
             expect(review).to_contain_text('本地文件')
             button(review, '确认安装').click()
             expect(review).to_have_count(0)
             expect(button(row, '停用插件')).to_have_attribute('aria-checked', 'true')
-        expect(button(pages, '文字统计')).to_be_visible()
-        expect(button(sidebar, '代码行数统计')).to_have_count(0)
+        expect(button(pages, 'Page fixture')).to_be_visible()
+        expect(button(sidebar, 'Paging fixture')).to_have_count(0)
         expect(sidebar.get_by_text('插件页面', exact=True)).to_have_count(0)
         assert nav.evaluate("e => e.nextElementSibling.getAttribute('aria-label') === '插件页面'")
         p.goto(URL + '#plugins/not-installed')
         expect(p).to_have_url(URL + '#plugins')
-        p.goto(URL + '#plugins/text-stats')
-        expect(p.locator('[data-plugin-view] strong')).to_have_text('文字统计')
+        p.goto(URL + '#plugins/fixture-page')
+        expect(p.locator('[data-plugin-view] strong')).to_have_text('Page fixture')
         p.reload()
-        expect(p.locator('[data-plugin-view] strong')).to_have_text('文字统计')
+        expect(p.locator('[data-plugin-view] strong')).to_have_text('Page fixture')
         manager(p)
-        button(pages, '文字统计').click()
-        expect(p).to_have_url(URL + '#plugins/text-stats')
-        expect(p.locator('[data-plugin-view] strong')).to_have_text('文字统计')
+        button(pages, 'Page fixture').click()
+        expect(p).to_have_url(URL + '#plugins/fixture-page')
+        expect(p.locator('[data-plugin-view] strong')).to_have_text('Page fixture')
         p.reload()
-        expect(p).to_have_url(URL + '#plugins/text-stats')
-        expect(p.locator('[data-plugin-view] strong')).to_have_text('文字统计')
+        expect(p).to_have_url(URL + '#plugins/fixture-page')
+        expect(p.locator('[data-plugin-view] strong')).to_have_text('Page fixture')
         p.go_back()
         expect(p).to_have_url(URL + '#plugins')
         expect(view.get_by_role('switch')).to_have_count(len(catalog))
         p.go_forward()
-        expect(p).to_have_url(URL + '#plugins/text-stats')
-        expect(p.locator('[data-plugin-view] strong')).to_have_text('文字统计')
+        expect(p).to_have_url(URL + '#plugins/fixture-page')
+        expect(p.locator('[data-plugin-view] strong')).to_have_text('Page fixture')
         nav.click()
         expect(p).to_have_url(URL + '#plugins')
         expect(view.get_by_role('switch')).to_have_count(len(catalog))
@@ -105,7 +101,7 @@ def check(browser):
         button(view, '详情').click()
         with p.expect_file_chooser() as chooser:
             button(view, '检查更新').click()
-        chooser.value.set_files(ROOT / 'line-counter.plugin.js')
+        chooser.value.set_files(upload('fixture-paging'))
         expect(p.get_by_role('dialog')).to_contain_text('当前安装')
         button(p, '取消').click()
         expect(button(view, '检查更新')).to_be_focused()
@@ -192,6 +188,37 @@ def sources(browser):
         p.context.close()
 
 
+def page_settings(browser):
+    p, posts, network, errors = setup(browser)
+    try:
+        manager(p)
+        button(p, '添加插件').click()
+        p.locator('header input[accept=".js"]').set_input_files(upload('fixture-page'))
+        dialog = p.get_by_role('dialog', name='核对并授权')
+        expect(dialog).to_contain_text('无额外权限')
+        expect(dialog).to_contain_text('fixture_echo')
+        button(dialog, '确认安装').click()
+        button(p, 'Page fixture').click()
+        frame = p.frame_locator('iframe[title="fixture-page"]')
+        frame.get_by_label('样本').fill('sample')
+        expect(frame.locator('output')).to_have_text('sample')
+        button(p, '插件设置').click()
+        p.get_by_label('标记').check()
+        expect(frame.locator('output')).to_have_text('*sample')
+        p.keyboard.press('Escape')
+        p.locator('[data-plugin-view] [data-initial-focus]').click()
+        editor = p.locator('#chat-input')
+        editor.fill('echo')
+        editor.press('Enter')
+        expect(p.locator('.ds-assistant-message-main-content')).to_have_count(1)
+        assert [tool['function']['name'] for tool in posts[0]['tools']] == ['fixture_echo']
+        assert posts[-1]['messages'][-1]['content'] == '*sample'
+        assert not network and not errors, (network, errors)
+        print('PASS page and tool config')
+    finally:
+        p.context.close()
+
+
 def market(browser):
     p, posts, network, errors = setup(browser)
     try:
@@ -201,48 +228,37 @@ def market(browser):
         card = view.get_by_role('button', name='haohanyh-community-market')
         expect(card.locator('strong')).to_have_text('haohanyh-community-market')
         expect(card.locator('small')).to_have_text('Haohanyh Harness 官方制作的开放插件市场，为每位使用用户提供非凡能力')
-        expect(view.get_by_text('内置示例', exact=True)).to_have_count(0)
-        expect(view.get_by_text('随应用提供 · 仅本机', exact=True)).to_have_count(0)
-        expect(view.get_by_role('link', name='插件示例与教程')).to_have_attribute('href', repo)
+        button(view, '管理来源').click()
+        expect(view.locator('form button')).to_have_count(2)
+        button(view, '管理来源').click()
+        expect(view.get_by_role('link', name='插件制作教程')).to_have_attribute('href', repo + '/blob/main/docs/create.md')
         expect(view.get_by_role('link', name='提交插件')).to_have_attribute('href', repo + '/blob/main/CONTRIBUTING.md')
         assert not network
         index = MARKET + 'index.json'
         p.route(index, lambda route: route.abort(), times=1)
         button(view, '发现').click()
-        expect(view.get_by_role('status')).to_contain_text('已显示离线示例')
-        row = view.get_by_role('article').filter(has_text='文字统计')
-        expect(row).to_contain_text('仅本机')
+        expect(view.get_by_role('status')).to_contain_text('索引无法加载')
+        row = view.get_by_role('article')
+        expect(row).to_have_count(0)
         button(view, '刷新').click()
+        expect(row).to_have_count(1)
+        expect(row).to_contain_text('Haohanyh Harness增强')
+        expect(row).to_contain_text('1.0.7.1')
         expect(row).to_contain_text('haohanyh-community-market')
         expect(card).to_have_attribute('aria-pressed', 'true')
         expect(p.locator('iframe')).to_have_count(0)
         assert network == [index]
-        source = MARKET + 'plugins/text-stats.plugin.js'
+        entry, = json.loads((REPO / 'index.json').read_text('utf8'))['plugins']
         button(row, '检查插件').click()
         dialog = p.get_by_role('dialog', name='核对并授权')
-        expect(dialog).to_contain_text(source)
-        expect(dialog).to_contain_text('无额外权限')
-        expect(dialog).to_contain_text('text_stats')
+        expect(dialog).to_contain_text(entry['source'])
+        expect(dialog).to_contain_text(entry['sha256'])
+        expect(dialog).to_contain_text('宿主增强权限')
         button(dialog, '确认安装').click()
-        button(p, '文字统计').click()
-        frame = p.frame_locator('iframe[title="text-stats"]')
-        expect(frame.locator('output')).to_have_text('9 个字符 · 2 行')
-        frame.get_by_label('输入或粘贴文字').fill('A B')
-        expect(frame.locator('output')).to_have_text('3 个字符 · 1 行')
-        button(p, '插件设置').click()
-        p.get_by_label('忽略空白字符').check()
-        expect(frame.locator('output')).to_have_text('2 个字符 · 1 行')
-        assert network == [index, source] and not posts and not errors, (network, errors)
-        p.keyboard.press('Escape')
-        p.locator('[data-plugin-view] [data-initial-focus]').click()
-        editor = p.locator('#chat-input')
-        editor.fill('stats')
-        editor.press('Enter')
-        expect(p.locator('.ds-assistant-message-main-content')).to_have_count(1)
-        assert [tool['function']['name'] for tool in posts[0]['tools']] == ['text_stats']
-        assert posts[-1]['messages'][-1]['content'] == '4 个字符 · 2 行'
-        assert network == [index, source] and not errors, (network, errors)
-        print('PASS official index, offline fallback, retry, links, on-demand install, page and tool config')
+        button(p, 'Harness增强').click()
+        expect(p.locator('iframe[data-enhance-page]')).to_be_visible()
+        assert network == [index, entry['source']] and not posts and not errors, (network, errors)
+        print('PASS official index failure, retry, one reviewed Enhance entry, on-demand install and page')
     finally:
         p.context.close()
 
@@ -253,6 +269,7 @@ if __name__ == '__main__':
         check(browser)
         sources(browser)
         market(browser)
+        page_settings(browser)
         from enhance_versions_browser import version_reviews
         version_reviews(browser)
         browser.close()

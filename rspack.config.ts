@@ -64,12 +64,12 @@ export const createConfig = ({
     parser: { 'css/module': { namedExports: false } },
     generator: { 'css/module': { localIdentName: '[local]-[hash:6]' } },
     rules: [
-      { test: /\.(sandbox\.txt|plugin\.js)$/, type: 'asset/source' },
+      { test: /\.sandbox\.txt$/, type: 'asset/source' },
       { test: /\.module\.css$/, type: 'css/module', use: [cssLoader] },
       { test: /\.css$/, exclude: /\.module\.css$/, type: 'css', use: [cssLoader] },
       {
         test: /\.(j|t)sx?$/,
-        exclude: [/[\\/]node_modules[\\/]/, /\.plugin\.js$/],
+        exclude: /[\\/]node_modules[\\/]/,
         loader: 'builtin:swc-loader',
         options: {
           jsc: {

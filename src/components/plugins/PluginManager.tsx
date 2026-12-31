@@ -38,14 +38,13 @@ import { ManagerPrompts } from '../messages/FileToolCard.js'
 import { PluginConfig } from './PluginConfig.js'
 import { Details, PluginReview, UpdateNotice } from './PluginReview.js'
 import { AddButton, PluginLogo } from './PluginControls.js'
-import { exampleFile, examples } from './examples.js'
 import { closePlugin, PLUGIN_MANAGER, usePluginFocus, openPlugin } from './PluginView.js'
 import css from './PluginManager.module.css'
 import styles from './Plugins.module.css'
 
 const sections = ['pluginInstalled', 'pluginBrowse'] as const
 type Section = (typeof sections)[number] | 'pluginSync'
-type Source = 'market' | 'custom' | 'offline'
+type Source = 'market' | 'custom'
 export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobile: boolean }) {
   const t = useTranslate()
   const { items, pending, error, issue, ready } = usePlugins()
@@ -68,7 +67,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
   const [index, setIndex] = useState(() => readStorage('plugin-index') ?? '')
   const [source, setSource] = useState<Source>(index ? 'custom' : 'market')
   const [sources, showSources] = useState(false)
-  const [entries, setEntries] = useState<IndexEntry[] | 'offline'>()
+  const [entries, setEntries] = useState<IndexEntry[]>()
   const [notice, report] = useState(''),
     [busy, setBusy] = useState(false)
   const [candidate, review] = useState<Candidate>(),
@@ -161,28 +160,14 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
   }
   async function load(signal: AbortSignal, target: Source) {
     setEntries(undefined)
-    if (target === 'offline') {
-      setEntries('offline')
-      return true
-    }
     const custom = target === 'custom'
-    let result: IndexEntry[]
-    try {
-      result = await readIndex(custom ? index.trim() : marketIndex, signal)
-    } catch (e) {
-      if (custom || signal.aborted) {
-        throw e
-      }
-      setEntries('offline')
-      return false
-    }
+    const result = await readIndex(custom ? index.trim() : marketIndex, signal)
     if (!signal.aborted) {
       if (custom && !writeStorage('plugin-index', index.trim())) {
         report(t('pluginStore'))
       }
       setEntries(result)
     }
-    return true
   }
   function change(next: Section, target = source) {
     cancelRequest()
@@ -206,17 +191,16 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
       if (signal.aborted) {
         return
       }
-      let refreshed = true
       if (section === 'pluginInstalled') {
         await refreshSources()
       }
       if (section === 'pluginBrowse' && (source !== 'custom' || index.trim())) {
-        refreshed = await load(signal, source)
+        await load(signal, source)
       }
       if (!signal.aborted) {
         if (useSync.getState().enabled && useSync.getState().failed) {
           report(t('pluginSyncError'))
-        } else if (refreshed && !usePlugins.getState().error) {
+        } else if (!usePlugins.getState().error) {
           showToast({ key: 'pluginRefreshed', type: 'success' })
         }
       }
@@ -244,8 +228,6 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
     <p role="status">{notice}</p>
   ) : null
   const discover = section === 'pluginBrowse'
-  const local = entries === 'offline'
-  const catalog = local ? examples : entries
   const installedById = new Map(items.map((item) => [item.id, item]))
   return (
     <section
@@ -326,7 +308,11 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
               <div className={css.market}>
                 <h2>{t('pluginMarket')}</h2>
                 <div className={css.guides}>
-                  <a href={marketRepo} target="_blank" rel="noopener noreferrer">
+                  <a
+                    href={marketRepo + '/blob/main/docs/create.md'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
                     {t('pluginGuide')}
                   </a>
                   <a
@@ -403,14 +389,6 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                     >
                       {t('pluginClear')}
                     </Button>
-                    <Button
-                      variant="outlined"
-                      size="s"
-                      aria-pressed={discover && source === 'offline'}
-                      onClick={() => change('pluginBrowse', 'offline')}
-                    >
-                      {t('pluginBundled')}
-                    </Button>
                   </div>
                 </form>
               )}
@@ -436,7 +414,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                 return (
                   <article key={key} className={css.row}>
                     <div className={css.line}>
-                      <PluginLogo id={item.id} />
+                      <PluginLogo />
                       <div className={css.description}>
                         <h3>
                           {item.name}
@@ -525,14 +503,9 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
               })}
             </>
           )}
-          {discover && local && (
-            <p role="status">
-              {t(source === 'market' ? 'pluginMarketFallback' : 'pluginBuiltinHelp')}
-            </p>
-          )}
-          {discover && catalog?.length === 0 && <p>{t('pluginIndexEmpty')}</p>}
+          {discover && entries?.length === 0 && <p>{t('pluginIndexEmpty')}</p>}
           {discover &&
-            catalog?.map((entry) => {
+            entries?.map((entry) => {
               const existing = installedById.get(entry.id)
               const switchSource =
                 existing?.source === 'file' &&
@@ -542,7 +515,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
               return (
                 <article key={entry.id} className={css.row}>
                   <div className={css.line}>
-                    <PluginLogo id={entry.id} />
+                    <PluginLogo />
                     <div className={css.description}>
                       <h3>
                         {entry.name}
@@ -550,8 +523,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                       </h3>
                       <p>{entry.description}</p>
                       <small>
-                        {entry.author} ·{' '}
-                        {local ? t('pluginLocal') : source === 'market' ? marketName : entry.source}
+                        {entry.author} · {source === 'market' ? marketName : entry.source}
                       </small>
                     </div>
                     <div className={css.buttons}>
@@ -563,7 +535,7 @@ export function PluginManager({ collapsed, mobile }: { collapsed: boolean; mobil
                             change('pluginInstalled')
                             expand(existing.id + ':' + existing.generation)
                           } else {
-                            inspect(local ? exampleFile(entry.id) : entry.source, entry)
+                            inspect(entry.source, entry)
                           }
                         }}
                       >

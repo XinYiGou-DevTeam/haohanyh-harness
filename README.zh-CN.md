@@ -84,9 +84,9 @@ Wrangler 自动运行 `pnpm build`，发布 [worker.js](worker.js) 和 `dist/`�
 
 ## 工具与插件
 
-从侧栏打开 **插件 → 发现**，或进入[本机插件页](http://127.0.0.1:8091/#plugins)。默认市场 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 提供[插件示例与制作教程](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/docs/create.md)和[投稿指南](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/CONTRIBUTING.md)。首次试用可选择 **文字统计 → 检查插件**，核对来源、版本、SHA-256、工具和权限，再确认安装。从侧栏打开文字统计，无需模型或目录。模型不能代你安装。
+从侧栏打开 **插件 → 发现**，或进入[本机插件页](http://127.0.0.1:8091/#plugins)。默认市场 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 提供[插件制作教程](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/docs/create.md)和[投稿指南](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/blob/main/CONTRIBUTING.md)。选择 **Haohanyh Harness增强 → 检查插件**，核对来源、版本、SHA-256 和宿主增强权限后确认安装。模型不能代你安装。
 
-浏览市场只读取[公开索引](https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/main/index.json)，点击检查才下载脚本。官方索引不可用时会显示[四个离线示例](examples/plugins/README.md)，也可在 **管理来源 → 离线示例** 主动切换。离线示例按本地文件安装，仅保存在本机。**管理来源** 支持加载或清除可信 HTTPS 索引。**添加插件** 支持选择或拖入单个 UTF-8 `.js` 文件，或填写允许跨域读取的 HTTPS 直链。
+浏览市场只读取[公开索引](https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/main/index.json)，点击检查才下载脚本。官方索引加载失败时可点击 **刷新** 重试。**管理来源** 支持加载或清除可信 HTTPS 索引。**添加插件** 支持选择或拖入单个 UTF-8 `.js` 文件，或填写允许跨域读取的 HTTPS 直链。
 
 - **已安装** 中用开关启停插件，展开 **配置** 或 **详情** 可检查更新或卸载。已启用且提供独立页面的插件会列在侧栏「插件」按钮下方。有配置项的插件也可在其运行页打开 **插件设置**。从侧栏进入插件管理页后，可通过浏览器后退、按 Esc 或选择会话回到聊天。只有支持工具调用的对话和进阶文字模型能调用插件工具。纯计算可不选目录。文件操作需要会话绑定且浏览器已授权的目录，完全权限只免除已授权的文件写入确认。插件只可提议填写草稿。
 - 检查插件时会在无宿主权限的沙箱内运行注册脚本。插件仍是第三方代码。工具文字、授权的网络请求和模型调用可能传出文件内容，模型请求可能收费。敏感路径过滤无法发现所有秘密。请勿把凭据放进配置、链接或授权目录，授权前先备份。浏览器隔离限制见[开发说明](examples/plugins/README.md)。

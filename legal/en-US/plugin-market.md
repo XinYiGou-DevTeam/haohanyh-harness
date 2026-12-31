@@ -38,8 +38,6 @@ Do not treat the marketplace or a plugin as a security audit, legal advice, medi
 
 We may hide an index entry, pause downloads, restrict installation, require another inspection, remove a plugin or stop marketplace features because of security risk, legal requirements, an unavailable source, a digest mismatch, changed permissions, an infringement report or maintenance. We will keep necessary security records and, where reasonable, explain important user-facing decisions.
 
-If an index is unavailable, the app may show offline examples shipped with the app. Offline examples are still local plugins and are not guaranteed to be safe or suitable for your workspace.
-
 ## 6. Liability and disputes
 
 Authors are responsible for their plugins. Each party is responsible under applicable law for its own conduct. For third-party code, servers, models, networks, charges, content, data loss or unauthorized operations, we are responsible for our part of the service to the extent required by law and will provide reasonable assistance. Nothing excludes non-waivable liability or limits statutory consumer rights.

@@ -654,7 +654,7 @@ def combined(browser):
     dialog = p.get_by_role("dialog")
 
     def click(title):
-        host = title in ("插件", "发送", "开启新对话", "Harness增强", "Harness Enhancements", "返回对话", "确认允许", "拒绝", "已安装", "发现", "确认安装", "文字统计")
+        host = title in ("插件", "发送", "开启新对话", "Harness增强", "Harness Enhancements", "返回对话", "确认允许", "拒绝", "已安装", "发现", "确认安装")
         button(p if host or p.get_by_role("dialog").count() else enhance_frame(p), title).last.click()
 
     def send(prompt):
@@ -678,25 +678,21 @@ def combined(browser):
     try:
         manager(p)
         click("发现")
-        expect(v.get_by_role("article")).to_have_count(5)
+        row = v.get_by_role("article")
+        expect(row).to_have_count(1)
+        expect(row).to_contain_text(NAME)
+        expect(row).to_contain_text("1.0.7.1")
         shot(p, "market")
-        for name in ("文字统计", NAME):
-            click("发现")
-            button(v.get_by_role("article").filter(has_text=name), "检查插件").click()
-            expect(dialog).to_contain_text(name)
-            if name == NAME:
-                expect(dialog).to_contain_text("宿主增强权限")
-                expect(dialog).to_contain_text("Harness增强")
-                shot(p, "install")
-            click("确认安装")
-            expect(dialog).to_have_count(0)
+        button(row, "检查插件").click()
+        expect(dialog).to_contain_text(NAME)
+        expect(dialog).to_contain_text("宿主增强权限")
+        expect(dialog).to_contain_text("Harness增强")
+        shot(p, "install")
+        click("确认安装")
+        expect(dialog).to_have_count(0)
         click("已安装")
-        expect(v).to_contain_text(NAME)
-        click("文字统计")
-        frame = p.frame_locator('iframe[title="text-stats"]')
-        expect(frame.locator("output")).to_have_text("9 个字符 · 2 行")
-        frame.get_by_label("输入或粘贴文字").fill("A B")
-        expect(frame.locator("output")).to_have_text("3 个字符 · 1 行")
+        expect(row).to_have_count(1)
+        expect(row).to_contain_text(NAME)
         click("Harness增强")
         expect(v.locator("header")).to_contain_text("Harness增强")
         expect(v.locator("header")).to_contain_text("1.0.7.1")
@@ -1002,7 +998,7 @@ def combined(browser):
         assert "mcp_" not in str(posts[-1].get("tools", []))
         assert not errors, errors
         print(
-            "Market, text-stats, persistence, permissions, lifecycle, desktop, tablet, mobile, themes and locale OK"
+            "Market, persistence, permissions, lifecycle, desktop, tablet, mobile, themes and locale OK"
         )
     except Exception:
         print(

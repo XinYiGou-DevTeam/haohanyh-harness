@@ -1,10 +1,13 @@
 """Real production UI with synthetic streams, fixtures and isolated OPFS."""
 import json
+import os
 from pathlib import Path
+
 from playwright.sync_api import sync_playwright, expect
+from plugin_fixtures import BASE, CUSTOM, SCRIPTS, upload
+
 URL = 'http://127.0.0.1:8091/'
-ROOT = Path(__file__).resolve().parents[1] / 'examples/plugins'
-BASE = 'https://example.com/plugins/'
+REPO = Path(os.environ.get('ENHANCE_MARKET', Path(__file__).resolve().parents[2] / 'haohanyh-community-market')).resolve()
 MARKET = 'https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/main/'
 
 
@@ -22,23 +25,30 @@ def setup(browser, locale='zh-CN'):
             route.fulfill(json=[dict(id='fixture', name='Fixture', protocol='openai', baseUrl='https://api.deepseek.com/v1')], headers={'X-Profile-Revisions':'{"fixture":"test"}'})
         elif url == URL+'_hm/fixture/v1/models':
             route.fulfill(json={'data':[{'id':'deepseek-flash'}]})
-        elif url == BASE+'index.json':
+        elif url.startswith(MARKET):
             network.append(url)
-            custom = json.loads((ROOT/'index.json').read_text('utf8'))
-            custom['name'] = 'Custom source'
-            for item in custom['plugins']:
-                item['source'] = BASE + item['id'] + '.plugin.js'
-            route.fulfill(json=custom, headers={'Access-Control-Allow-Origin':'*'})
-        elif url.startswith((BASE, MARKET)) or url=='https://example.com/':
+            path = (REPO / url[len(MARKET):]).resolve()
+            assert path.is_relative_to(REPO)
+            route.fulfill(body=path.read_bytes(), headers={'Access-Control-Allow-Origin':'*'})
+        elif url.startswith(BASE) or url == 'https://example.com/':
             network.append(url)
-            route.fulfill(body=(ROOT/url.split('/')[-1]).read_bytes() if url.startswith((BASE, MARKET)) else b'fixture-network',headers={'Access-Control-Allow-Origin':'*'})
+            if url == BASE + 'index.json':
+                route.fulfill(json=CUSTOM, headers={'Access-Control-Allow-Origin':'*'})
+            else:
+                body = SCRIPTS[url[len(BASE):].removesuffix('.plugin.js')] if url.startswith(BASE) else 'fixture-network'
+                route.fulfill(body=body, headers={'Access-Control-Allow-Origin':'*'})
         elif url == URL+'_hm/fixture/v1/chat/completions':
             post = req.post_data_json
             posts.append(post)
             tail = post['messages'][-1]
             content = tail['content']
-            commands={'calc':[('demo_add',{'a':23,'b':19})], 'count':[('count_lines',{})], 'charts':[('file_insights',{}),('file_insights',{'recursive':True})], 'write':[('demo_write',{'content':'approved'})]}
-            commands['stats'] = [('text_stats', {'text': 'A B\n银河'})]
+            commands = {
+                'ping': [('fixture_ping', {})],
+                'pages': [('fixture_pages', {})],
+                'cards': [('fixture_card', {}), ('fixture_card', {'recursive':True})],
+                'write': [('fixture_write', {'content':'approved'})],
+                'echo': [('fixture_echo', {'value': 'sample'})],
+            }
             if tail['role']=='user' and content in commands:
                 calls=[dict(index=i,id='call'+str(i),type='function',function=dict(name=name,arguments=json.dumps(args))) for i,(name,args) in enumerate(commands[content])]
                 choice = dict(delta={'tool_calls':calls},finish_reason='tool_calls')
@@ -64,7 +74,7 @@ def manager(p):
 
 def install(p,source):
     button(p,'添加插件').click()
-    if isinstance(source,Path):
+    if isinstance(source, (Path, dict)):
         p.locator('header input[accept=".js"]').set_input_files(source)
     else:
         p.get_by_label('插件脚本直链').fill(source);button(p.get_by_role('dialog', name='添加插件'),'检查插件').click()
@@ -84,28 +94,28 @@ def check(browser):
     try:
         expect(p.locator('iframe')).to_have_count(0)
         manager(p);click('添加插件')
-        p.locator('header input[accept=".js"]').set_input_files(ROOT/'plugin-demo.plugin.js')
+        p.locator('header input[accept=".js"]').set_input_files(upload('fixture-access'))
         click('取消');click('已安装');expect(p.locator('[data-plugin-view]').locator('article')).to_have_count(0)
-        install(p,ROOT/'plugin-demo.plugin.js')
-        install(p,BASE+'line-counter.plugin.js')
+        install(p,upload('fixture-access'))
+        install(p,BASE+'fixture-paging.plugin.js')
         click('管理来源');p.get_by_label('插件索引地址').fill(BASE+'index.json');click('加载索引')
         expect(p.get_by_role('article')).to_have_count(4)
         expect(button(p,'检查插件')).to_have_count(2)
         expect(button(p,'详情')).to_have_count(2)
-        assert network==[BASE+'line-counter.plugin.js',BASE+'index.json']
-        button(p.get_by_role('article').filter(has_text='文件分析图表'),'检查插件').click();click('确认安装');expect(p.get_by_role('dialog')).to_have_count(0)
+        assert network==[BASE+'fixture-paging.plugin.js',BASE+'index.json']
+        button(p.get_by_role('article').filter(has_text='Card fixture'),'检查插件').click();click('确认安装');expect(p.get_by_role('dialog')).to_have_count(0)
         esc();expect(p.locator('iframe')).to_have_count(0)
         print('link, file, cancel, index OK')
-        click('插件实验室');frame=p.frame_locator('iframe[title="plugin-demo"]')
+        click('Access fixture');frame=p.frame_locator('iframe[title="fixture-access"]')
         expect(frame.locator('h2')).to_contain_text('Hello');frame.get_by_text('readFile').click();expect(frame.locator('pre')).not_to_be_empty()
-        click('返回对话');send('calc')
-        assert [t['function']['name'] for t in posts[0]['tools']]==['demo_add']
-        assert posts[1]['messages'][-1]['content']=='42'
-        assert 'plugin-demo' not in str(posts) and 'demo_add' in posts[0]['messages'][0]['content']
+        click('返回对话');send('ping')
+        assert [t['function']['name'] for t in posts[0]['tools']]==['fixture_ping']
+        assert posts[1]['messages'][-1]['content']=='pong'
+        assert 'fixture-access' not in str(posts) and 'fixture_ping' in posts[0]['messages'][0]['content']
         click('本次调用信息');panel=p.get_by_role('dialog',name='本次调用信息')
-        expect(panel).to_contain_text('demo_add');expect(panel).not_to_contain_text('count_lines');esc()
+        expect(panel).to_contain_text('fixture_ping');expect(panel).not_to_contain_text('fixture_pages');esc()
         print('pure tool and Request details OK')
-        editor.fill('draft');click('插件实验室')
+        editor.fill('draft');click('Access fixture')
         fetch=frame.get_by_role('button',name='fetch',exact=True)
         fetch.hover()
         with p.expect_request('https://example.com/'):fetch.click()
@@ -124,36 +134,39 @@ def check(browser):
             const writer=await (await parent.getFileHandle(key,{create:true})).createWritable();await writer.write(v);await writer.close()
           }return dir}}''')
         button(p.locator('#chat-sider'),'打开文件夹').click();expect(button(p.locator('main'),'demo-folder')).to_be_visible();esc()
-        send('count');assert '3 行' in posts[-1]['messages'][-1]['content'] and '跳过 1' in posts[-1]['messages'][-1]['content']
+        send('pages')
+        first, last, files = json.loads(posts[-1]['messages'][-1]['content'])
+        assert (first, last) == (4, 0)
+        assert files == {'test.txt':'last','binary':'denied','src/note.md':'single'}, files
         send('write');click('拒绝');expect(p.locator('.ds-assistant-message-main-content')).to_have_count(4)
-        assert not p.evaluate("async()=>!!await dir.getFileHandle('plugin-demo.txt').catch(()=>null)")
-        click('插件实验室');frame.get_by_text('writeFile').press('Enter')
-        prompt=p.get_by_role('dialog',name='插件实验室')
-        expect(prompt).to_contain_text('plugin-demo.txt');button(prompt,'拒绝').press('Enter')
+        assert not p.evaluate("async()=>!!await dir.getFileHandle('fixture.txt').catch(()=>null)")
+        click('Access fixture');frame.get_by_text('writeFile').press('Enter')
+        prompt=p.get_by_role('dialog',name='Access fixture')
+        expect(prompt).to_contain_text('fixture.txt');button(prompt,'拒绝').press('Enter')
         expect(p.get_by_role('dialog')).to_have_count(0);expect(frame.locator('pre')).not_to_be_empty()
-        assert not p.evaluate("async()=>!!await dir.getFileHandle('plugin-demo.txt').catch(()=>null)")
-        frame.get_by_text('writeFile').press('Enter');button(prompt,'允许修改').press('Enter');expect(frame.locator('pre')).to_contain_text('plugin-demo.txt');click('返回对话')
-        assert p.evaluate("async()=>await (await (await dir.getFileHandle('plugin-demo.txt')).getFile()).text()")=='Hello'
+        assert not p.evaluate("async()=>!!await dir.getFileHandle('fixture.txt').catch(()=>null)")
+        frame.get_by_text('writeFile').press('Enter');button(prompt,'允许修改').press('Enter');expect(frame.locator('pre')).to_contain_text('fixture.txt');click('返回对话')
+        assert p.evaluate("async()=>await (await (await dir.getFileHandle('fixture.txt')).getFile()).text()")=='Hello'
         send('write');click('允许修改');expect(p.locator('.ds-assistant-message-main-content')).to_have_count(5)
-        read="async()=>await (await (await dir.getFileHandle('plugin-demo.txt')).getFile()).text()"
+        read="async()=>await (await (await dir.getFileHandle('fixture.txt')).getFile()).text()"
         assert p.evaluate(read)=='approved'
         button(p.locator('main'),'权限').click();p.get_by_role('option',name='完全权限',exact=True).click()
         p.get_by_role('dialog',name='确认启用完全权限？').get_by_role('checkbox').check();click('启用完全权限')
-        click('插件实验室');frame.get_by_text('writeFile').press('Enter');expect(frame.locator('pre')).to_contain_text('plugin-demo.txt');click('返回对话');assert p.evaluate(read)=='Hello'
+        click('Access fixture');frame.get_by_text('writeFile').press('Enter');expect(frame.locator('pre')).to_contain_text('fixture.txt');click('返回对话');assert p.evaluate(read)=='Hello'
         send('write');expect(p.locator('.ds-assistant-message-main-content')).to_have_count(6);assert p.evaluate(read)=='approved'
-        send('charts');cards=p.locator('iframe[title="file-insights"]');expect(cards).to_have_count(2)
-        for i in range(2):expect(cards.nth(i).content_frame.locator('svg')).to_be_visible()
-        labels=[cards.nth(i).content_frame.locator('svg text').first.text_content() for i in range(2)]
-        assert set(labels)=={'文件类型 · 3','文件类型 · 4'},labels
-        assert 'rows' not in str(posts[-1])
+        send('cards');cards=p.locator('iframe[title="fixture-card"]');expect(cards).to_have_count(2)
+        for i in range(2):expect(cards.nth(i).content_frame.locator('output')).to_be_visible()
+        paths=[cards.nth(i).content_frame.locator('output').text_content().split() for i in range(2)]
+        assert sorted(map(len, paths)) == [4, 5] and sum('src/note.md' in group for group in paths) == 1, paths
+        assert 'paths' not in posts[-1]['messages'][-1]['content']
         p.set_viewport_size({'width':1250,'height':430})
         cards.last.evaluate('''e=>{for(let n=e.parentElement;n;n=n.parentElement){if(n.scrollHeight>n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY)){window.scroller=n;n.scrollTop=0;return}}}''')
         expect(cards).to_have_count(0)
         p.set_viewport_size({'width':1320,'height':980});p.evaluate('scroller.scrollTop=scroller.scrollHeight');expect(cards).to_have_count(2)
-        click('文件分析图表');expect(cards).to_have_count(1);cards.first.content_frame.get_by_text('统计工作区').press('Enter')
-        expect(cards.first.content_frame.locator('svg')).to_be_visible();click('返回对话');expect(cards).to_have_count(2)
-        p.emulate_media(color_scheme='dark');expect(cards.first.content_frame.locator('rect').first).to_have_attribute('fill','#7edbc6')
-        manager(p);button(p.get_by_role('article').filter(has_text='文件分析图表'),'停用插件').click()
+        click('Card fixture');expect(cards).to_have_count(1)
+        expect(cards.first.content_frame.get_by_text('Ready')).to_be_visible();click('返回对话');expect(cards).to_have_count(2)
+        p.emulate_media(color_scheme='dark');expect(cards.first.content_frame.locator('output')).to_have_attribute('data-theme','dark')
+        manager(p);button(p.get_by_role('article').filter(has_text='Card fixture'),'停用插件').click()
         expect(button(p,'停用插件')).to_have_count(2)
         for remaining in [1,0]:
             button(p,'停用插件').first.click();expect(button(p,'停用插件')).to_have_count(remaining)
@@ -163,8 +176,8 @@ def check(browser):
         assert {tool['function']['name'] for tool in posts[-1]['tools']}=={'list_dir','read_file','write_file','edit_file'}
         assert 'plugins' not in posts[-1]['messages'][0]['content'] and 'Plugin grants' not in posts[-1]['messages'][0]['content']
         expect(p.locator('iframe')).to_have_count(0)
-        manager(p);chart=p.get_by_role('article').filter(has_text='文件分析图表');button(chart,'配置').click();button(chart,'卸载').click();click('卸载');expect(p.get_by_role('dialog')).to_have_count(0);esc()
-        p.reload();button(p.locator('#chat-sider'),'calc').click();expect(p.get_by_text('仅显示历史结果',exact=False)).to_have_count(2)
+        manager(p);chart=p.get_by_role('article').filter(has_text='Card fixture');button(chart,'配置').click();button(chart,'卸载').click();click('卸载');expect(p.get_by_role('dialog')).to_have_count(0);esc()
+        p.reload();button(p.locator('#chat-sider'),'ping').click();expect(p.get_by_text('仅显示历史结果',exact=False)).to_have_count(2)
         expect(p.locator('iframe')).to_have_count(0)
         assert not errors,errors
         print('OPFS, nested confirmation, model, draft, cards, theme OK')

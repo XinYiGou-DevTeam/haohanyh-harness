@@ -311,18 +311,6 @@
     width: 56%;
     height: 56%;
   }
-  &[data-icon='file-insights'] {
-    background: linear-gradient(140deg, #40cabb, #158a9b);
-  }
-  &[data-icon='line-counter'] {
-    background: linear-gradient(140deg, #65a4ff, #3556ce);
-  }
-  &[data-icon='plugin-demo'] {
-    background: linear-gradient(140deg, #b184f6, #7450c7);
-  }
-  &[data-icon='text-stats'] {
-    background: linear-gradient(140deg, #f5a14b, #cd5731);
-  }
 }
 .description {
   min-width: 0;
