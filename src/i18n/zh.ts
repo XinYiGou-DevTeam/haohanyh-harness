@@ -146,7 +146,7 @@ export const zh = {
   enhanceIntegrity: '增强页面文件清单、大小或摘要校验失败。请更新主程序后重试。',
   enhanceApi: '增强页面版本、宿主 API 或助手协议不兼容。请先更新主程序。',
   enhancePageMissing: '无法读取已审核的增强页面或离线缓存，请检查本机服务。',
-  enhanceChanges: '隔离页面、宿主 API 和离线恢复',
+  enhanceChanges: '修复打开增强页面时的主题闪烁',
   enhanceIncompatible: '当前版本不兼容',
   enhanceNewer: '宿主已支持更新版本',
   enhanceVersion: '增强插件版本、来源或摘要不受支持，请更新宿主并使用官方文件。',

@@ -148,7 +148,7 @@ export const en = {
   enhanceIntegrity: 'Enhance page failed file, size or digest verification. Update Harness and retry.',
   enhanceApi: 'Incompatible page, host API or companion protocol. Update Harness first.',
   enhancePageMissing: 'Reviewed Enhance page and offline cache unavailable. Check your installation.',
-  enhanceChanges: 'Isolated page, host API and offline recovery',
+  enhanceChanges: 'Fixed the theme flash when opening Enhance',
   enhanceIncompatible: 'Incompatible version',
   enhanceNewer: 'Newer release supported by host',
   enhanceVersion: 'Unsupported enhancement release, source or digest. Update Harness and use the official file.',

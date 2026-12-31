@@ -699,7 +699,7 @@ def combined(browser):
         expect(frame.locator("output")).to_have_text("3 个字符 · 1 行")
         click("Harness增强")
         expect(v.locator("header")).to_contain_text("Harness增强")
-        expect(v.locator("header")).to_contain_text("1.0.7")
+        expect(v.locator("header")).to_contain_text("1.0.7.1")
         assert p.title().startswith("Harness增强")
         v = enhance_view(p)
         dialog = enhance_frame(p).get_by_role("dialog")
@@ -710,7 +710,11 @@ def combined(browser):
         dialog.get_by_label("Bearer Token").fill("fixture-token")
         click("保存")
         expect(v).to_contain_text("已连接")
-        click("刷新工具")
+        # The previous connected label may still be visible while the iframe posts the refresh.
+        with p.expect_response(lambda res: res.url == MCP and res.request.method == "POST"
+                               and res.request.post_data_json.get("method") == "tools/list") as refresh:
+            click("刷新工具")
+        assert refresh.value.ok
         expect(v).to_contain_text("已连接")
         assert [d["method"] for d in rpc][:4] == [
             "initialize",

@@ -9,12 +9,13 @@ import {
   enhanceVersion,
   pageDigest,
   pageFile,
+  previousPage,
   reviewed,
 } from '../src/services/enhance/versions.js'
 
 // Workers Builds checks out only the host. This immutable revision locates bytes,
 // while the independently reviewed hashes in versions.ts authorize them.
-const revision = 'e03b5dae947d71352316d88da41d7f3b62507207'
+const revision = 'c4d2bd2f38b141d44513a9ea6f0660a557392e80'
 const base = 'https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/'
 
 async function readAsset(path: string, limit: number) {
@@ -53,6 +54,8 @@ export async function enhanceAssets(
       const bytes = remote ? await fetchAsset(source, limit) : await readAsset(source, limit)
       if (expected === pageDigest) {
         await verifyPage(bytes)
+      } else if (expected === previousPage.digest) {
+        await verifyPage(bytes, previousPage.version)
       } else if (bytes.length > limit || (await digest(bytes)) !== expected) {
         throw Error('Unreviewed plugin entry')
       }
@@ -72,6 +75,11 @@ export async function enhanceAssets(
   }
   const page = await asset(enhanceId + '/dist/' + pageFile, pageDigest, pageByteLimit)
   const files = new Map([['static/enhance/' + pageFile, page]])
+  const previous = 'page-' + previousPage.version + '.json'
+  files.set(
+    'static/enhance/' + previous,
+    await asset(enhanceId + '/dist/' + previous, previousPage.digest, pageByteLimit)
+  )
   if (local) {
     const file = 'plugins/' + enhanceId + '.plugin.js'
     const release = reviewed(enhanceVersion)

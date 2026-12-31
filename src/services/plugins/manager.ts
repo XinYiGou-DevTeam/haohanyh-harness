@@ -1,5 +1,5 @@
 import { translateCurrentMessage } from '../../i18n/messages.js'
-import { preparePage, pageKey } from '../enhance/pageArtifact.js'
+import { preparePage, pageKeys } from '../enhance/pageArtifact.js'
 import { releases } from '../enhance/versions.js'
 import { checkRelease, enhanceId, enhanceSource } from '../enhance/release.js'
 import type { EnhanceTab } from '../enhance/slash.js'
@@ -370,7 +370,7 @@ export async function approve(
     await store.put(item, item.id)
     await tx.objectStore('code').put(bytes, item.id)
     if (page) {
-      await tx.objectStore('code').put(page.bytes, pageKey)
+      await tx.objectStore('code').put(page.bytes, page.key)
     }
     const reviews = tx.objectStore('pending')
     if (pending) {
@@ -419,7 +419,9 @@ export async function uninstall(item: Installed, removeData: boolean, remote = f
     if (removeData) {
       await tx.objectStore('data').delete(identity(item))
       if (item.manifest.permissions.enhance) {
-        await tx.objectStore('code').delete(pageKey)
+        for (const key of pageKeys) {
+          await tx.objectStore('code').delete(key)
+        }
         await tx.objectStore('enhance').clear()
         await tx.objectStore('skills').clear()
         await tx.objectStore('requests').clear()

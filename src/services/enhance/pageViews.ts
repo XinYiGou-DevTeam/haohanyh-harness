@@ -39,7 +39,7 @@ export function securityView(access: Access) {
     permissions: ['enhance'],
     capabilities: releases.flatMap((r) => [...r.adds]).filter((k) => can(k, access)),
     enhanceVersion,
-    pageVersion,
+    pageVersion: access.pageVersion ?? access.item.manifest.enhancePage ?? pageVersion,
     hostApi,
     dataVersion,
     assistantVersion,

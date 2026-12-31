@@ -4,9 +4,13 @@ import { compareVersions } from '../plugins/version.js'
 export const enhanceId = 'haohanyh-harness-enhance'
 export const dataVersion = 1
 export const hostApi = '1.0.0'
-export const pageVersion = '1.0.7'
-export const pageDigest = '072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42'
+export const pageVersion = '1.0.7.1'
+export const pageDigest = '70bda17f3d1f6a7db845ab1a77b6418eac659e083431eeda92afb5fe5af27c7c'
 export const pageFile = 'page-' + pageVersion + '.json'
+export const previousPage = {
+  version: '1.0.7',
+  digest: '072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42',
+} as const
 export const assistantVersion = '1.0.6'
 export * from './companion.js'
 
@@ -95,6 +99,12 @@ export const releases = [
     version: '1.0.7',
     sha256: '8e6701e7baa814d0084f2174614933c31397cb6c6143752def3983d0fa6d820e',
     adds: ['isolatedPage'],
+    schema: 1,
+  },
+  {
+    version: '1.0.7.1',
+    sha256: '4d403a20e0470d5092171494e99edd2239fa21e0156c42790e42a2711d34a765',
+    adds: [],
     schema: 1,
   },
 ] as const

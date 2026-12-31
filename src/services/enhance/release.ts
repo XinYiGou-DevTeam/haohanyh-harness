@@ -2,7 +2,7 @@ import type { Installed } from '../plugins/db.js'
 import { check } from '../plugins/schema.js'
 import { marketIndex } from '../plugins/indexList.js'
 
-import { enhanceId, enhanceVersion, reviewed, pageVersion, supports } from './versions.js'
+import { enhanceId, enhanceVersion, reviewed, supports } from './versions.js'
 import { compareVersions } from '../plugins/version.js'
 export { enhanceId, enhanceVersion } from './versions.js'
 
@@ -30,7 +30,7 @@ export function checkRelease(item: Installed) {
       !item.manifest.tools.length &&
       !item.manifest.config.length &&
       item.manifest.enhancePage ===
-        (supports(item.version, 'isolatedPage') ? pageVersion : undefined),
+        (supports(item.version, 'isolatedPage') ? row.version : undefined),
     'enhanceVersion'
   )
 }

@@ -13,6 +13,7 @@ import {
   pageVersion,
   pageFile,
   pageDigest,
+  previousPage,
   dataVersion,
   enhanceId,
   enhanceVersion,
@@ -76,6 +77,11 @@ for (const [i, row] of releases.entries()) {
         : null
   )
 }
+const prior = catalog.releases.at(-2).page
+assert.equal(prior.page, previousPage.version)
+assert.equal(prior.file, enhanceId + '/dist/page-' + previousPage.version + '.json')
+assert.equal(prior.sha256, previousPage.digest)
+await verifyPage(new Uint8Array(read(prior.file)), previousPage.version)
 const auditPage = catalog.releases.at(-1).page
 assert.equal(auditPage.file, enhanceId + '/dist/' + pageFile)
 assert.equal(auditPage.page, pageVersion)

@@ -7,19 +7,26 @@ import {
   browserProtocol,
   dataVersion,
   enhanceId,
-  enhanceVersion,
   hostApi,
   pageDigest,
-  pageFile,
+  previousPage,
   pageVersion,
 } from './versions.js'
 
-export const pageKey = ':enhance-page:' + pageDigest
+const pagePins = { [pageVersion]: pageDigest, [previousPage.version]: previousPage.digest }
+type PageVersion = keyof typeof pagePins
+function pageKey(version: PageVersion) {
+  return ':enhance-page:' + pagePins[version]
+}
+export const pageKeys = [pageKey(pageVersion), pageKey(previousPage.version)]
 const paths = ['page.js', 'page.css'] as const
 export const pageByteLimit = 16 * 1024 * 1024
 export type Bundle = Record<(typeof paths)[number], string>
 // Keep structural checks independent of the outer pin so audits exercise both layers.
-export async function decodePage(bytes: Uint8Array<ArrayBuffer>): Promise<Bundle> {
+export async function decodePage(
+  bytes: Uint8Array<ArrayBuffer>,
+  expected: PageVersion = pageVersion
+): Promise<Bundle> {
   check(bytes.byteLength > 0 && bytes.byteLength <= pageByteLimit, 'enhanceIntegrity')
   const manifest: unknown = JSON.parse(decode(bytes))
   record(manifest, [
@@ -39,8 +46,8 @@ export async function decodePage(bytes: Uint8Array<ArrayBuffer>): Promise<Bundle
     manifest
   check(
     id === enhanceId &&
-      release === enhanceVersion &&
-      page === pageVersion &&
+      release === expected &&
+      page === expected &&
       protocol === browserProtocol &&
       typeof apiMin === 'string' &&
       typeof apiMax === 'string' &&
@@ -75,29 +82,44 @@ export async function decodePage(bytes: Uint8Array<ArrayBuffer>): Promise<Bundle
   check(size === total && total <= pageByteLimit, 'enhanceIntegrity')
   return bundle
 }
-export async function verifyPage(bytes: Uint8Array<ArrayBuffer>) {
+export async function verifyPage(
+  bytes: Uint8Array<ArrayBuffer>,
+  expected: PageVersion = pageVersion
+) {
+  const pin = pagePins[expected]
   check(
-    bytes instanceof Uint8Array &&
-      bytes.length <= pageByteLimit &&
-      (await digest(bytes)) === pageDigest,
+    bytes instanceof Uint8Array && bytes.length <= pageByteLimit && (await digest(bytes)) === pin,
     'enhanceIntegrity'
   )
-  return decodePage(bytes)
+  return decodePage(bytes, expected)
 }
 export async function preparePage(item: Installed, signal?: AbortSignal) {
   checkRelease(item)
   check(item.id === enhanceId && item.version === item.manifest.version, 'enhanceVersion')
-  const cached = await (await pluginDB()).get('code', pageKey)
-  if (cached) {
-    try {
-      return { bytes: cached, bundle: await verifyPage(cached), cached: true }
-    } catch {
-      /* repair only from the fixed local asset */
+  const db = await pluginDB()
+  const version =
+    item.manifest.enhancePage === previousPage.version ? previousPage.version : pageVersion
+  const key = pageKey(version)
+  // Earlier descriptors had no dedicated page. Preserve their verified 1.0.7
+  // offline cache when upgrading the host. Versioned pages must match exactly.
+  const candidates: PageVersion[] = item.manifest.enhancePage
+    ? [version]
+    : [version, previousPage.version]
+  for (const candidate of candidates) {
+    const cacheKey = pageKey(candidate)
+    const bytes = await db.get('code', cacheKey)
+    if (bytes) {
+      try {
+        const bundle = await verifyPage(bytes, candidate)
+        return { key: cacheKey, version: candidate, bytes, bundle, cached: true }
+      } catch {
+        /* Only a separately reviewed cache or the fixed local asset may be used. */
+      }
     }
   }
   let bytes: Uint8Array<ArrayBuffer>
   try {
-    const response = await fetch('/static/enhance/' + pageFile, {
+    const response = await fetch('/static/enhance/page-' + version + '.json', {
       credentials: 'omit',
       redirect: 'error',
       mode: 'same-origin',
@@ -111,16 +133,16 @@ export async function preparePage(item: Installed, signal?: AbortSignal) {
   } catch {
     check(false, 'enhancePageMissing')
   }
-  return { bytes, bundle: await verifyPage(bytes), cached: false }
+  return { key, version, bytes, bundle: await verifyPage(bytes, version), cached: false }
 }
 export async function openPage(item: Installed, signal: AbortSignal) {
-  const { bytes, bundle, cached } = await preparePage(item, signal)
+  const { key, version, bytes, bundle, cached } = await preparePage(item, signal)
   if (!cached) {
     await transaction(async (tx) => {
       await checkEnhanceWriter(tx, item)
       signal.throwIfAborted()
-      await tx.objectStore('code').put(bytes, pageKey)
+      await tx.objectStore('code').put(bytes, key)
     })
   }
-  return bundle
+  return { bundle, version }
 }

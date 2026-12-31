@@ -711,7 +711,7 @@ def upgrades(pw):
         p, posts, _, errors = setup(browser, True)
         source = MARKET + "plugins/" + SCRIPT.name
         releases = SCRIPT.parents[1] / "releases"
-        versions = ["1.0.4.1", "1.0.5", "1.0.5.1", "1.0.5.2", "1.0.5.3", "1.0.6", "1.0.7"]
+        versions = ["1.0.4.1", "1.0.5", "1.0.5.1", "1.0.5.2", "1.0.5.3", "1.0.6", "1.0.7", "1.0.7.1"]
         current = (releases / versions[0] / SCRIPT.name).read_bytes()
         p.route(
             source,
@@ -762,7 +762,7 @@ def upgrades(pw):
             button(p, "返回对话").click()
         assert not errors and not posts, errors
         print(
-            "Six reviewed updates from local market files, retained slash settings and JS library OK"
+            "Seven reviewed updates from local market files, retained slash settings and JS library OK"
         )
 
 

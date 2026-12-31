@@ -41,7 +41,10 @@ export function startEnhance() {
     loading = access
     const task = verifiedSource(item, access.current, access.controller.signal)
       .then(() => openPage(item, access.controller.signal))
-      .then(() => activate(access))
+      .then(({ version }) => {
+        access.pageVersion = version
+        return activate(access)
+      })
       .catch((error) => {
         if (!access.controller.signal.aborted && access.current()) {
           storageError(error)

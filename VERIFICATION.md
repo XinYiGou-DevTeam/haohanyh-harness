@@ -1,5 +1,22 @@
 # Haohanyh Harness 验收报告
 
+## Harness增强 1.0.7.1 首帧主题与升级验收
+
+在 `http://127.0.0.1:8091/` 的 `pnpm start` 生产环境中，使用隔离 Chromium、临时配置和合成数据。系统设为浅色，应用手动选深色，CPU 降速 5 倍。修复前打开增强页面时，连续两张采样帧的内容区平均灰度达到 255。修复后，宿主先将当前主题写入隔离文档，待首个组件挂载后显示页面。复测 1.0.7.1 和已安装的 1.0.7，内容区平均灰度均在 21 至 24 之间，未采到白帧。
+
+- `tests/enhance_versions_browser.py` 通过。覆盖手动深色、手动浅色、跟随系统、首次挂载、重开、运行中切换、1.0.6 使用旧缓存、1.0.7 更新失败保留原安装及升级后的离线加载。两版页面分别按原摘要校验。API 1.0.0、数据结构 1、IndexedDB 版本 3、助手 1.0.6 和协议 1 不变，无数据迁移。
+- `enhance`、`enhance_web`、`plugin_lifecycle`、`plugin_manager`、`page_ownership` 和 `skills` 六组浏览器脚本均通过。MCP 刷新测试曾读到上一次连接状态，现等待本次 `tools/list` 响应并检查成功，保留调用顺序断言。
+- 主仓 `pnpm browser:pack`、`pnpm enhance:check`、`pnpm type`、`pnpm lint`、`pnpm build` 通过。市场构建、类型、重复构建比对、发行检查、索引和 8 项测试通过。14 份历史入口及 1.0.7 页面与市场基线 `e03b5da` 原始字节一致。
+- 从 Git 暂存区导出主程序到独立目录，不带市场仓库和页面缓存。`pnpm install --frozen-lockfile --offline` 后运行 `wrangler@4.175.0 deploy --dry-run` 成功，读取 230 个静态文件。市场固定提交 `c4d2bd2f38b141d44513a9ea6f0660a557392e80`。独立与双仓环境的 `pnpm test` 各通过 276 项，0 跳过。
+- 本机首页、两个页面、当前插件测试映射和两个助手 ZIP 均返回 HTTP 200，下载文件与原件逐字节一致。公开构建包含新旧页面和两个 ZIP，仅本机提供插件测试映射。
+
+| 本机文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `/static/market/plugins/haohanyh-harness-enhance.plugin.js` | 849 | `4d403a20e0470d5092171494e99edd2239fa21e0156c42790e42a2711d34a765` |
+| `/static/enhance/page-1.0.7.1.json` | 6,297,693 | `70bda17f3d1f6a7db845ab1a77b6418eac659e083431eeda92afb5fe5af27c7c` |
+| `/static/enhance/page-1.0.7.json` | 6,297,599 | `072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42` |
+| `/static/harness-browser.zip`、`/static/harness-browser-1.0.6.zip` | 各 26,318 | `c21db0e3319cde1f261c57dc0c9da7f8e3316fe0def71e236300067e629f9b53` |
+
 ## Workers Builds 单仓构建修复
 
 主仓 `128b24c` 在没有同级市场仓库的全新检出目录中运行 `pnpm build` 时，Rspack 读取 `../haohanyh-community-market/haohanyh-harness-enhance/dist/page-1.0.7.json` 报 `ENOENT`。GitHub 检查只提供了失败状态和 Cloudflare 构建链接。以下结果来自本地复现和修复后的验证。

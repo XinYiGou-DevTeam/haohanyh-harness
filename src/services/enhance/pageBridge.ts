@@ -169,31 +169,59 @@ export function mountPage(
     }
   }
   void openPage(access.item, signal)
-    .then(async (bundle) => {
+    .then(async ({ bundle, version }) => {
       await current({ access, signal })
       if (!live()) {
         return
       }
+      access.pageVersion = version
       frame.title = t('enhanceTitle')
       frame.dataset.enhancePage = ''
       frame.sandbox.add('allow-scripts', 'allow-downloads')
       frame.allow =
         "camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; clipboard-read 'none'; clipboard-write 'none'; fullscreen 'none'; usb 'none'"
       frame.referrerPolicy = 'no-referrer'
-      frame.style.cssText = 'border:0;display:block;width:100%;height:100%;min-height:240px'
+      // Keep the host surface visible through about:blank, CSS injection and React's first commit.
+      frame.style.cssText =
+        'border:0;display:block;width:100%;height:100%;min-height:240px;visibility:hidden;background:var(--dsw-alias-bg-base)'
+      const dark = document.body.classList.contains('dark')
+      const theme = dark ? 'dark' : 'light'
       const csp =
         "default-src 'none'; script-src 'nonce-" +
         nonce +
         "'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src 'none'; worker-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
-      frame.srcdoc =
-        '<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="' +
-        csp +
-        '"><meta name="referrer" content="no-referrer"><body><main id="root" data-plugin-view></main><script nonce="' +
-        nonce +
-        '">' +
-        '(()=>{const script=document.currentScript,nonce=script.nonce;script.remove();const c=new MessageChannel(),port=c.port1;port.onmessage=({data})=>{port.onmessage=null;const style=document.createElement("style");style.textContent=data["page.css"];document.head.append(style);const run=document.createElement("script");run.nonce=nonce;run.textContent=data["page.js"];window.enhancePort=port;document.body.append(run);run.remove()};parent.postMessage({instance:"' +
-        instance +
-        '"},"*",[c.port2])})()</script>'
+      // Only host-selected literals and random identifiers enter srcdoc. The reviewed page
+      // still arrives via the original private port, including for cached 1.0.7 installations.
+      frame.srcdoc = `<!doctype html><html style="color-scheme:${theme}">
+        <meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">
+        <meta name="referrer" content="no-referrer">
+        <body class="${theme}" ${dark ? 'data-ds-dark-theme="dark"' : ''}>
+        <main id="root" data-plugin-view></main><script nonce="${nonce}">
+        (() => {
+          const script = document.currentScript, nonce = script.nonce
+          script.remove()
+          const channel = new MessageChannel(), port = channel.port1
+          const root = document.getElementById('root')
+          const mounted = new MutationObserver(() => {
+            if (!root.firstElementChild) return
+            mounted.disconnect()
+            port.postMessage({ mounted: '${instance}' })
+          })
+          mounted.observe(root, { childList: true })
+          port.onmessage = ({ data }) => {
+            port.onmessage = null
+            const style = document.createElement('style')
+            style.textContent = data['page.css']
+            document.head.append(style)
+            const run = document.createElement('script')
+            run.nonce = nonce
+            run.textContent = data['page.js']
+            window.enhancePort = port
+            document.body.append(run)
+            run.remove()
+          }
+          parent.postMessage({ instance: '${instance}' }, '*', [channel.port2])
+        })()</script>`
       frame.onload = () => {
         if (loaded) {
           failed(new PluginError(t('enhanceIntegrity')))
@@ -216,7 +244,6 @@ export function mountPage(
               return
             }
             initialized = true
-            clearTimeout(timer)
             for (const store of [
               usePlugins,
               useSettings,
@@ -233,6 +260,16 @@ export function mountPage(
             observer.observe(document.body, { attributes: true, attributeFilter: ['class'] })
             clean.push(() => observer.disconnect())
             publish()
+            return
+          }
+          if (
+            frame.style.visibility === 'hidden' &&
+            e.data?.mounted === instance &&
+            Object.keys(e.data).length === 1 &&
+            live()
+          ) {
+            clearTimeout(timer)
+            frame.style.removeProperty('visibility')
             return
           }
           void handle(e.data).catch(failed)

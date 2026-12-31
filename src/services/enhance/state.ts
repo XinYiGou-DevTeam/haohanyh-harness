@@ -43,6 +43,7 @@ export type Access = {
   item: Installed
   current: () => boolean
   controller: AbortController
+  pageVersion?: string
   revision?: number
 }
 const defaults = (): Config & Library & { browser: BrowserLibrary } => ({

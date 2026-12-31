@@ -5,23 +5,23 @@
 | 项目 | 本地发行值 | 审核依据 |
 | --- | --- | --- |
 | 主程序 | 0.1.0 | `package.json` |
-| 增强插件 | 1.0.7 | `src/services/enhance/versions.ts` 和市场 `releases/enhance.json` |
-| 页面 | 1.0.7 | `haohanyh-harness-enhance/release.json`，宿主固定整包 SHA-256 |
+| 增强插件 | 1.0.7.1 | `src/services/enhance/versions.ts` 和市场 `releases/enhance.json` |
+| 页面 | 1.0.7.1 | `haohanyh-harness-enhance/release.json`，宿主固定整包 SHA-256 |
 | 页面宿主 API | 1.0.0 | 首次建立独立契约，最低 1.0.0，兼容范围 [1.0.0, 2.0.0) |
 | 增强结构 | 1 | 插件 IndexedDB 仍为版本 3，1 → 1 无转换 |
 | 浏览器助手 | 1.0.6 | Manifest V3 和 `assistantVersion` |
 | 助手协议 | 1 | `companion.ts` 与助手握手，按实际能力判定 |
 
-- 当前入口 SHA-256 为 `8e6701e7baa814d0084f2174614933c31397cb6c6143752def3983d0fa6d820e`。
-- 页面整包 SHA-256 为 `072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42`。
+- 当前入口 SHA-256 为 `4d403a20e0470d5092171494e99edd2239fa21e0156c42790e42a2711d34a765`。
+- 页面整包 SHA-256 为 `70bda17f3d1f6a7db845ab1a77b6418eac659e083431eeda92afb5fe5af27c7c`。
 - 1.0.6 原始入口 SHA-256 为 `7608ab328ef18eaee2940be096c1b2708e2e00df62935ad8be005aa497b63f66`。
 - 1.0.5.3 的历史原始 SHA-256 为 `d8af5b1be29c067741a5e95c52f86b74df2efcef3d91f27a2f5a60222950a620`。
 
-## 从 1.0.6 升级
+## 从 1.0.7 和早期版本升级
 
 1. 保持同一浏览器来源，关闭仍运行旧程序的标签页。先部署认识 `enhancePage` 的宿主。仅本地验证时用 `pnpm start` 打开 [8091](http://127.0.0.1:8091/)。
 2. 在插件管理器检查更新，确认官方 URL、版本、权限和 SHA-256 后批准。未发布时可选择市场工作树的原始文件。有来源切换提示时单独核实。打开设置核对页面、API、数据结构和已装助手。无需清理缓存或卸载。
-3. 宿主在检查候选和提交前分别核验页面、结构和快照。安装记录、插件字节与页面字节在同一个事务提交。对现有 1.0.6 和更早的已审插件，宿主用 1.0.7 兼容页面限制可见标签、可读字段和写入能力。旧发行没有独立的页面文件。
+3. 宿主在检查候选和提交前分别核验页面、结构和快照。安装记录、插件字节与页面字节在同一个事务提交。对现有 1.0.6 和更早的已审插件，宿主限制可见标签、可读字段和写入能力。没有独立页面声明的历史版本仍可使用原先已验证的 1.0.7 缓存。明确声明页面版本的 1.0.7 与 1.0.7.1 仅加载各自审核过的字节。
 
 ## 架构和信任
 
@@ -31,11 +31,15 @@
 
 ### Cloudflare Workers Builds 与本地构建
 
-`rspack.config.ts` 在打包时调用 `scripts/enhanceAssets.ts`。优先使用 `ENHANCE_MARKET` 指定的目录或同级市场仓库。任一被选中的本地目录缺少文件或内容不符时直接报错。仅检出主仓时，按宿主 SHA-256 查找 `build/enhance/` 中的构建缓存。缓存不存在时只从市场提交 `e03b5dae947d71352316d88da41d7f3b62507207` 的固定 GitHub Raw 路径下载，不跟随重定向或读取市场索引。验证后再写入构建缓存。损坏的缓存会阻止构建，核对报错中的文件后可移走该缓存并重建。构建缓存与用户浏览器的 IndexedDB 相互独立。
+`rspack.config.ts` 在打包时调用 `scripts/enhanceAssets.ts`。优先使用 `ENHANCE_MARKET` 指定的目录或同级市场仓库。任一被选中的本地目录缺少文件或内容不符时直接报错。仅检出主仓时，按宿主 SHA-256 查找 `build/enhance/` 中的构建缓存。缓存不存在时只从市场提交 `c4d2bd2f38b141d44513a9ea6f0660a557392e80` 的固定 GitHub Raw 路径下载，不跟随重定向或读取市场索引。验证后再写入构建缓存。损坏的缓存会阻止构建，核对报错中的文件后可移走该缓存并重建。构建缓存与用户浏览器的 IndexedDB 相互独立。
 
-静态版只输出增强页面 `/static/enhance/page-1.0.7.json`，本机版额外提供 `/static/market/plugins/haohanyh-harness-enhance.plugin.js` 测试映射。该映射不授予官方安装权限。首次单仓构建需要能够访问 `raw.githubusercontent.com`。在没有同级市场目录、没有构建缓存且未设置 `ENHANCE_MARKET` 的主仓副本中，执行 `pnpm install --frozen-lockfile` 和 `npx wrangler@4.175.0 deploy --dry-run` 可复验 Workers 的构建和打包。`pnpm enhance:check` 仍是两仓联合发行检查。
+静态版同时输出 `/static/enhance/page-1.0.7.1.json` 和 `/static/enhance/page-1.0.7.json`，本机版额外提供 `/static/market/plugins/haohanyh-harness-enhance.plugin.js` 测试映射。该映射不授予官方安装权限。首次单仓构建需要能够访问 `raw.githubusercontent.com`。在没有同级市场目录、没有构建缓存且未设置 `ENHANCE_MARKET` 的主仓副本中，执行 `pnpm install --frozen-lockfile` 和 `npx wrangler@4.175.0 deploy --dry-run` 可复验 Workers 的构建和打包。`pnpm enhance:check` 仍是两仓联合发行检查。
 
 `pageArtifact.ts` 在解包前核对 16 MiB 上限和完整摘要，随后检查 ID、发行版、页面版、API、schema、协议、入口和两个固定路径。按顺序重算 `page.js`、`page.css` 各自的 UTF-8 字节数与 SHA-256，核对总长度。没有可变路径、远程脚本或索引下发的信任规则。校验成功的原始包用 `:enhance-page:<摘要>` 缓存在插件库的 `code` 表，每次打开复核。缓存损坏仅从固定同源路径修复，失败时保留数据并提示。首次使用该宿主需要静态包可读，离线能力以宿主本身能打开为前提。
+
+### 首屏主题
+
+宿主将当前实际生效的深色或浅色设置写入隔离文档。加载时保留容器尺寸和宿主底色，等首个组件挂载后通过当前实例的私有端口通知宿主显示页面。超时仍走原有错误提示。1.0.7.1 同步根元素的配色，支持用户手动选择和系统动态切换。没有新增权限、存储迁移或助手协议变更。
 
 ### API 与数据所有权
 
@@ -70,6 +74,7 @@
 | 1.0.5.3 | 会话、项目、Skills、MCP 和用量联动，以及 /extensions 和 /scripts 页面快捷命令。 |
 | 1.0.6 | 已安装版本、兼容和更新保护、结构版本检查。安全与数据检查适用于所有获批版本。 |
 | 1.0.7 | 独立页面声明、双重摘要校验、专用宿主 API 与离线页面缓存。 |
+| 1.0.7.1 | 首屏跟随宿主主题，消除夜间模式白闪。 |
 
 早期 1.0.5.x 若缺少独立宿主或助手发行记录，按保守边界复用共享模块，不声称历史主程序行为完全相同。1.0.0 与 1.0.1 的早期供应商细节无法从发行记录可靠恢复，降级用通用统计维度。1.0.5.3 以前不含本次版本管理显示能力。
 
@@ -84,7 +89,8 @@
 | 1.0.5.3 | 支持，要求相同 SHA | 加会话联动和版本之前已有能力 |
 | 1.0.6 | 支持，要求相同 SHA | 全部已声明能力和版本保护 |
 | 1.0.7 | 支持，入口和页面分别审核 | 七页与隔离接口 |
-| 未知或高于 1.0.7 | 拒绝激活 | 提示更新主程序，保留已安装可用版本 |
+| 1.0.7.1 | 支持，独立摘要与缓存 | 首屏主题修复 |
+| 未知或高于 1.0.7.1 | 拒绝激活 | 提示更新主程序，保留已安装可用版本 |
 
 1.0.5.3 旧助手无协议字段，但其已知版本按旧实现支持扩展与自动化。1.0.5 至 1.0.5.2 旧助手仅声明已证实的扩展管理。1.0.6 助手用协议 1 和逐操作 capabilities 声明功能。宿主依据协议与操作能力兼容，不因版本字符串不同而全盘拒绝。未知协议、未知助手或未声明的操作安全关闭。较旧宿主没有本次更新，可能不认识新插件清单，且无法执行新版能力限制。先升级宿主。
 
@@ -106,8 +112,8 @@ browser-extension/manifest.json 和主机握手分别管理助手发行版和协
 
 社区市场 releases/enhance.json 是历史发行事实清单，releases/<version>/ 文件保留原始字节且禁止覆盖。node scripts/enhance.mjs 校验清单、实际 SHA、版本和市场 ID。归档命令先验证新版本递增并以排他写入保存当前文件，已有目标文件会失败。
 
-1. 确认 1.0.7 两仓处于配套状态，运行 `pnpm browser:pack`、`pnpm enhance:check` 和市场 `node scripts/enhance.mjs`。为下一版设计宿主能力和负例，按需调整协议或提供事务迁移。用 `compareVersions` 比较三段或四段数字，保留同号历史审核记录。
-2. 在变更当前文件和审核值前，于市场执行 `node scripts/enhance.mjs --archive 1.0.7.1`。若目标为 1.0.8，替换最后一个参数。保留已发布的 `dist/page-1.0.7.json` 及历史行中的逐文件和整包摘要。
+1. 确认 1.0.7.1 两仓处于配套状态，运行 `pnpm browser:pack`、`pnpm enhance:check` 和市场 `node scripts/enhance.mjs`。为下一版设计宿主能力和负例，按需调整协议或提供事务迁移。用 `compareVersions` 比较三段或四段数字，保留同号历史审核记录。
+2. 在变更当前文件和审核值前，于市场执行 `node scripts/enhance.mjs --archive 1.0.7.2`。若目标为 1.0.8，替换最后一个参数。保留已发布的 `dist/page-1.0.7.json`、`dist/page-1.0.7.1.json` 及历史行中的逐文件和整包摘要。
 3. 修改页面源码、`release.json`、契约和下一版测试，运行 `npm ci`、`npm run page:type`、`npm run page:build`、`npm run page:check`。保留旧版本文件名，生成新版本包。修改入口 version 与 enhancePage，保留插件 ID 和唯一权限。
 4. 用 `Get-FileHash -Algorithm SHA256 -LiteralPath <文件>` 核验两份原始字节。人工审核依赖、权限、兼容范围和摘要。将旧入口指向归档，在 `releases/enhance.json` 追加含 page、schema、migration、companion 的记录。同步宿主 `versions.ts`、API 校验、两仓 fixture 与市场发行检查的目标和基线，更新双语说明。没有发布证据时保留 `publishedAt: null`。
 5. 市场运行 `npm run index`、`node scripts/enhance.mjs`、`npm test`。主仓复跑打包和联合审核、类型、lint、单测与构建，重启 8091 并执行隔离 Chromium 测试。两仓均检查 `git diff --check`。获得发布授权后先将已审核的页面包和入口提交到可访问的市场候选分支，保持市场 main 入口不变。在宿主 `scripts/enhanceAssets.ts` 和单仓回归测试中固定该提交的完整 Git SHA，在全新的单仓目录中验证两份原件可下载并通过上述打包检查。先部署含新摘要的宿主，再切换市场入口及索引。

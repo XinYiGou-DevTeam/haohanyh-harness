@@ -69,7 +69,7 @@ def version_reviews(browser):
         manager(p)
         review_file(p, SCRIPT)
         confirm(p)
-        expect(row).to_contain_text('已安装 1.0.7')
+        expect(row).to_contain_text('已安装 1.0.7.1')
         for _ in range(2):
             button(row,'停用插件').click()
             expect(button(p,'Harness增强')).to_have_count(0)
@@ -77,7 +77,7 @@ def version_reviews(browser):
             expect(button(p,'Harness增强')).to_have_count(1)
         review_url(p,SOURCE)
         confirm(p,1)
-        expect(row).to_contain_text('市场版本 1.0.7')
+        expect(row).to_contain_text('市场版本 1.0.7.1')
         expect(row).to_have_count(1)
         expect(button(p,'Harness增强')).to_have_count(1)
         review_file(p,old)
@@ -87,7 +87,7 @@ def version_reviews(browser):
         review_url(p,SOURCE)
         confirm(p,1)
         assert record(p, PLUGIN, table='installed')['source']==SOURCE
-        data = data.replace(b"version: '1.0.7'", b"version: '1.0.7.1'")
+        data = data.replace(b"version: '1.0.7.1'", b"version: '1.0.7.2'")
         p.unroute(SOURCE)
         p.route(SOURCE, lambda r: r.fulfill(body=data, headers={'Access-Control-Allow-Origin':'*'}))
         review_url(p,SOURCE)
@@ -109,12 +109,12 @@ def version_reviews(browser):
           try { indexedDB.open('no-access'); return false } catch (e) { return e.name==='SecurityError' }
         }''')
         button(view,'设置').click()
-        expect(view).to_contain_text('1.0.7')
+        expect(view).to_contain_text('1.0.7.1')
         view.get_by_role('link',name='检查更新').click()
         expect(button(row,'详情')).to_have_attribute('aria-expanded','true')
         expect(button(row,'检查更新')).to_be_visible()
         button(p,'Harness增强').click()
-        expect(p.locator('[data-plugin-view] header')).to_contain_text('1.0.7')
+        expect(p.locator('[data-plugin-view] header')).to_contain_text('1.0.7.1')
         assert not errors and not posts, errors
         print('PASS direct upgrade, single instance, source consent, downgrade, future and offline releases')
     finally:
@@ -144,7 +144,7 @@ def shared_storage(browser):
         button(box,'确认更新').click()
         expect(box).to_contain_text('数据结构不兼容')
         button(box,'取消').click()
-        assert record(p, PLUGIN, table='installed')['version']=='1.0.7'
+        assert record(p, PLUGIN, table='installed')['version']=='1.0.7.1'
         assert record(p,'config') == before
         button(p,'Harness增强').click()
         expect(p.locator('[data-plugin-view]')).to_contain_text('数据结构不兼容')
@@ -167,6 +167,123 @@ def shared_storage(browser):
         assert record(other,'historyBefore')==stamp
         assert not errors and not posts,errors
         print('PASS shared storage, schema changed before approval, blocked writes and second tab')
+    finally:
+        p.context.close()
+
+
+def first_paint(browser):
+    for preference, system in [('dark', 'light'), ('light', 'dark'), ('system', 'dark')]:
+        p, posts, _, errors = setup(browser)
+        try:
+            p.emulate_media(color_scheme=system)
+            p.evaluate("s => localStorage.setItem('haohanyh-harness:theme-preference', s)", preference)
+            p.reload()
+            theme = system if preference == 'system' else preference
+            expect(p.locator('body')).to_have_class(theme)
+            manager(p)
+            install(p, SCRIPT)
+            # Sample the first attached iframe and the child document before the bundle arrives.
+            p.evaluate("""() => {
+              window.paintStates = []
+              new MutationObserver(records => {
+                for (const r of records) for (const node of r.addedNodes) {
+                  if (node.matches?.('iframe[data-enhance-page]')) {
+                    window.paintStates.push(getComputedStyle(node).visibility)
+                  }
+                }
+              }).observe(document.body, {childList: true, subtree: true})
+            }""")
+            p.add_init_script("""if (window !== window.top) {
+              const sample = () => [document.body.className, document.body.hasAttribute('data-ds-dark-theme'),
+                                    getComputedStyle(document.documentElement).colorScheme]
+              const observer = new MutationObserver(() => {
+                if (!document.querySelector('#root[data-plugin-view]')) return
+                observer.disconnect()
+                window.initialTheme = sample()
+                const mounted = new MutationObserver(() => {
+                  if (!document.querySelector('#root > *')) return
+                  mounted.disconnect()
+                  window.commitTheme = sample()
+                })
+                mounted.observe(document.getElementById('root'), {childList:true})
+              })
+              observer.observe(document, {childList:true, subtree:true})
+            }""")
+            for i in range(2):
+                button(p, 'Harness增强').click()
+                view = enhance_view(p)
+                expect(view.locator('nav button').first).to_be_visible()
+                expect(p.locator('iframe[data-enhance-page]')).to_be_visible()
+                assert p.evaluate('window.paintStates') == ['hidden'] * (i + 1)
+                state = [theme, theme == 'dark', theme]
+                assert view.evaluate('() => [window.initialTheme, window.commitTheme]') == [state, state]
+                bg = p.locator('body').evaluate('e => getComputedStyle(e).backgroundColor')
+                assert view.evaluate('e => getComputedStyle(e).backgroundColor') == bg
+                if not i:
+                    button(p, '返回对话').click()
+                    expect(p.locator('iframe[data-enhance-page]')).to_have_count(0)
+            if preference == 'system':
+                for scheme in ['light', 'dark']:
+                    p.emulate_media(color_scheme=scheme)
+                    expect(enhance_frame(p).locator('html')).to_have_css('color-scheme', scheme)
+                    expect(enhance_frame(p).locator('body')).to_have_class(scheme)
+            assert not errors and not posts, errors
+            print('PASS iframe bootstrap, initial commit and reopen', preference, system)
+        finally:
+            p.context.close()
+
+
+def legacy_page_cache(browser):
+    p, posts, _, errors = setup(browser)
+    try:
+        manager(p)
+        install(p, REPO/'releases'/'1.0.7'/SCRIPT.name)
+        review_file(p, REPO/'releases'/'1.0.6'/SCRIPT.name)
+        confirm(p, 1)
+        p.route(URL+'static/enhance/**', lambda r: r.abort())
+        p.reload()
+        button(p, 'Harness增强').click()
+        view = enhance_view(p)
+        button(view, '设置').click()
+        expect(view).to_contain_text('UI 1.0.7 · API')
+        assert record(p,PLUGIN,table='installed')['version']=='1.0.6'
+        assert not errors and not posts, errors
+        print('PASS legacy descriptor keeps reviewed 1.0.7 compatibility cache offline')
+    finally:
+        p.context.close()
+
+
+def patch_upgrade(browser):
+    p, posts, _, errors = setup(browser)
+    try:
+        p.emulate_media(color_scheme='dark')
+        manager(p)
+        install(p, REPO/'releases'/'1.0.7'/SCRIPT.name)
+        before = record(p, PLUGIN, table='installed')
+        assert before['version'] == '1.0.7'
+        p.route(URL+'static/enhance/**', lambda r: r.abort())
+        p.reload()
+        button(p,'Harness增强').click()
+        view = enhance_view(p)
+        button(view,'设置').click()
+        expect(view).to_contain_text('UI 1.0.7 · API')
+        manager(p)
+        review_file(p, SCRIPT)
+        expect(button(p,'确认更新')).to_have_count(0)
+        expect(p.locator('body')).to_contain_text('无法读取已审核的增强页面或离线缓存')
+        assert record(p,PLUGIN,table='installed')['generation'] == before['generation']
+        p.keyboard.press('Escape')
+        p.unroute(URL+'static/enhance/**')
+        manager(p)
+        review_file(p, SCRIPT)
+        confirm(p)
+        p.route(URL+'static/enhance/**', lambda r: r.abort())
+        p.reload()
+        button(p,'Harness增强').click()
+        button(view,'设置').click()
+        expect(view).to_contain_text('UI 1.0.7.1 · API')
+        assert not errors and not posts, errors
+        print('PASS offline 1.0.7 cache, failed upgrade preserves installation, 1.0.7.1 cache')
     finally:
         p.context.close()
 
@@ -210,7 +327,7 @@ def page_integrity(browser):
         manager(p)
         review_file(p,SCRIPT)
         confirm(p)
-        assert record(p,PLUGIN,table='installed')['version']=='1.0.7'
+        assert record(p,PLUGIN,table='installed')['version']=='1.0.7.1'
         assert not posts and not errors,errors
         print('PASS altered page rejected, CSP network blocked, cached 1.0.6 survives bad update and upgrades offline')
     finally:
@@ -221,6 +338,9 @@ if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel='chrome',headless=True)
+        first_paint(browser)
+        legacy_page_cache(browser)
+        patch_upgrade(browser)
         page_integrity(browser)
         version_reviews(browser)
         shared_storage(browser)

@@ -845,6 +845,7 @@ test('reviewed Enhance upgrades preserve MCP, selections, requests and browser r
     ['1.0.5.3', 'd8af5b1be29c067741a5e95c52f86b74df2efcef3d91f27a2f5a60222950a620'],
     ['1.0.6', '7608ab328ef18eaee2940be096c1b2708e2e00df62935ad8be005aa497b63f66'],
     ['1.0.7', '8e6701e7baa814d0084f2174614933c31397cb6c6143752def3983d0fa6d820e'],
+    ['1.0.7.1', '4d403a20e0470d5092171494e99edd2239fa21e0156c42790e42a2711d34a765'],
   ]
   const db = await pluginDB()
   let skillId = ''
@@ -861,7 +862,7 @@ test('reviewed Enhance upgrades preserve MCP, selections, requests and browser r
       manifest: {
         ...item.manifest,
         version,
-        enhancePage: version === '1.0.7' ? version : undefined,
+        enhancePage: ['1.0.7', '1.0.7.1'].includes(version) ? version : undefined,
       },
     }
     checkRelease(release)
@@ -968,6 +969,7 @@ test('release capability gates and four-part ordering stay tied to reviewed byte
     await import('../src/services/enhance/versions.ts')
   for (const [lower, higher] of [
     ['1.0.5.3', '1.0.6'],
+    ['1.0.7', '1.0.7.1'],
     ['1.0.6', '1.0.6.1'],
     ['1.0.6.9', '1.0.6.10'],
     ['1.0.9', '1.0.10'],
@@ -977,14 +979,15 @@ test('release capability gates and four-part ordering stay tied to reviewed byte
     assert.equal(compareVersions(higher, lower), 1)
   }
   assert.equal(compareVersions('1.0.6', '1.0.6.0'), 0)
-  assert.equal(releases.at(-1)?.version, '1.0.7')
+  assert.equal(releases.at(-1)?.version, '1.0.7.1')
   assert.equal(supports('1.0.5.2', 'extensions'), true)
   assert.equal(supports('1.0.5.2', 'automation'), true)
   assert.equal(supports('1.0.5.2', 'integration'), false)
   assert.equal(supports('1.0.5.3', 'integration'), true)
   assert.equal(supports('1.0.5.3', 'versioning'), false)
   assert.equal(supports('1.0.6', 'versioning'), true)
-  assert.equal(supports('1.0.7.1', 'versioning' as never), false)
+  assert.equal(supports('1.0.7.1', 'isolatedPage'), true)
+  assert.equal(supports('1.0.7.2', 'versioning'), false)
   assert.equal(assistantSupports({ version: '1.0.5.3' }, 'automation'), true)
   assert.equal(assistantSupports({ version: '1.0.5.2' }, 'automation'), false)
   assert.equal(assistantSupports({ version: '1.0.5.2' }, 'extensions'), true)
@@ -1015,7 +1018,15 @@ test('isolated page pins release, compatibility, paths, ordered membership and U
   const { enhanceAssets } = await import('../scripts/enhanceAssets.ts')
   const filesByPath = await enhanceAssets(process.cwd(), false)
   const raw = filesByPath.get('static/enhance/' + pageFile)!
-  assert.equal(pageDigest, '072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42')
+  assert.equal(pageDigest, '70bda17f3d1f6a7db845ab1a77b6418eac659e083431eeda92afb5fe5af27c7c')
+  const previous = filesByPath.get('static/enhance/page-1.0.7.json')!
+  assert.equal(
+    await digest(previous),
+    '072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42'
+  )
+  assert.ok((await verifyPage(previous, '1.0.7'))['page.js'])
+  await assert.rejects(verifyPage(previous))
+  await assert.rejects(verifyPage(raw, '1.0.7'))
   assert.equal(await digest(raw), pageDigest)
   assert.ok((await verifyPage(raw))['page.js'])
   const altered = raw.slice()
@@ -1045,7 +1056,8 @@ test('isolated page pins release, compatibility, paths, ordered membership and U
   }
   assert.equal((await decodePage(encode(valid)))['page.css'], '中')
   for (const invalid of [
-    { page: '1.0.7.1' },
+    { page: '1.0.7.2' },
+    { page: '1.0.7' },
     { id: 'fake' },
     { release: '1.0.8' },
     { apiMin: '1.0.0.1' },
@@ -1076,7 +1088,8 @@ test('isolated page pins release, compatibility, paths, ordered membership and U
   for (const bad of [
     { id: 'x' },
     { version: '1.0.6' },
-    { enhancePage: '1.0.7.1' },
+    { enhancePage: '1.0.7.2' },
+    { enhancePage: '1.0.7' },
     { enhancePage: undefined },
     { permissions: { enhance: true, model: true } },
     { permissions: {} },
@@ -1101,17 +1114,20 @@ test('standalone Workers build uses a pinned page, rechecks cache and keeps the 
   t.after(() => rmSync(temp, { recursive: true, force: true }))
   const root = join(temp, 'host')
   const page = 'static/enhance/' + pageFile
+  const previous = 'static/enhance/page-1.0.7.json'
   const entry = 'static/market/plugins/' + enhanceId + '.plugin.js'
   const fixtures = await enhanceAssets(process.cwd(), true)
   const base =
-    'https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/e03b5dae947d71352316d88da41d7f3b62507207/'
+    'https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/c4d2bd2f38b141d44513a9ea6f0660a557392e80/'
   const pageUrl = base + enhanceId + '/dist/' + pageFile
+  const previousUrl = base + enhanceId + '/dist/page-1.0.7.json'
   const entryUrl = base + 'plugins/' + enhanceId + '.plugin.js'
   const requests: string[] = []
   const responses = [
     new Response('missing', { status: 404 }),
     new Response('modified'),
     new Response(fixtures.get(page)),
+    new Response(fixtures.get(previous)),
     new Response('wrong entry'),
     new Response(fixtures.get(entry)),
   ]
@@ -1127,13 +1143,16 @@ test('standalone Workers build uses a pinned page, rechecks cache and keeps the 
   await assert.rejects(build(), /Cannot load reviewed/)
   await assert.rejects(build(), /Cannot load reviewed/)
   assert.equal(existsSync(cache), false)
-  const expected = new Map([[page, fixtures.get(page)]])
+  const expected = new Map([
+    [page, fixtures.get(page)],
+    [previous, fixtures.get(previous)],
+  ])
   assert.deepEqual(await build(), expected)
   assert.deepEqual(await build(), expected)
-  assert.deepEqual(requests, [pageUrl, pageUrl, pageUrl])
+  assert.deepEqual(requests, [pageUrl, pageUrl, pageUrl, previousUrl])
   await assert.rejects(build(true), /Cannot load reviewed/)
   assert.deepEqual(await build(true), fixtures)
-  assert.deepEqual(requests.slice(3), [entryUrl, entryUrl])
+  assert.deepEqual(requests.slice(4), [entryUrl, entryUrl])
   writeFileSync(cache, 'modified')
   await assert.rejects(build(), /Cannot load reviewed/)
   const market = join(temp, 'haohanyh-community-market')
@@ -1143,8 +1162,10 @@ test('standalone Workers build uses a pinned page, rechecks cache and keeps the 
   writeFileSync(join(dist, pageFile), 'modified')
   await assert.rejects(build(), /Cannot load reviewed/)
   writeFileSync(join(dist, pageFile), fixtures.get(page)!)
+  await assert.rejects(build(), /Cannot load reviewed/)
+  writeFileSync(join(dist, 'page-1.0.7.json'), fixtures.get(previous)!)
   assert.deepEqual(await build(), expected)
-  assert.equal(requests.length, 5)
+  assert.equal(requests.length, 6)
 })
 
 test('page API rejects undeclared methods, stale sequence, unknown fields, wrong capability and oversized input', async () => {
