@@ -15,7 +15,7 @@ The interface uses React, TypeScript, Rspack and Zustand. Chat history and image
 
 ## Run locally
 
-For 1.0.7, place the matching `haohanyh-community-market` checkout beside this repository, or point `ENHANCE_MARKET` at it for the host build. Include the checked-in `haohanyh-harness-enhance/dist/page-1.0.7.json` and the current plugin entry. Both local and static builds verify the page against an embedded digest. The local service also serves a pinned plugin fixture. A standalone build environment needs those market files available before compilation.
+A single checkout is enough for local startup and Cloudflare Workers Builds. Without a local market checkout, the first build fetches the Enhance page from a [fixed market commit](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/commit/e03b5dae947d71352316d88da41d7f3b62507207). Only local builds also include the plugin fixture. Verified downloads are cached in `build/enhance/` and checked against the host's SHA-256 pins on every build. For offline builds, place the matching `haohanyh-community-market` checkout beside this repository or set `ENHANCE_MARKET` to its root. A missing or changed file in the selected checkout stops the build.
 
 Install Node.js 22.12 or newer and pnpm. On Windows, double-click [start.cmd](start.cmd). It installs missing dependencies on first use. Keep the window open while using the app.
 

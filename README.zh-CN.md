@@ -17,7 +17,7 @@ Haohanyh Harness 基于 [DeepSeek Chat Demo](https://github.com/deepseek-ai/chat
 
 安装 Node.js 22.12 或以上版本和 pnpm。Windows 用户可双击 [start.cmd](start.cmd)，首次缺少依赖时脚本会自动安装。看到启动完成提示后保持窗口开启。
 
-本机和静态构建均需配套的社区市场文件。将 `haohanyh-community-market` 放在本仓库的同级目录，也可用 `ENHANCE_MARKET` 指定市场根目录。需保留已构建的 `haohanyh-harness-enhance/dist/page-1.0.7.json` 和当前插件入口。构建时校验宿主内置的摘要，缺少文件或摘要不符时会停止。远程构建环境也应预先准备这些文件。
+本机启动和 Cloudflare Workers Builds 均可只检出主程序。没有本地市场仓库时，首次构建从[固定市场提交](https://github.com/XinYiGou-DevTeam/haohanyh-community-market/commit/e03b5dae947d71352316d88da41d7f3b62507207)获取增强页面包，仅本机版额外包含插件测试文件。下载经过审核后缓存在 `build/enhance/`，每次构建都会复核宿主内置的 SHA-256。离线构建可将配套的 `haohanyh-community-market` 放在同级目录，或通过 `ENHANCE_MARKET` 指定市场根目录。选中的本地目录缺少文件或摘要不符时，构建会停止。
 
 也可以在仓库根目录运行以下命令。首次安装后，每次只需 `pnpm start`。该命令自动构建本机页面并启动同源 API 转发，`pnpm build` 用于单独发布静态版。
 

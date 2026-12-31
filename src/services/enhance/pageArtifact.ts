@@ -16,11 +16,11 @@ import {
 
 export const pageKey = ':enhance-page:' + pageDigest
 const paths = ['page.js', 'page.css'] as const
-const maximum = 16 * 1024 * 1024
+export const pageByteLimit = 16 * 1024 * 1024
 export type Bundle = Record<(typeof paths)[number], string>
 // Keep structural checks independent of the outer pin so audits exercise both layers.
 export async function decodePage(bytes: Uint8Array<ArrayBuffer>): Promise<Bundle> {
-  check(bytes.byteLength > 0 && bytes.byteLength <= maximum, 'enhanceIntegrity')
+  check(bytes.byteLength > 0 && bytes.byteLength <= pageByteLimit, 'enhanceIntegrity')
   const manifest: unknown = JSON.parse(decode(bytes))
   record(manifest, [
     'id',
@@ -72,12 +72,14 @@ export async function decodePage(bytes: Uint8Array<ArrayBuffer>): Promise<Bundle
     bundle[path] = file.content
     total += content.length
   }
-  check(size === total && total <= maximum, 'enhanceIntegrity')
+  check(size === total && total <= pageByteLimit, 'enhanceIntegrity')
   return bundle
 }
 export async function verifyPage(bytes: Uint8Array<ArrayBuffer>) {
   check(
-    bytes instanceof Uint8Array && bytes.length <= maximum && (await digest(bytes)) === pageDigest,
+    bytes instanceof Uint8Array &&
+      bytes.length <= pageByteLimit &&
+      (await digest(bytes)) === pageDigest,
     'enhanceIntegrity'
   )
   return decodePage(bytes)
@@ -105,7 +107,7 @@ export async function preparePage(item: Installed, signal?: AbortSignal) {
         : AbortSignal.timeout(12000),
     })
     check(response.ok, 'enhancePageMissing')
-    bytes = await limitedBytes(response, maximum)
+    bytes = await limitedBytes(response, pageByteLimit)
   } catch {
     check(false, 'enhancePageMissing')
   }

@@ -342,6 +342,8 @@ test('Streamable HTTP negotiation, session headers, SSE progress, paged schemas,
   assert.ok(calls.includes('notifications/cancelled'))
   await assert.rejects(client.call('travel.weather', { expired: true }, signal), Expired)
   assert.equal(calls.filter((s) => s === 'tools/call').length, 3)
+  // Restore each replacement before mocking fetch again so later tests see the original.
+  t.mock.restoreAll()
   t.mock.method(globalThis, 'fetch', async (_address, init: RequestInit) => {
     const { id } = JSON.parse(String(init.body))
     return Response.json({
@@ -1006,22 +1008,13 @@ test('release capability gates and four-part ordering stay tied to reviewed byte
 })
 
 test('isolated page pins release, compatibility, paths, ordered membership and UTF-8 lengths', async () => {
-  const { readFileSync } = await import('node:fs')
-  const { pageFile, enhanceVersion, hostApi, pageVersion, pageDigest, releases } =
+  const { enhanceVersion, hostApi, pageVersion, pageDigest, releases, pageFile } =
     await import('../src/services/enhance/versions.ts')
   const { decodePage, verifyPage } = await import('../src/services/enhance/pageArtifact.ts')
   const { digest } = await import('../src/services/plugins/network.ts')
-  const { join } = await import('node:path')
-  const raw = new Uint8Array(
-    readFileSync(
-      join(
-        process.env.ENHANCE_MARKET ?? '../haohanyh-community-market',
-        enhanceId,
-        'dist',
-        pageFile
-      )
-    )
-  )
+  const { enhanceAssets } = await import('../scripts/enhanceAssets.ts')
+  const filesByPath = await enhanceAssets(process.cwd(), false)
+  const raw = filesByPath.get('static/enhance/' + pageFile)!
   assert.equal(pageDigest, '072a1840ec9ec9973098dff5bcdaf2edfdd62cdd97eb5dc4c449f5a57451dc42')
   assert.equal(await digest(raw), pageDigest)
   assert.ok((await verifyPage(raw))['page.js'])
@@ -1096,6 +1089,62 @@ test('isolated page pins release, compatibility, paths, ordered membership and U
   assert.throws(() =>
     checkRelease({ ...release, source: 'https://example.org/' + enhanceId + '.plugin.js' })
   )
+})
+
+test('standalone Workers build uses a pinned page, rechecks cache and keeps the plugin local', async (t) => {
+  const { enhanceAssets } = await import('../scripts/enhanceAssets.ts')
+  const { pageDigest, pageFile } = await import('../src/services/enhance/versions.ts')
+  const { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const temp = mkdtempSync(join(tmpdir(), 'harness-workers-'))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const root = join(temp, 'host')
+  const page = 'static/enhance/' + pageFile
+  const entry = 'static/market/plugins/' + enhanceId + '.plugin.js'
+  const fixtures = await enhanceAssets(process.cwd(), true)
+  const base =
+    'https://raw.githubusercontent.com/XinYiGou-DevTeam/haohanyh-community-market/e03b5dae947d71352316d88da41d7f3b62507207/'
+  const pageUrl = base + enhanceId + '/dist/' + pageFile
+  const entryUrl = base + 'plugins/' + enhanceId + '.plugin.js'
+  const requests: string[] = []
+  const responses = [
+    new Response('missing', { status: 404 }),
+    new Response('modified'),
+    new Response(fixtures.get(page)),
+    new Response('wrong entry'),
+    new Response(fixtures.get(entry)),
+  ]
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    requests.push(url)
+    assert.equal(init.redirect, 'error')
+    assert.equal(init.credentials, 'omit')
+    assert.ok(init.signal)
+    return responses.shift()
+  })
+  const build = (local = false) => enhanceAssets(root, local, '')
+  const cache = join(root, 'build', 'enhance', pageDigest)
+  await assert.rejects(build(), /Cannot load reviewed/)
+  await assert.rejects(build(), /Cannot load reviewed/)
+  assert.equal(existsSync(cache), false)
+  const expected = new Map([[page, fixtures.get(page)]])
+  assert.deepEqual(await build(), expected)
+  assert.deepEqual(await build(), expected)
+  assert.deepEqual(requests, [pageUrl, pageUrl, pageUrl])
+  await assert.rejects(build(true), /Cannot load reviewed/)
+  assert.deepEqual(await build(true), fixtures)
+  assert.deepEqual(requests.slice(3), [entryUrl, entryUrl])
+  writeFileSync(cache, 'modified')
+  await assert.rejects(build(), /Cannot load reviewed/)
+  const market = join(temp, 'haohanyh-community-market')
+  await assert.rejects(enhanceAssets(root, false, market), /Cannot load reviewed/)
+  const dist = join(market, enhanceId, 'dist')
+  mkdirSync(dist, { recursive: true })
+  writeFileSync(join(dist, pageFile), 'modified')
+  await assert.rejects(build(), /Cannot load reviewed/)
+  writeFileSync(join(dist, pageFile), fixtures.get(page)!)
+  assert.deepEqual(await build(), expected)
+  assert.equal(requests.length, 5)
 })
 
 test('page API rejects undeclared methods, stale sequence, unknown fields, wrong capability and oversized input', async () => {

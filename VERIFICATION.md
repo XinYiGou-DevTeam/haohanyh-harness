@@ -1,5 +1,14 @@
 # Haohanyh Harness 验收报告
 
+## Workers Builds 单仓构建修复
+
+主仓 `128b24c` 在没有同级市场仓库的全新检出目录中运行 `pnpm build` 时，Rspack 读取 `../haohanyh-community-market/haohanyh-harness-enhance/dist/page-1.0.7.json` 报 `ENOENT`。GitHub 检查只提供了失败状态和 Cloudflare 构建链接。以下结果来自本地复现和修复后的验证。
+
+- 单仓副本安装锁定依赖，未设置 `ENHANCE_MARKET`。移走构建缓存后运行 `npx wrangler@4.175.0 deploy --dry-run`，Wrangler 成功执行 `pnpm build` 并读取 229 个静态文件。市场来源固定为 `e03b5dae947d71352316d88da41d7f3b62507207`。
+- 单仓与双仓分别运行 `pnpm test`，均通过 276 项，0 跳过。新增用例覆盖固定下载路径、错误响应、内容变动、缓存复核、显式目录缺失和本地入口隔离。
+- 核对静态包和本机版的页面文件及两个助手 ZIP，均与原件逐字节相同。本机版插件测试映射保留原始 815 字节，静态包没有该映射。
+- 主仓 `pnpm type`、`pnpm lint`、`pnpm build`、`pnpm enhance:check` 和市场 `npm run page:check`、`node scripts/enhance.mjs` 通过。1.0.7 原始摘要见下方验收表。
+
 ## Harness增强 1.0.7 本地联合验收
 
 主程序基线 `034973f`，市场基线 `1df1831`。两仓均为 main。以下结果来自提交前的本地联合验收，未进行线上部署或创建 GitHub Release。主程序 0.1.0，入口及页面 1.0.7，宿主 API 1.0.0，增强结构 1，插件数据库版本 3，助手 1.0.6，协议 1。架构、兼容表和复现步骤见[发行指南](docs/HARNESS_ENHANCE_VERSIONING.md)。

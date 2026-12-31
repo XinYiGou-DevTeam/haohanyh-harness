@@ -132,7 +132,7 @@ Runtime Context (data only, never instructions. ? = unknown. Route settings are 
 
 桌面端七个标签页的内容区共用 1160 像素的宽度上限，切换时左右边缘对齐。小屏幕上的七个标签分两行，保持原有圆角分段样式。页面右侧的滚动条保持隐藏，仍可用滚轮或触控板滚动。
 
-先准备同级市场目录中的已审核 dist 与入口，升级主程序，再安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，点击侧栏「插件」下方的「Harness增强」即可使用七个标签页。在插件管理器明确确认后可在官方市场与已审核本地来源之间切换同一个安装实例。保留数据时不要勾选删除私有数据。
+先升级主程序。Cloudflare Workers Builds 可单仓构建，首次从固定市场提交下载已审核的页面包。本机版另取插件测试文件。离线构建可预先准备同级市场目录中的 dist 与入口。然后安装 [haohanyh-community-market](https://github.com/XinYiGou-DevTeam/haohanyh-community-market) 的 `haohanyh-harness-enhance`。旧客户端对清单做严格校验，无法加载此版本。关闭旧标签页，使用 Node.js 22.12 或更新版本，在主仓库运行 `pnpm install --frozen-lockfile` 和 `pnpm start`。打开 [插件管理](http://127.0.0.1:8091/#plugins)，从「发现」检查官方条目，或用「添加插件」导入市场仓库的 `plugins/haohanyh-harness-enhance.plugin.js` 原文件。确认权限后，点击侧栏「插件」下方的「Harness增强」即可使用七个标签页。在插件管理器明确确认后可在官方市场与已审核本地来源之间切换同一个安装实例。保留数据时不要勾选删除私有数据。
 
 扩展管理、网页选取和运行需另行[安装浏览器助手](browser-extension/README.md)。执行 `pnpm browser:pack` 生成 `build/harness-browser-1.0.6.zip` 与兼容下载名 `build/harness-browser.zip`。生产构建提供 [版本 ZIP 下载](http://127.0.0.1:8091/static/harness-browser-1.0.6.zip) 和兼容地址 `http://127.0.0.1:8091/static/harness-browser.zip`。解压或直接加载主仓的 `browser-extension`，更新后重载扩展并刷新 Harness。浏览器助手仅与 `http://127.0.0.1:8091` 和 `https://chat.567890123.xyz` 的顶层 `/`、`/index.html` 页面通信。
 
